@@ -1,15 +1,14 @@
 import Foundation
 
-/// Crashes, unexpected exits and hangs, noticed by the app itself (MetricKit
-/// isn't available on watchOS). Shown on the Diagnostics page so TestFlight
-/// problems are visible without Xcode. Holds no readings or account details.
+/// Unexpected closes and hangs, noticed by the app itself: MetricKit isn't
+/// available on watchOS, and watchOS doesn't let apps install handlers for
+/// crash signals (doing so stops the app at launch), so a crash shows up as
+/// an unexpected close. Shown on the Diagnostics page so TestFlight problems
+/// are visible without Xcode. Holds no readings or account details.
 struct HealthEvent: Codable, Equatable, Identifiable, Sendable {
     enum Kind: String, Codable, Sendable {
-        /// The app crashed (a fatal signal); `detail` names the signal.
-        case crash
         /// The app was open and then gone without passing through the
-        /// background: killed by watchOS (memory, watchdog) or a crash the
-        /// signal handler couldn't catch.
+        /// background: it crashed, or watchOS killed it (memory, watchdog).
         case unexpectedExit
         /// The screen stopped responding for `seconds`.
         case hang
@@ -25,7 +24,6 @@ struct HealthEvent: Codable, Equatable, Identifiable, Sendable {
 
     var title: String {
         switch kind {
-        case .crash: "Crashed" + (detail.map { " (\($0))" } ?? "")
         case .unexpectedExit: "Closed unexpectedly while open"
         case .hang: String(format: "Froze for %.1f s", seconds ?? 0)
         }
@@ -33,7 +31,6 @@ struct HealthEvent: Codable, Equatable, Identifiable, Sendable {
 
     var symbol: String {
         switch kind {
-        case .crash: "xmark.octagon.fill"
         case .unexpectedExit: "exclamationmark.octagon.fill"
         case .hang: "hourglass"
         }
@@ -42,11 +39,10 @@ struct HealthEvent: Codable, Equatable, Identifiable, Sendable {
 
 /// Counts for the Diagnostics summary.
 struct HealthSummary: Equatable, Sendable {
-    var crashes = 0
     var exits = 0
     var hangs = 0
     var longestHang: Double? = nil
-    var total: Int { crashes + exits + hangs }
+    var total: Int { exits + hangs }
 }
 
 enum AppHealth {
@@ -81,7 +77,6 @@ enum AppHealth {
         var s = HealthSummary()
         for e in events where e.date >= since {
             switch e.kind {
-            case .crash: s.crashes += 1
             case .unexpectedExit: s.exits += 1
             case .hang:
                 s.hangs += 1
@@ -91,29 +86,10 @@ enum AppHealth {
         return s
     }
 
-    /// What the previous run left behind, read at launch: a crash marker
-    /// (the signal number) wins; otherwise a run that was still open means it
-    /// ended without reaching the background.
-    static func previousRun(signal: Int32?, wasOpen: Bool, at date: Date, build: String) -> HealthEvent? {
-        if let signal {
-            return HealthEvent(date: date, kind: .crash, build: build, detail: signalName(signal))
-        }
-        if wasOpen {
-            return HealthEvent(date: date, kind: .unexpectedExit, build: build)
-        }
-        return nil
-    }
-
-    static func signalName(_ signal: Int32) -> String {
-        switch signal {
-        case SIGABRT: "SIGABRT"
-        case SIGBUS: "SIGBUS"
-        case SIGFPE: "SIGFPE"
-        case SIGILL: "SIGILL"
-        case SIGSEGV: "SIGSEGV"
-        case SIGTRAP: "SIGTRAP"
-        default: "signal \(signal)"
-        }
+    /// What the previous run left behind, read at launch: a run that was
+    /// still open ended without reaching the background.
+    static func previousRun(wasOpen: Bool, at date: Date, build: String) -> HealthEvent? {
+        wasOpen ? HealthEvent(date: date, kind: .unexpectedExit, build: build) : nil
     }
 
     /// The hang watchdog's decision on each of its ticks. `waiting` is how long

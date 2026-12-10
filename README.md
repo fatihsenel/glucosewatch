@@ -67,8 +67,9 @@ Screenshots are from the demo account on a 46 mm simulator. Regenerate with
 - VoiceOver throughout, with Audio Graphs for the charts; Dynamic Type.
 - Diagnostics page: an "all good" status at the top, fetch timing and
   failures, background checks over the last 24 hours, and app health:
-  crashes, unexpected closes and freezes the app noticed itself (MetricKit
-  isn't available on watchOS).
+  unexpected closes (crashes included) and freezes the app noticed itself.
+  MetricKit isn't available on watchOS, and watchOS stops apps that install
+  crash-signal handlers, so it can't tell a crash from a system kill.
 - Eco checking (Settings → Battery): while glucose is steady and well inside
   the range, the open app checks every 5 minutes instead of every minute.
 

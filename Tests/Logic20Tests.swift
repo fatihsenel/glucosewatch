@@ -85,10 +85,8 @@ final class Logic20Tests: XCTestCase {
     func testAppHealth() {
         let t = Date(timeIntervalSince1970: 1_800_000_000)
         // What the previous run left behind.
-        XCTAssertEqual(AppHealth.previousRun(signal: SIGTRAP, wasOpen: true, at: t, build: "16")?.kind, .crash)
-        XCTAssertEqual(AppHealth.previousRun(signal: SIGTRAP, wasOpen: true, at: t, build: "16")?.detail, "SIGTRAP")
-        XCTAssertEqual(AppHealth.previousRun(signal: nil, wasOpen: true, at: t, build: "16")?.kind, .unexpectedExit)
-        XCTAssertNil(AppHealth.previousRun(signal: nil, wasOpen: false, at: t, build: "16"))
+        XCTAssertEqual(AppHealth.previousRun(wasOpen: true, at: t, build: "16")?.kind, .unexpectedExit)
+        XCTAssertNil(AppHealth.previousRun(wasOpen: false, at: t, build: "16"))
 
         // The log keeps the newest `keep` events, oldest first.
         var events: [HealthEvent] = []
@@ -102,16 +100,15 @@ final class Logic20Tests: XCTestCase {
 
         // Summary counts only the period asked for.
         let mixed = [
-            HealthEvent(date: t.addingTimeInterval(-10 * 86_400), kind: .crash, build: "15"),
-            HealthEvent(date: t.addingTimeInterval(-3600), kind: .crash, build: "16"),
+            HealthEvent(date: t.addingTimeInterval(-10 * 86_400), kind: .unexpectedExit, build: "15"),
             HealthEvent(date: t.addingTimeInterval(-1800), kind: .unexpectedExit, build: "16"),
             HealthEvent(date: t.addingTimeInterval(-60), kind: .hang, build: "16", seconds: 2.5),
             HealthEvent(date: t.addingTimeInterval(-30), kind: .hang, build: "16", seconds: 4.0),
         ]
         let s = AppHealth.summary(mixed, since: t.addingTimeInterval(-7 * 86_400))
-        XCTAssertEqual(s, HealthSummary(crashes: 1, exits: 1, hangs: 2, longestHang: 4.0))
-        XCTAssertEqual(s.total, 4)
-        XCTAssertEqual(mixed[3].title, "Froze for 2.5 s")
+        XCTAssertEqual(s, HealthSummary(exits: 1, hangs: 2, longestHang: 4.0))
+        XCTAssertEqual(s.total, 3)
+        XCTAssertEqual(mixed[2].title, "Froze for 2.5 s")
 
         // Watchdog: a long gap between its own ticks means the app was suspended.
         XCTAssertEqual(AppHealth.check(waiting: 0.4, tickGap: 0.5, tickEvery: 0.5), .fine)

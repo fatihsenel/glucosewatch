@@ -59,14 +59,9 @@ struct DiagnosticsView: View {
             if failing {
                 return ("exclamationmark.triangle.fill", .orange, "Last fetch failed", fetches.lastFailureReason ?? "")
             }
-            if week.crashes > 0 {
-                let n = week.crashes
-                return ("xmark.octagon.fill", GlucoseRange.low.color,
-                        "\(n) crash\(n == 1 ? "" : "es") this week", "Details under App health.")
-            }
             if week.exits > 0 {
                 return ("exclamationmark.octagon.fill", .orange, "Closed \(week.exits)× this week",
-                        "watchOS closed the app while it was open. Details under App health.")
+                        "It crashed or watchOS closed it while open. Details under App health.")
             }
             if week.hangs > 0 {
                 return ("hourglass", .yellow, "Froze \(week.hangs)× this week", "Details under App health.")
@@ -184,13 +179,12 @@ struct DiagnosticsView: View {
     private func healthCard(_ s: HealthSummary) -> some View {
         Card(title: "App health · 7 days", icon: "heart.text.square.fill", color: .pink) {
             HStack(spacing: 4) {
-                Tile(value: "\(s.crashes)", label: "CRASHES", tint: s.crashes > 0 ? GlucoseRange.low.color : .white)
-                Tile(value: "\(s.exits)", label: "KILLED", tint: s.exits > 0 ? .orange : .white)
+                Tile(value: "\(s.exits)", label: "CLOSED", tint: s.exits > 0 ? .orange : .white)
                 Tile(value: "\(s.hangs)", label: "FREEZES", tint: s.hangs > 0 ? .yellow : .white)
             }
             let recent = Array(health.suffix(5).reversed())
             if recent.isEmpty {
-                Footnote("No crashes, unexpected closes or freezes recorded.")
+                Footnote("No unexpected closes or freezes recorded.")
             } else {
                 VStack(spacing: 6) {
                     ForEach(recent) { e in
@@ -199,13 +193,12 @@ struct DiagnosticsView: View {
                     }
                 }
             }
-            Footnote("Noticed by the app itself and kept on the watch. Killed = watchOS closed it while open (memory or a watchdog).")
+            Footnote("Noticed by the app itself and kept on the watch. Closed = it crashed or watchOS shut it while open.")
         }
     }
 
     private func healthColor(_ kind: HealthEvent.Kind) -> Color {
         switch kind {
-        case .crash: GlucoseRange.low.color
         case .unexpectedExit: .orange
         case .hang: .yellow
         }
