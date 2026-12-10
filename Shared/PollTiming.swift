@@ -55,6 +55,17 @@ enum PollTiming {
     static func ecoDelay(lastReading: Date?, now: Date) -> TimeInterval {
         delay(lastReading: lastReading, now: now) + Double(ecoEvery - 1) * readingEvery
     }
+
+    /// Fetches an eco wait saved: the usual timing would have fetched at
+    /// `usual`, then every minute, until the wait ended after `waited`
+    /// seconds (in full, or cut short when the app closed). A full eco wait
+    /// saves `ecoEvery - 1`; its own fetch at the end isn't one saved.
+    static func ecoSaved(usual: TimeInterval, waited: TimeInterval) -> Int {
+        guard waited >= usual else { return 0 }
+        // Capped: the full wait (which ends a little late) reaches the
+        // usual timing's 5th fetch, the one eco makes itself.
+        return min(ecoEvery - 1, Int(((waited - usual) / readingEvery).rounded(.down)) + 1)
+    }
 }
 
 /// The open app's most recent fetches, for Diagnostics (the log itself only
@@ -68,6 +79,8 @@ struct FetchRecord: Codable, Equatable, Sendable {
     var lastFailureReason: String?
     var todayCount = 0
     var todayFailures = 0
+    /// Fetches eco checking saved today (optional: older records lack it).
+    var todayEcoSaved: Int?
     var day: Date?
 
     private static let key = "fetchRecord"
@@ -96,10 +109,17 @@ struct FetchRecord: Codable, Equatable, Sendable {
         todayFailures += 1
     }
 
+    mutating func ecoSaved(_ count: Int, at date: Date, calendar: Calendar = .current) {
+        guard count > 0 else { return }
+        rollDay(date, calendar: calendar)
+        todayEcoSaved = (todayEcoSaved ?? 0) + count
+    }
+
     private mutating func rollDay(_ date: Date, calendar: Calendar) {
         if let day, calendar.isDate(day, inSameDayAs: date) { return }
         day = calendar.startOfDay(for: date)
         todayCount = 0
         todayFailures = 0
+        todayEcoSaved = nil
     }
 }

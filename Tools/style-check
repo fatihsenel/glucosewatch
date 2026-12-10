@@ -1,0 +1,109 @@
+#!/bin/bash
+# Launches the app with every dial style, in normal, low and high states, and
+# fails if any of them keeps the CPU busy or isn't running anymore. Build 18
+# froze on the Number and Glance styles (a layout loop at 100% CPU) and no
+# screenshot or test showed it; this does.
+#
+#   Tools/style-check            40 and 46 mm
+#   Tools/style-check 49         only these sizes (mm)
+#   STYLES=number,glance Tools/style-check
+#   NO_BUILD=1 Tools/style-check  reuse the last Debug build
+#
+# Uses the demo account and Debug-only launch switches (DIAL_STYLE etc.), so
+# the saved settings on the simulator are left alone. Screenshots of each run
+# go to Tools/.build/style-check/.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BUNDLE_ID="com.fatihsenel.glucosewatch.watchkitapp"
+DD="$ROOT/Tools/.build/DerivedData"
+OUT="$ROOT/Tools/.build/style-check"
+APP="$DD/Build/Products/Debug-watchsimulator/GlucoseWatch.app"
+# Average CPU (%) over the samples above which a run counts as stuck. A calm
+# Debug build sits around 5–15%; the build 18 loop held 100%.
+LIMIT="${LIMIT:-60}"
+SETTLE=6   # seconds after launch before measuring (first layout, animations)
+SAMPLES=5  # one per second
+
+model() {
+  case "$1" in
+    40) echo "Apple Watch SE 3 (40mm)" ;;
+    42) echo "Apple Watch Series 12 (42mm)" ;;
+    44) echo "Apple Watch SE 3 (44mm)" ;;
+    46) echo "Apple Watch Series 12 (46mm)" ;;
+    49) echo "Apple Watch Ultra 4 (49mm)" ;;
+    *) echo "" ;;
+  esac
+}
+
+SIZES="${*:-40 46}"
+STYLES="$(echo "${STYLES:-ring,bold,thin,number,glance}" | tr ',' ' ')"
+# Glucose states: the number's width and the dial's markers change with them.
+STATES="main|DEMO_VALUE=120 low|DEMO_VALUE=62 high|DEMO_VALUE=245"
+
+if [ -z "${NO_BUILD:-}" ]; then
+  echo "Building..."
+  xcodebuild -project "$ROOT/GlucoseWatch.xcodeproj" -scheme GlucoseWatch -configuration Debug \
+    -destination 'generic/platform=watchOS Simulator' -derivedDataPath "$DD" \
+    CODE_SIGN_IDENTITY=- build -quiet 2>&1 | grep -E "error:" && exit 1 || true
+fi
+
+rm -rf "$OUT"; mkdir -p "$OUT"
+failures=0
+
+app_cpu() {  # CPU % of the running app, empty when it isn't running
+  ps -Ao %cpu=,command= | grep -F "GlucoseWatch.app/GlucoseWatch" | grep -v grep | awk '{print $1; exit}'
+}
+
+for size in $SIZES; do
+  name="$(model "$size")"
+  udid="$(xcrun simctl list devices available | grep -F "$name (" | head -1 | grep -oE '[0-9A-F-]{36}' || true)"
+  if [ -z "$udid" ]; then echo "$size mm: no simulator named \"$name\", skipped"; continue; fi
+  booted_here=0
+  if ! xcrun simctl list devices booted | grep -q "$udid"; then
+    xcrun simctl boot "$udid"; booted_here=1
+    xcrun simctl bootstatus "$udid" >/dev/null 2>&1 || true
+  fi
+  # Only one watch simulator may run the app at a time, or the CPU readings mix.
+  for other in $(xcrun simctl list devices booted | grep -oE '[0-9A-F-]{36}'); do
+    [ "$other" != "$udid" ] && xcrun simctl terminate "$other" "$BUNDLE_ID" >/dev/null 2>&1 || true
+  done
+  xcrun simctl install "$udid" "$APP"
+  echo "$size mm ($name)"
+  for style in $STYLES; do
+    for entry in $STATES; do
+      state="${entry%%|*}"; vars="${entry#*|}"
+      env=(SIMCTL_CHILD_LLU_EMAIL=demo SIMCTL_CHILD_LLU_PASSWORD=demo SIMCTL_CHILD_NO_PROMPT=1
+           SIMCTL_CHILD_TREATMENT_DEMO=0 "SIMCTL_CHILD_DIAL_STYLE=$style")
+      for v in $vars; do env+=("SIMCTL_CHILD_$v"); done
+      env "${env[@]}" xcrun simctl launch --terminate-running-process "$udid" "$BUNDLE_ID" >/dev/null
+      sleep "$SETTLE"
+      total=0; readings=""; gone=0
+      for _ in $(seq "$SAMPLES"); do
+        cpu="$(app_cpu)"
+        if [ -z "$cpu" ]; then gone=1; break; fi
+        readings="$readings ${cpu%.*}"; total=$(( total + ${cpu%.*} ))
+        sleep 1
+      done
+      xcrun simctl io "$udid" screenshot --mask=black "$OUT/$size-$style-$state.png" >/dev/null 2>&1 || true
+      if [ "$gone" = 1 ]; then
+        echo "  FAIL $style/$state: the app isn't running anymore"; failures=$((failures + 1))
+      else
+        avg=$(( total / SAMPLES ))
+        if [ "$avg" -gt "$LIMIT" ]; then
+          echo "  FAIL $style/$state: CPU averaged ${avg}% (${readings# }), over ${LIMIT}%"; failures=$((failures + 1))
+        else
+          echo "  ok   $style/$state: ${avg}% CPU"
+        fi
+      fi
+    done
+  done
+  xcrun simctl terminate "$udid" "$BUNDLE_ID" >/dev/null 2>&1 || true
+  [ "$booted_here" = 1 ] && xcrun simctl shutdown "$udid"
+done
+
+echo "Screenshots: $OUT"
+if [ "$failures" -gt 0 ]; then
+  echo "style-check: $failures run(s) failed"
+  exit 1
+fi
+echo "style-check: all styles calm"

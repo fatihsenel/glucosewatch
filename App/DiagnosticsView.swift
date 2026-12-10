@@ -114,9 +114,18 @@ struct DiagnosticsView: View {
                 Pill(icon: "leaf.fill",
                      text: store.ecoActive ? "Eco: every 5 min while steady" : "Eco on: every minute while it moves",
                      color: .green)
+                Pill(icon: "battery.100percent.bolt", text: ecoSavedText(f.todayEcoSaved ?? 0), color: .green)
             }
             Footnote(openFooter(f))
         }
+    }
+
+    /// Fetches eco checking skipped today, against what was made.
+    private func ecoSavedText(_ saved: Int) -> String {
+        guard saved > 0 else { return "No fetches saved yet today" }
+        let made = fetches.todayCount
+        let share = made + saved > 0 ? Int((Double(saved) / Double(made + saved) * 100).rounded()) : 0
+        return "Saved \(saved) fetch\(saved == 1 ? "" : "es") today (\(share)% fewer)"
     }
 
     private func openFooter(_ f: FetchRecord) -> String {
@@ -201,6 +210,7 @@ struct DiagnosticsView: View {
         switch kind {
         case .unexpectedExit: .orange
         case .hang: .yellow
+        case .safeMode: .mint
         }
     }
 

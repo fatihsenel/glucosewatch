@@ -14,6 +14,8 @@ struct RootView: View {
         return night && store.nightRed
     }
     @AppStorage(RangePatterns.key) private var patterns = false
+    /// Safe mode reset the dial at this launch (see CrashWatch).
+    @AppStorage(CrashWatch.safeModeNoticeKey) private var safeModeNotice = false
     /// DIAG_DEMO=1 (debug builds): open straight on Diagnostics, for screenshots.
     private static var diagnosticsDemo: Bool {
         #if DEBUG
@@ -42,6 +44,11 @@ struct RootView: View {
         // used to the dark. The LOW/HIGH label still says the range.
         .grayscale(redOnly ? 1 : 0)
         .colorMultiply(redOnly ? Color(red: 1, green: 0.22, blue: 0.12) : .white)
+        .alert("Dial reset", isPresented: $safeModeNotice) {
+            Button("OK") {}
+        } message: {
+            Text("Glucose closed unexpectedly twice in a row, so the dial style was set back to Ring. You can change it again in Settings.")
+        }
         .task(id: store.nightLook) {
             while !Task.isCancelled {
                 var now = store.nightLook && AlertLimits.isNight(.now)

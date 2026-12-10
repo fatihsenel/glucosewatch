@@ -12,6 +12,9 @@ struct HealthEvent: Codable, Equatable, Identifiable, Sendable {
         case unexpectedExit
         /// The screen stopped responding for `seconds`.
         case hang
+        /// Safe mode: after closing unexpectedly twice in a row, the dial
+        /// style (named in `detail`) was set back to Ring.
+        case safeMode
     }
 
     var id = UUID()
@@ -26,6 +29,7 @@ struct HealthEvent: Codable, Equatable, Identifiable, Sendable {
         switch kind {
         case .unexpectedExit: "Closed unexpectedly while open"
         case .hang: String(format: "Froze for %.1f s", seconds ?? 0)
+        case .safeMode: "Dial reset to Ring" + (detail.map { " (was \($0))" } ?? "")
         }
     }
 
@@ -33,6 +37,7 @@ struct HealthEvent: Codable, Equatable, Identifiable, Sendable {
         switch kind {
         case .unexpectedExit: "exclamationmark.octagon.fill"
         case .hang: "hourglass"
+        case .safeMode: "lifepreserver.fill"
         }
     }
 }
@@ -81,6 +86,7 @@ enum AppHealth {
             case .hang:
                 s.hangs += 1
                 s.longestHang = max(s.longestHang ?? 0, e.seconds ?? 0)
+            case .safeMode: break
             }
         }
         return s
@@ -90,6 +96,24 @@ enum AppHealth {
     /// still open ended without reaching the background.
     static func previousRun(wasOpen: Bool, at date: Date, build: String) -> HealthEvent? {
         wasOpen ? HealthEvent(date: date, kind: .unexpectedExit, build: build) : nil
+    }
+
+    // MARK: Safe mode
+
+    /// Unexpected closes in a row that trigger safe mode.
+    static let safeModeAfter = 2
+
+    /// Unexpected closes in a row, counting the previous run: one that ended
+    /// normally (reached the background) starts the count again.
+    static func exitStreak(previous: Int, wasOpen: Bool) -> Int {
+        wasOpen ? previous + 1 : 0
+    }
+
+    /// Whether to set the dial back to Ring at this launch. A display
+    /// setting that crashes the app (as Number and Glance did in build 18)
+    /// would otherwise lock the user out of the Settings that could change it.
+    static func needsSafeMode(streak: Int, style: DialStyle) -> Bool {
+        streak >= safeModeAfter && style != .ring
     }
 
     /// The hang watchdog's decision on each of its ticks. `waiting` is how long

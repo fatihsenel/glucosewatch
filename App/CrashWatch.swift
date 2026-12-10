@@ -12,8 +12,14 @@ import Foundation
 ///   launch: the app crashed or watchOS killed it while open.
 /// - Hangs: a watchdog pings the main thread twice a second and records any
 ///   answer that took 2 s or more, unless the app was suspended meanwhile.
+/// - Safe mode: after two unexpected closes in a row, the dial style goes
+///   back to Ring, so a display setting that crashes the app can't lock the
+///   user out of the Settings that would change it.
 enum CrashWatch {
     private static let openKey = "appHealth.open"
+    private static let streakKey = "appHealth.exitStreak"
+    /// Set when safe mode reset the dial; RootView explains it once.
+    static let safeModeNoticeKey = "appHealth.safeModeNotice"
     private static let queue = DispatchQueue(label: "crash-watch", qos: .utility)
     private static var timer: DispatchSourceTimer?
 
@@ -22,12 +28,24 @@ enum CrashWatch {
     }
 
     /// Call once at launch.
+    /// Call once at launch, before the store reads the settings.
     static func start() {
         let defaults = UserDefaults.standard
-        if let event = AppHealth.previousRun(wasOpen: defaults.bool(forKey: openKey), at: .now, build: build) {
+        let wasOpen = defaults.bool(forKey: openKey)
+        if let event = AppHealth.previousRun(wasOpen: wasOpen, at: .now, build: build) {
             AppHealth.record(event)
             Diagnostics.log(.info, "Previous run: \(event.title.lowercased())")
         }
+        var streak = AppHealth.exitStreak(previous: defaults.integer(forKey: streakKey), wasOpen: wasOpen)
+        let style = UserSettings.dialStyle
+        if AppHealth.needsSafeMode(streak: streak, style: style) {
+            UserSettings.dialStyle = .ring
+            AppHealth.record(HealthEvent(date: .now, kind: .safeMode, build: build, detail: style.name))
+            Diagnostics.log(.info, "Closed unexpectedly \(streak) times in a row: dial set back to Ring (was \(style.name))")
+            defaults.set(true, forKey: safeModeNoticeKey)
+            streak = 0
+        }
+        defaults.set(streak, forKey: streakKey)
         defaults.set(false, forKey: openKey)
     }
 

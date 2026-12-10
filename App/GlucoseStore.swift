@@ -194,7 +194,10 @@ final class GlucoseStore: ObservableObject {
     @Published var nightRed = UserSettings.nightRed {
         didSet { UserSettings.nightRed = nightRed }
     }
-    @Published var dialStyle = UserSettings.dialStyle {
+    /// DIAL_STYLE=number (debug builds only) overrides the saved style
+    /// without changing it, for Tools/style-check and layout-shots.
+    @Published var dialStyle = MockGlucoseService.demoSwitch("DIAL_STYLE").flatMap(DialStyle.init(rawValue:))
+        ?? UserSettings.dialStyle {
         didSet { UserSettings.dialStyle = dialStyle }
     }
     @Published var healthGlucose = UserSettings.healthGlucose {
@@ -278,7 +281,11 @@ final class GlucoseStore: ObservableObject {
                 await self.refresh()
                 // A rejected password: stop until the user signs in again.
                 if ConnectionHealth.problem == .signIn { break }
-                try? await Task.sleep(nanoseconds: self.nextPollDelay() * 1_000_000_000)
+                let (wait, usual) = self.pollWait()
+                let started = Date.now
+                try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
+                // Runs when the wait is cut short (app closed) too.
+                if let usual { self.recordEcoSaved(usual: usual, waited: Date.now.timeIntervalSince(started)) }
             }
             // Only when the loop ended itself: after stopPolling() a new loop
             // may already own pollTask.
@@ -288,13 +295,31 @@ final class GlucoseStore: ObservableObject {
 
     /// Just after the next reading is due; longer while LibreLinkUp is backing off.
     private func nextPollDelay(now: Date = .now) -> UInt64 {
+        pollWait(now: now).seconds
+    }
+
+    /// The wait before the next fetch, and the usual (non-eco) wait when eco
+    /// timing set it, for counting the fetches eco saved.
+    private func pollWait(now: Date = .now) -> (seconds: UInt64, usual: TimeInterval?) {
         let eco = useEco
         if ecoActive != eco { ecoActive = eco }
-        let seconds = eco ? PollTiming.ecoDelay(lastReading: snapshot?.current.date, now: now)
-                          : PollTiming.delay(lastReading: snapshot?.current.date, now: now)
+        let usual = PollTiming.delay(lastReading: snapshot?.current.date, now: now)
+        let seconds = eco ? PollTiming.ecoDelay(lastReading: snapshot?.current.date, now: now) : usual
         let timed = UInt64(seconds.rounded(.up))
-        guard let next = ConnectionHealth.nextAttempt(ConnectionHealth.state) else { return timed }
-        return max(timed, UInt64(min(max(next.timeIntervalSince(now), 0), 3600).rounded(.up)))
+        guard let next = ConnectionHealth.nextAttempt(ConnectionHealth.state) else {
+            return (timed, eco ? usual : nil)
+        }
+        let backoff = UInt64(min(max(next.timeIntervalSince(now), 0), 3600).rounded(.up))
+        // Backing off would have waited anyway: nothing saved by eco.
+        return backoff >= timed ? (backoff, nil) : (timed, eco ? max(usual, Double(backoff)) : nil)
+    }
+
+    private func recordEcoSaved(usual: TimeInterval, waited: TimeInterval) {
+        let saved = PollTiming.ecoSaved(usual: usual, waited: waited)
+        guard saved > 0 else { return }
+        var record = FetchRecord.load()
+        record.ecoSaved(saved, at: .now)
+        record.save()
     }
 
     /// Eco timing only while nothing needs watching: steady, in range, no

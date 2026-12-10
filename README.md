@@ -70,8 +70,12 @@ Screenshots are from the demo account on a 46 mm simulator. Regenerate with
   unexpected closes (crashes included) and freezes the app noticed itself.
   MetricKit isn't available on watchOS, and watchOS stops apps that install
   crash-signal handlers, so it can't tell a crash from a system kill.
+- Safe mode: if the app closes unexpectedly twice in a row while open, the
+  next launch sets the dial style back to Ring and says so once, so a display
+  setting can't keep the app from starting.
 - Eco checking (Settings → Battery): while glucose is steady and well inside
   the range, the open app checks every 5 minutes instead of every minute.
+  Diagnostics shows how many fetches it saved today.
 
 ## Setup
 
@@ -108,9 +112,12 @@ required header. Compare with a maintained client such as
 - `Tools/layout-shots` – screenshots every main state on every watch size, with
   the rounded corners masked, plus every complication at each size, into
   `Tools/.build/shots/index.html`.
+- `Tools/style-check` – launches every dial style in normal, low and high
+  states on the 40 and 46 mm simulators and fails if one keeps the CPU busy
+  or quits (build 18 froze on two styles). `Tools/release` runs it first.
 - `Tools/changelog` – writes `CHANGELOG.md`, one section per TestFlight build
   (`build-N` tags); `Tools/release` runs it after each upload.
-- `Tools/release` – bumps the build number, archives and uploads to TestFlight,
+- `Tools/release` – checks every dial style, bumps the build number, archives and uploads to TestFlight,
   then commits and tags `build-N`. With `ASC_KEY_ID`, `ASC_ISSUER_ID` and
   `ASC_KEY_PATH` set (an App Store Connect API key kept outside the repo), it
   also fills in TestFlight's "What to test" from the commits since the last build.

@@ -7,6 +7,11 @@
 #   Tools/release --archive    bump build and archive only (no upload)
 #   Tools/release --no-bump    reuse the current build number
 #   Tools/release --allow-dirty  upload even with uncommitted changes
+#   Tools/release --skip-style-check  don't run Tools/style-check first
+#
+# Before an upload, Tools/style-check launches every dial style in the
+# simulator and stops the release if one keeps the CPU busy or quits (build 18
+# froze on two of them). It runs before the build number is bumped.
 #
 # After an upload the build number is committed and tagged build-N (and pushed
 # when there is an origin), so every TestFlight build maps to its exact code.
@@ -22,11 +27,13 @@ ARCHIVE="$OUT/GlucoseWatch.xcarchive"
 UPLOAD=1
 BUMP=1
 DIRTY_OK=0
+STYLE_CHECK=1
 for arg in "$@"; do
   case "$arg" in
     --archive) UPLOAD=0 ;;
     --no-bump) BUMP=0 ;;
     --allow-dirty) DIRTY_OK=1 ;;
+    --skip-style-check) STYLE_CHECK=0 ;;
     *) echo "Unknown option: $arg"; exit 2 ;;
   esac
 done
@@ -39,6 +46,15 @@ if [ "$UPLOAD" = 1 ] && [ "$GIT" = 1 ] && [ "$DIRTY_OK" = 0 ] \
   echo "Uncommitted changes: commit them first, so this build matches a commit (or pass --allow-dirty)."
   git status --short -- . ':!project.yml' ':!CHANGELOG.md'
   exit 1
+fi
+if [ "$UPLOAD" = 1 ] && [ "$STYLE_CHECK" = 1 ]; then
+  echo "Checking every dial style..."
+  xcodegen generate --quiet
+  if ! "$ROOT/Tools/style-check" 46 > "$ROOT/Tools/.build/style-check.log" 2>&1; then
+    grep -E "FAIL|error" "$ROOT/Tools/.build/style-check.log" || tail -5 "$ROOT/Tools/.build/style-check.log"
+    echo "Style check failed (full log: Tools/.build/style-check.log). Not uploading."
+    exit 1
+  fi
 fi
 BUILD=$(sed -nE 's/^ *CURRENT_PROJECT_VERSION: "?([0-9]+)"?.*/\1/p' project.yml | head -1)
 VERSION=$(sed -nE 's/^ *MARKETING_VERSION: "?([0-9.]+)"?.*/\1/p' project.yml | head -1)

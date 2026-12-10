@@ -148,6 +148,53 @@ final class Logic20Tests: XCTestCase {
                        PollTiming.delay(lastReading: last, now: t) + 4 * 60, accuracy: 0.001)
     }
 
+    func testSafeMode() {
+        // A normal close resets the count; each unexpected one adds to it.
+        XCTAssertEqual(AppHealth.exitStreak(previous: 0, wasOpen: true), 1)
+        XCTAssertEqual(AppHealth.exitStreak(previous: 1, wasOpen: true), 2)
+        XCTAssertEqual(AppHealth.exitStreak(previous: 5, wasOpen: false), 0)
+        // Two in a row on a non-default dial: back to Ring.
+        XCTAssertFalse(AppHealth.needsSafeMode(streak: 1, style: .number))
+        XCTAssertTrue(AppHealth.needsSafeMode(streak: 2, style: .number))
+        XCTAssertTrue(AppHealth.needsSafeMode(streak: 3, style: .glance))
+        // Already on Ring: nothing to reset.
+        XCTAssertFalse(AppHealth.needsSafeMode(streak: 4, style: .ring))
+
+        let event = HealthEvent(date: .now, kind: .safeMode, build: "20", detail: "Number")
+        XCTAssertEqual(event.title, "Dial reset to Ring (was Number)")
+        // Not counted as a close or a freeze.
+        XCTAssertEqual(AppHealth.summary([event], since: .distantPast).total, 0)
+        // Survives saving and loading.
+        let defaults = UserDefaults(suiteName: "safe-mode-test")!
+        defaults.removePersistentDomain(forName: "safe-mode-test")
+        AppHealth.record(event, defaults: defaults)
+        XCTAssertEqual(AppHealth.load(defaults: defaults).first?.kind, .safeMode)
+    }
+
+    func testEcoSavings() {
+        // A full eco wait saves four fetches, even when the sleep ends late.
+        XCTAssertEqual(PollTiming.ecoSaved(usual: 30, waited: 30 + 240), 4)
+        XCTAssertEqual(PollTiming.ecoSaved(usual: 30, waited: 30 + 240.8), 4)
+        // Cut short: only the fetches the usual timing would have made by then.
+        XCTAssertEqual(PollTiming.ecoSaved(usual: 30, waited: 20), 0)
+        XCTAssertEqual(PollTiming.ecoSaved(usual: 30, waited: 31), 1)
+        XCTAssertEqual(PollTiming.ecoSaved(usual: 30, waited: 30 + 125), 3)
+
+        // Added up per day, starting again the next day.
+        let cal = Calendar(identifier: .gregorian)
+        let day = cal.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 9))!
+        var record = FetchRecord()
+        record.ecoSaved(4, at: day, calendar: cal)
+        record.ecoSaved(0, at: day, calendar: cal)
+        record.ecoSaved(2, at: day.addingTimeInterval(3600), calendar: cal)
+        XCTAssertEqual(record.todayEcoSaved, 6)
+        record.success(at: day.addingTimeInterval(86400), duration: 1, readingDate: day.addingTimeInterval(86400), calendar: cal)
+        XCTAssertNil(record.todayEcoSaved)
+        // Records saved before this field existed still load.
+        let old = Data(#"{"todayCount":3,"todayFailures":0}"#.utf8)
+        XCTAssertEqual(try? JSONDecoder().decode(FetchRecord.self, from: old).todayCount, 3)
+    }
+
     /// Build 18 froze on the Number and Glance styles: with no dial, the
     /// measured width was the number's own, and the number was sized from it.
     func testDialNumberSizing() {
