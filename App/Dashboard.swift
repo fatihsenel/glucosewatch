@@ -1,0 +1,2007 @@
+import SwiftUI
+import Charts
+import WatchKit
+
+// MARK: - Palette
+
+extension GlucoseRange {
+    /// From the colour theme picked in Settings.
+    var color: Color { ColorTheme.current.color(self) }
+
+    var label: String {
+        switch self {
+        case .low: return "LOW"
+        case .inRange: return "IN RANGE"
+        case .high: return "HIGH"
+        }
+    }
+}
+
+extension GlucoseSnapshot {
+    var range: GlucoseRange { GlucoseRange(current.mgdl, low: targetLow, high: targetHigh) }
+
+    func range(of reading: GlucoseReading) -> GlucoseRange {
+        GlucoseRange(reading.mgdl, low: targetLow, high: targetHigh)
+    }
+
+    /// All readings including the current one, oldest first, de-duplicated.
+    var allReadings: [GlucoseReading] {
+        var points = history.filter { $0.date < current.date.addingTimeInterval(-60) }
+        points.append(current)
+        return points
+    }
+
+    /// Change versus the most recent history point at least 10 minutes older.
+    var delta: (mgdl: Double, minutes: Int)? {
+        guard let previous = history.last(where: { current.date.timeIntervalSince($0.date) >= 600 }) else { return nil }
+        return (current.mgdl - previous.mgdl, Int(current.date.timeIntervalSince(previous.date) / 60))
+    }
+}
+
+extension Trend {
+    /// Rotation for an `arrow.right` symbol.
+    var angle: Angle {
+        switch self {
+        case .risingFast: return .degrees(-90)
+        case .rising: return .degrees(-45)
+        case .stable, .unknown: return .degrees(0)
+        case .falling: return .degrees(45)
+        case .fallingFast: return .degrees(90)
+        }
+    }
+
+    var word: String {
+        switch self {
+        case .risingFast: return "Rising fast"
+        case .rising: return "Rising"
+        case .stable: return "Steady"
+        case .falling: return "Falling"
+        case .fallingFast: return "Falling fast"
+        case .unknown: return "—"
+        }
+    }
+}
+
+// MARK: - Dashboard
+
+struct DashboardView: View {
+    @EnvironmentObject private var store: GlucoseStore
+    /// Visible page, so the Stats page only celebrates while it's on screen.
+    @State private var page = DashboardView.startPage
+    private static var startPage: Int {
+        #if DEBUG
+        // START_PAGE=2 opens on Stats (0 main, 1 History, 2 Stats, 3 Patterns).
+        return Int(ProcessInfo.processInfo.environment["START_PAGE"] ?? "") ?? 0
+        #else
+        return 0
+        #endif
+    }
+    /// Last night's card, shown once on the first open after the night ends.
+    @State private var morning: DateInterval?
+    @AppStorage(MorningCard.enabledKey) private var morningEnabled = true
+    @Environment(\.isLuminanceReduced) private var luminanceReduced
+    private var wristDown: Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["AMBIENT_DEMO"] == "1" { return true }
+        #endif
+        return luminanceReduced
+    }
+    /// Yesterday was a good day: a one-time cheer.
+    @State private var cheer: DayEndCheer?
+    /// When History was last reached from the main screen; the number flies into the chart.
+    @State private var flight: Date?
+    @AppStorage(DayEnd.enabledKey) private var cheerEnabled = true
+    @State private var cheerReplayed = false
+
+    var body: some View {
+        Group {
+            if let snapshot = store.snapshot {
+                TabView(selection: $page) {
+                    HeroPage(snapshot: snapshot, unit: store.unit, error: store.errorMessage, offline: store.isOffline,
+                             minutesToLow: store.minutesToLow, dialStyle: store.dialStyle)
+                        .tag(0)
+                    ChartPage(snapshot: snapshot, timeline: store.timeline, events: store.events, unit: store.unit,
+                              flight: flight)
+                        .tag(1)
+                    StatsPage(snapshot: snapshot, timeline: store.timeline, unit: store.unit)
+                        .tag(2)
+                        .environment(\.statsVisible, page == 2)
+                    PatternPage(snapshot: snapshot, timeline: store.timeline, events: store.events, unit: store.unit)
+                        .tag(3)
+                }
+                .tabViewStyle(.verticalPage)
+                .onChange(of: page) { old, new in
+                    guard old == 0, new == 1 else { return }
+                    let start = Date.now
+                    flight = start
+                    Task {
+                        try? await Task.sleep(for: .seconds(ChartPage.flightLength + 0.1))
+                        if flight == start { flight = nil }
+                    }
+                }
+                .onOpenURL { url in
+                    if let target = DeepLink.page(from: url) { withAnimation { page = target } }
+                }
+                // Colours are read from Settings, so rebuild the pages when the theme changes.
+                .id(store.theme)
+                .overlay {
+                    if let night = morning {
+                        MorningOverlay { finishMorning(night) }
+                            .transition(.opacity)
+                    } else if let cheer {
+                        DayEndBurst(cheer: cheer) { finishCheer(cheer) }
+                            .transition(.opacity)
+                    }
+                }
+                .toolbar(morning == nil && cheer == nil ? .automatic : .hidden, for: .navigationBar)
+                .onAppear { checkMorning(snapshot) }
+                .onChange(of: snapshot.current.date) { _, _ in checkMorning(snapshot) }
+            } else if store.isLoading {
+                ProgressView()
+            } else {
+                VStack(spacing: 8) {
+                    Image(systemName: "drop.degreesign").font(.largeTitle).foregroundStyle(.secondary)
+                    Text(store.errorMessage ?? "No data yet")
+                        .font(.footnote)
+                        .multilineTextAlignment(.center)
+                    if let problem = store.connectionProblem, problem.needsUser {
+                        NavigationLink(problem.shortText) { ConnectionProblemView(problem: problem) }
+                    } else {
+                        Button("Retry") { Task { await store.refresh(force: true) } }
+                    }
+                }
+            }
+        }
+        .toolbar {
+            // Wrist down: only the clock and the reading stay lit.
+            if !wristDown {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink(destination: SettingsView()) {
+                        Image(systemName: "gearshape.fill")
+                    }
+                }
+            }
+        }
+    }
+}
+
+extension DashboardView {
+    private func checkMorning(_ snapshot: GlucoseSnapshot) {
+        defer { if morning == nil { checkCheer(snapshot) } }
+        guard morning == nil, morningEnabled else { return }
+        let (start, end) = NightSummary.hours
+        guard let night = MorningCard.due(now: .now, start: start, end: end,
+                                          lastShown: UserDefaults.standard.string(forKey: MorningCard.shownKey)),
+              NightSummary.report(store.timeline, night: night,
+                                  low: snapshot.targetLow, high: snapshot.targetHigh) != nil else { return }
+        page = 0
+        morning = night
+    }
+
+    private func finishMorning(_ night: DateInterval) {
+        UserDefaults.standard.set(MorningCard.key(night), forKey: MorningCard.shownKey)
+        withAnimation(.easeOut(duration: 0.4)) { morning = nil }
+        if let snapshot = store.snapshot { checkCheer(snapshot) }
+    }
+
+    private func checkCheer(_ snapshot: GlucoseSnapshot) {
+        var lastShown = UserDefaults.standard.string(forKey: DayEnd.shownKey)
+        #if DEBUG
+        // CHEER_DEMO=1: show it again on each launch.
+        if ProcessInfo.processInfo.environment["CHEER_DEMO"] == "1", !cheerReplayed { lastShown = nil; cheerReplayed = true }
+        #endif
+        guard cheer == nil, cheerEnabled,
+              let due = DayEnd.due(readings: store.timeline, low: snapshot.targetLow, high: snapshot.targetHigh,
+                                   goal: store.rangeGoal, now: .now, lastShown: lastShown) else { return }
+        page = 0
+        withAnimation(.easeIn(duration: 0.3)) { cheer = DayEndCheer(day: due.day, reason: due.reason) }
+    }
+
+    private func finishCheer(_ done: DayEndCheer) {
+        UserDefaults.standard.set(done.day, forKey: DayEnd.shownKey)
+        withAnimation(.easeOut(duration: 0.4)) { cheer = nil }
+    }
+}
+
+extension View {
+    /// A dark capsule behind a pill on the glance style's solid colour.
+    func glanceBacked(_ on: Bool) -> some View {
+        background { if on { Capsule().fill(.black.opacity(0.8)) } }
+    }
+}
+
+func pageBackground(_ color: Color) -> LinearGradient {
+    LinearGradient(
+        colors: [color.opacity(0.45), color.opacity(0.12), .black],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+}
+
+// MARK: - Page 1: hero gauge
+
+struct HeroPage: View {
+    let snapshot: GlucoseSnapshot
+    let unit: GlucoseUnit
+    let error: String?
+    let offline: Bool
+    var minutesToLow: Int?
+    var dialStyle: DialStyle = .ring
+    @EnvironmentObject private var closeWatch: CloseWatch
+    @EnvironmentObject private var store: GlucoseStore
+    /// True on the always-on display with the wrist down.
+    @Environment(\.isLuminanceReduced) private var luminanceReduced
+    /// The new sensor's first readings just arrived.
+    @State private var sensorReady = false
+    /// Bumped when the reading gets back into range: the dial glows.
+    @State private var backPulse = 0
+    @Environment(\.nightRedOnly) private var nightRedOnly
+    @State private var backFrom: GlucoseRange = .high
+    private var dimmed: Bool {
+        #if DEBUG
+        // AMBIENT_DEMO=1 shows the wrist-down layout in the simulator.
+        if ProcessInfo.processInfo.environment["AMBIENT_DEMO"] == "1" { return true }
+        #endif
+        return luminanceReduced
+    }
+
+    var body: some View {
+        // Always-on updates at most once a minute anyway.
+        TimelineView(.periodic(from: .now, by: dimmed ? 60 : 15)) { context in
+            let stale = snapshot.isStale(at: context.date)
+            // Red only turns everything monochrome: white ink stays the brightest red.
+            let tint = stale ? Color.gray : nightRedOnly ? .white : snapshot.range.color
+
+            if dimmed {
+                AmbientHero(snapshot: snapshot, unit: unit, now: context.date, stale: stale, tint: tint,
+                            recent: store.timeline.filter { $0.date >= snapshot.current.date.addingTimeInterval(-3600) },
+                            deltaText: deltaText, minutesToLow: minutesToLow, recheckAt: store.treatment?.recheckAt,
+                            today: GlucoseStats.bucketed(store.timeline.filter {
+                                $0.date >= Calendar.current.startOfDay(for: context.date)
+                            }))
+                    .containerBackground(Color.black.gradient, for: .tabView)
+            } else if let sensor = snapshot.sensor, WarmupHero.shows(snapshot, now: context.date) {
+                WarmupHero(sensor: sensor, snapshot: snapshot, unit: unit, now: context.date)
+            } else if UrgentLowHero.shows(snapshot, treated: store.treatment != nil, now: context.date) {
+                UrgentLowHero(snapshot: snapshot, unit: unit, deltaText: deltaText)
+            } else {
+            let glance = dialStyle == .glance
+            // On the glance style's solid colour, text goes dark.
+            let ink: Color = glance ? .black : tint
+            VStack(spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(snapshot.patientName.isEmpty ? "Glucose" : snapshot.patientName)
+                        .scaledFont(size: 16, weight: .bold, design: .rounded)
+                        .foregroundStyle(glance ? .black : .white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Text(stale ? "STALE" : snapshot.range.label)
+                        .scaledFont(size: 9, weight: .heavy, design: .rounded)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(glance ? .black.opacity(0.85) : tint.opacity(0.22)))
+                        .foregroundStyle(stale ? .orange : tint)
+                    if let sensor = snapshot.sensor {
+                        SensorLifeRing(sensor: sensor, now: context.date)
+                            .padding(glance ? 2 : 0)
+                            .background(Circle().fill(.black.opacity(glance ? 0.85 : 0)))
+                    }
+                    if closeWatch.isActive {
+                        Image(systemName: "eye.fill")
+                            .scaledFont(size: 10, weight: .bold)
+                            .foregroundStyle(.cyan)
+                            .accessibilityLabel("Close watch on")
+                    }
+                }
+                .padding(.bottom, glance ? 0 : RingsCard.narrow ? 4 : 12)
+
+                // The recheck countdown lives on the dial (not for the plain number style).
+                let plain = dialStyle == .number || glance
+                let ringTreatment = plain ? nil : store.treatment
+                ZStack {
+                    if !plain {
+                        GlucoseDial(snapshot: snapshot, tint: tint, style: dialStyle, stale: stale,
+                                    recent: snapshot.history.filter {
+                                        $0.date >= snapshot.current.date.addingTimeInterval(-GlucoseDial.tailWindow)
+                                    },
+                                    ahead: Forecast.path(current: snapshot.current, recent: Array(store.timeline.suffix(60)),
+                                                         now: context.date)?.last?.mgdl)
+                    }
+                    if !plain && ringTreatment == nil && !stale {
+                        NextReadingTick(snapshot: snapshot, style: dialStyle, now: context.date)
+                    }
+                    if let ringTreatment {
+                        RecheckRing(treatment: ringTreatment, now: context.date)
+                    }
+                    if !plain {
+                        BackInRangeGlow(trigger: backPulse, from: backFrom.color,
+                                        lineWidth: dialStyle == .bold ? 15 : dialStyle == .thin ? 4 : 9)
+                    }
+
+                    VStack(spacing: 0) {
+                        Text(unit.format(snapshot.current.mgdl))
+                            .scaledFont(size: glance ? 76 : dialStyle == .number ? 64 : dialStyle == .bold ? 31 : (RingsCard.narrow && ringTreatment != nil) ? 27 : 38, weight: .heavy, design: .rounded)
+                            .monospacedDigit()
+                            .contentTransition(.numericText(value: snapshot.current.mgdl))
+                            .foregroundStyle(glance ? AnyShapeStyle(.black) : stale ? AnyShapeStyle(.gray) : AnyShapeStyle(tint.gradient))
+                            .strikethrough(stale, color: glance ? .black : .gray)
+                            .minimumScaleFactor(0.3)
+                            .lineLimit(1)
+
+                        if let ringTreatment {
+                            RecheckBadge(recheckAt: ringTreatment.recheckAt, now: context.date)
+                        } else if !glance {
+                            Text(unit.label)
+                                .scaledFont(size: 10, weight: .medium, design: .rounded)
+                                .foregroundStyle(glance ? AnyShapeStyle(.black.opacity(0.6)) : AnyShapeStyle(.secondary))
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
+                    }
+                    // Keep the text well inside the ring (more room for the thick one).
+                    .padding(.horizontal, dialStyle == .bold ? 20 : 16)
+                    .offset(y: 4)
+                    .animation(.snappy, value: snapshot.current.mgdl)
+                }
+                // The recheck ring sits 9 pt outside the dial, and the forecast arc
+                // up to line/2 + 5 pt: keep them off the header and the trend line.
+                .padding(.horizontal, plain ? 0 : ringTreatment != nil ? 11 : 4)
+                .padding(.top, plain ? 0 : ringTreatment != nil ? 11 : 4)
+                .padding(.bottom, plain ? 0 : ringTreatment != nil ? 11
+                         : (dialStyle == .bold ? 15 : dialStyle == .thin ? 4 : 9) / 2 + 6)
+                // Square, so the number is sized to the ring even when the banners
+                // below squeeze the ring smaller than the page is wide.
+                .aspectRatio(plain ? nil : 1, contentMode: .fit)
+                .padding(.horizontal, 22)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityElement(children: ringTreatment == nil ? .ignore : .contain)
+                .accessibilityLabel(Spoken.reading(snapshot, unit: unit, now: context.date))
+                .accessibilityValue(stale ? "" : deltaText)
+                .accessibilityAddTraits(.updatesFrequently)
+
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(stale ? Color.orange : ink)
+                        .frame(width: 6, height: 6)
+                        .phaseAnimator([0.35, 1.0]) { dot, phase in
+                            dot.opacity(stale ? 1 : phase)
+                        } animation: { _ in .easeInOut(duration: 1.1) }
+                    if stale {
+                        Text("Signal lost · ").foregroundStyle(.orange)
+                    } else {
+                        TrendArrow(trend: snapshot.current.trend,
+                                   rate: RateCheck.rate(current: snapshot.current, recent: Array(store.timeline.suffix(30))))
+                            .scaledFont(size: 10, weight: .black)
+                            .foregroundStyle(ink)
+                        Text(deltaText)
+                            .monospacedDigit()
+                            .foregroundStyle(ink)
+                        Text("·").foregroundStyle(glance ? AnyShapeStyle(.black.opacity(0.6)) : AnyShapeStyle(.secondary))
+                    }
+                    if glance && !stale {
+                        Text(unit.label).foregroundStyle(.black.opacity(0.6))
+                        Text("·").foregroundStyle(.black.opacity(0.6))
+                    }
+                    let late = SignalCheck.state(snapshot, now: context.date) != .ok
+                    // Short form so it fits past a minute; ticks each second (the system slows it wrist-down).
+                    TimelineView(.periodic(from: snapshot.current.date, by: 1)) { tick in
+                        Text(ReadingAge.short(tick.date.timeIntervalSince(snapshot.current.date)))
+                    }
+                    .foregroundStyle(late ? AnyShapeStyle(.orange)
+                                     : glance ? AnyShapeStyle(.black.opacity(0.6)) : AnyShapeStyle(.secondary))
+                }
+                .scaledFont(size: 12, weight: .medium, design: .rounded)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                // Read as part of the reading above.
+                .accessibilityHidden(true)
+
+                let insulin = store.onBoardEnabled ? store.insulinOnBoard(at: context.date) : 0
+                let carbs = store.onBoardEnabled ? store.carbsOnBoard(at: context.date) : 0
+                let onBoard = insulin >= 0.05 || carbs >= 1
+                // One row only, so the dial keeps its size. On board stays visible next
+                // to a banner, since insulin on board matters most when a low is coming.
+                if let treatment = store.treatment {
+                    // The climb back: actual readings against a rough expected path.
+                    // Without the dial ring, the countdown (tap to undo) sits in its corner.
+                    HStack(spacing: 4) {
+                        RecoveryChart(treatment: treatment, readings: store.timeline,
+                                      carbs: treatmentCarbs(treatment), low: snapshot.targetLow,
+                                      now: context.date)
+                            .overlay(alignment: .topTrailing) {
+                                if ringTreatment == nil {
+                                    RecheckBadge(recheckAt: treatment.recheckAt, now: context.date)
+                                        .padding(.horizontal, 5)
+                                        .background(Capsule().fill(.black.opacity(0.7)))
+                                        .padding(2)
+                                }
+                            }
+                        if onBoard { OnBoardPill(insulin: insulin, carbs: carbs, compact: true).glanceBacked(glance) }
+                    }
+                    .frame(height: RingsCard.narrow ? 24 : 28) // short, so the dial keeps its size
+                } else if store.treatment == nil, !stale, snapshot.current.mgdl < snapshot.targetLow {
+                    TreatButton(inverted: glance)
+                        .padding(.horizontal, 16)
+                } else if let notice = StatusNotice.current(snapshot: snapshot, error: error, offline: offline,
+                                                        minutesToLow: minutesToLow, problem: store.connectionProblem,
+                                                        now: context.date) {
+                    // Free-form errors have no short form: they keep the row to themselves.
+                    let share = onBoard && notice.shortText != nil
+                    HStack(spacing: 4) {
+                        if let problem = notice.problem {
+                            NavigationLink(destination: ConnectionProblemView(problem: problem)) {
+                                StatusBanner(notice: notice, compact: share).glanceBacked(glance)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Shows what to do")
+                        } else if notice.signal {
+                            NavigationLink(destination: SignalHelpView()) {
+                                StatusBanner(notice: notice, compact: share).glanceBacked(glance)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Shows what to check")
+                        } else {
+                            StatusBanner(notice: notice, compact: share).glanceBacked(glance)
+                        }
+                        if share { OnBoardPill(insulin: insulin, carbs: carbs, compact: true).glanceBacked(glance) }
+                    }
+                } else if let endsAt = closeWatch.endsAt, endsAt > context.date {
+                    HStack(spacing: 4) {
+                        CloseWatchPill(endsAt: endsAt).glanceBacked(glance)
+                        if onBoard { OnBoardPill(insulin: insulin, carbs: carbs, compact: true).glanceBacked(glance) }
+                    }
+                } else if onBoard {
+                    OnBoardBars(insulin: insulin, carbs: carbs, now: context.date)
+                        .padding(glance ? 5 : 0)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(.black.opacity(glance ? 0.8 : 0)))
+                }
+            }
+            // The bottom safe area is mostly empty on the hero; let the dial grow into it.
+            .padding(.bottom, 6)
+            .ignoresSafeArea(.container, edges: .bottom)
+            .modifier(HeroBackground(tint: tint, glance: glance, now: context.date))
+            .overlay {
+                if sensorReady {
+                    SensorReadyBurst { withAnimation(.easeOut(duration: 0.5)) { sensorReady = false } }
+                        .transition(.opacity)
+                }
+            }
+            }
+        }
+        .onAppear {
+            checkSensorReady()
+            checkBackInRange()
+        }
+        .onChange(of: snapshot.current.date) { _, _ in
+            checkSensorReady()
+            checkBackInRange()
+        }
+    }
+
+    /// Glow and a gentle tap when the reading gets back into range after a
+    /// real stretch out of it.
+    private func checkBackInRange() {
+        guard !dimmed, let left = BackInRangeMoment.due(snapshot, timeline: store.timeline) else { return }
+        backFrom = left
+        // Let the needle settle first.
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(0.8))
+            backPulse += 1
+            Haptics.playBackInRange()
+        }
+    }
+
+    private func checkSensorReady() {
+        guard !dimmed, let sensor = snapshot.sensor,
+              SensorReady.due(sensor, current: snapshot.current, now: .now,
+                              shown: UserDefaults.standard.string(forKey: SensorReady.shownKey)) else { return }
+        UserDefaults.standard.set(SensorReady.id(sensor), forKey: SensorReady.shownKey)
+        sensorReady = true
+    }
+
+    private func treatmentCarbs(_ t: LowTreatment.Active) -> Double {
+        store.events.first { $0.id == t.eventId }?.amount ?? store.treatmentCarbs
+    }
+
+    private var deltaText: String {
+        guard let delta = snapshot.delta else { return snapshot.current.trend.word }
+        let value = unit.convert(abs(delta.mgdl))
+        let sign = delta.mgdl >= 0 ? "+" : "−"
+        let number = unit == .mgdl ? String(Int(value.rounded())) : String(format: "%.1f", value)
+        return "\(sign)\(number) / \(delta.minutes)m"
+    }
+}
+
+/// Trend arrow that drifts a couple of points in the direction it points. With
+/// a measured rate it tilts to match it, rather than to one of five steps.
+struct TrendArrow: View {
+    let trend: Trend
+    /// mg/dL per minute.
+    var rate: Double? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var angle: Angle {
+        rate.map { .degrees(TrendNeedle.degrees(rate: $0)) } ?? trend.angle
+    }
+
+    private var still: Bool {
+        if let rate { return abs(rate) < TrendNeedle.steady }
+        return trend == .stable || trend == .unknown
+    }
+
+    var body: some View {
+        let arrow = Image(systemName: "arrow.right")
+            .rotationEffect(angle)
+            .animation(reduceMotion ? nil : .spring(response: 0.8, dampingFraction: 0.6), value: angle)
+        if reduceMotion || still {
+            arrow
+        } else {
+            let r = angle.radians
+            arrow.phaseAnimator([0.0, 1.0]) { view, phase in
+                view.offset(x: cos(r) * 2.5 * phase, y: sin(r) * 2.5 * phase)
+            } animation: { phase in phase == 1 ? .easeOut(duration: 0.9) : .easeIn(duration: 0.6) }
+        }
+    }
+}
+
+/// Wrist-down layout: no animation, no seconds, dim colours, mostly black pixels.
+struct AmbientHero: View {
+    let snapshot: GlucoseSnapshot
+    let unit: GlucoseUnit
+    let now: Date
+    let stale: Bool
+    let tint: Color
+    /// The last hour, drawn as a faint line under the dial.
+    var recent: [GlucoseReading] = []
+    /// "+3 / 5m", as on the awake screen.
+    var deltaText: String = ""
+    var minutesToLow: Int? = nil
+    var recheckAt: Date? = nil
+    /// Today's readings, for the time-in-range bar.
+    var today: [GlucoseReading] = []
+
+    var body: some View {
+        let minutes = max(0, Int(now.timeIntervalSince(snapshot.current.date) / 60))
+        let ink = stale ? Color.gray : tint
+        VStack(spacing: 3) {
+            ZStack {
+                AmbientDial(snapshot: snapshot, tint: ink, stale: stale)
+                VStack(spacing: 0) {
+                    Text(stale ? "NO SIGNAL" : snapshot.range.label)
+                        .scaledFont(size: 9, weight: .bold, design: .rounded)
+                        .tracking(1)
+                        .foregroundStyle(stale ? Color.orange.opacity(0.6) : ink.opacity(0.6))
+                    HStack(alignment: .center, spacing: 3) {
+                        Text(unit.format(snapshot.current.mgdl))
+                            .scaledFont(size: 46, weight: .regular, design: .rounded)
+                            .monospacedDigit()
+                            .strikethrough(stale, color: .gray)
+                        if !stale {
+                            Image(systemName: "arrow.right")
+                                .scaledFont(size: 18, weight: .regular)
+                                .rotationEffect(snapshot.current.trend.angle)
+                        }
+                    }
+                    .foregroundStyle(ink.opacity(0.8))
+                    .minimumScaleFactor(0.5)
+                    .lineLimit(1)
+                    if !stale && !deltaText.isEmpty {
+                        Text(deltaText)
+                            .scaledFont(size: 11, weight: .medium, design: .rounded)
+                            .monospacedDigit()
+                            .foregroundStyle(.white.opacity(0.45))
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.horizontal, 18)
+            }
+            .aspectRatio(1, contentMode: .fit)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 30)
+
+            if !stale && recent.count >= 3 {
+                HStack(spacing: 4) {
+                    Text("1h")
+                        .scaledFont(size: 9, weight: .semibold, design: .rounded)
+                        .foregroundStyle(.white.opacity(0.35))
+                    AmbientSparkline(points: recent, snapshot: snapshot, tint: tint)
+                }
+                .frame(height: 22)
+                .padding(.horizontal, 20)
+            }
+
+            statusLine(minutes: minutes)
+                .scaledFont(size: 13, weight: .medium, design: .rounded)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+
+            if let share = todayShares {
+                AmbientRangeBar(shares: share)
+                    .padding(.horizontal, 34)
+            }
+        }
+        .padding(.bottom, 2)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Spoken.reading(snapshot, unit: unit, now: now))
+    }
+
+    /// One line: the most pressing thing first, otherwise how old the reading is.
+    @ViewBuilder private func statusLine(minutes: Int) -> some View {
+        let age = minutes == 0 ? "Now" : "\(minutes) min ago"
+        if let recheckAt {
+            let left = Int((recheckAt.timeIntervalSince(now) / 60).rounded(.up))
+            Label(left > 0 ? "Recheck in \(left) min" : "Recheck now", systemImage: "timer")
+                .foregroundStyle(GlucoseRange.low.color.opacity(0.75))
+        } else if let minutesToLow, !stale {
+            Label("Low in ~\(minutesToLow) min", systemImage: "arrow.down.right")
+                .foregroundStyle(GlucoseRange.low.color.opacity(0.75))
+        } else {
+            switch SignalCheck.state(snapshot, now: now) {
+            case .ok:
+                Text(age).foregroundStyle(.white.opacity(0.45))
+            case .late(let m, _):
+                Label("Late · \(m) min", systemImage: "antenna.radiowaves.left.and.right.slash")
+                    .foregroundStyle(.yellow.opacity(0.7))
+            case .lost(let m, let phoneSide):
+                Label(phoneSide ? "No sensor signal · \(m)m" : "No new readings · \(m)m",
+                      systemImage: "antenna.radiowaves.left.and.right.slash")
+                    .foregroundStyle(.orange.opacity(0.7))
+            }
+        }
+    }
+
+    /// Low / in range / high shares since midnight; nil with too little data.
+    private var todayShares: [GlucoseRange: Double]? {
+        guard today.count >= 4 else { return nil }
+        var counts: [GlucoseRange: Int] = [:]
+        for r in today { counts[snapshot.range(of: r), default: 0] += 1 }
+        let n = Double(today.count)
+        return counts.mapValues { Double($0) / n }
+    }
+}
+
+/// Thin outline of the awake dial: track, target band and a small marker.
+/// Few lit pixels, no glow or gradients.
+struct AmbientDial: View {
+    let snapshot: GlucoseSnapshot
+    let tint: Color
+    var stale = false
+
+    private let minValue = 40.0
+    private let maxValue = 300.0
+    private let sweep = 0.75
+    private let line: CGFloat = 2
+
+    private func fraction(_ mgdl: Double) -> Double {
+        min(max((mgdl - minValue) / (maxValue - minValue), 0), 1)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let size = min(geo.size.width, geo.size.height)
+            let radius = (size - 7) / 2
+            let value = fraction(snapshot.current.mgdl)
+            ZStack {
+                Circle()
+                    .trim(from: 0, to: sweep)
+                    .stroke(.white.opacity(0.14), style: StrokeStyle(lineWidth: line, lineCap: .round))
+                Circle()
+                    .trim(from: fraction(snapshot.targetLow) * sweep, to: fraction(snapshot.targetHigh) * sweep)
+                    .stroke(GlucoseRange.inRange.color.opacity(0.35), style: StrokeStyle(lineWidth: line, lineCap: .butt))
+            }
+            .padding(3.5)
+            .rotationEffect(.degrees(135))
+            .overlay {
+                if !stale {
+                    Circle()
+                        .fill(tint.opacity(0.85))
+                        .frame(width: 7, height: 7)
+                        .offset(x: radius)
+                        .rotationEffect(.degrees(135 + value * 270))
+                }
+            }
+            .frame(width: size, height: size)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Today's time in range as one dim segmented line, with the in-range share.
+struct AmbientRangeBar: View {
+    let shares: [GlucoseRange: Double]
+
+    var body: some View {
+        let inRange = shares[.inRange] ?? 0
+        HStack(spacing: 5) {
+            GeometryReader { geo in
+                HStack(spacing: 1) {
+                    ForEach([GlucoseRange.low, .inRange, .high], id: \.self) { band in
+                        let share = shares[band] ?? 0
+                        if share > 0 {
+                            Capsule()
+                                .fill(band.color.opacity(0.5))
+                                .frame(width: max(2, (geo.size.width - 2) * share))
+                        }
+                    }
+                }
+                .frame(maxHeight: .infinity)
+            }
+            .frame(height: 3)
+            Text("\(Int((inRange * 100).rounded()))%")
+                .scaledFont(size: 9, weight: .semibold, design: .rounded)
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.4))
+                .fixedSize()
+        }
+        .frame(height: 10)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Thin, dim line of the last hour for the always-on screen: few lit pixels,
+/// no fill, no axes. The dotted rules mark the target range; a dot marks now.
+struct AmbientSparkline: View {
+    let points: [GlucoseReading]
+    let snapshot: GlucoseSnapshot
+    let tint: Color
+
+    var body: some View {
+        let values = points.map(\.mgdl)
+        // Scaled to the readings (with a little room), so small moves show.
+        // The target rules are drawn only when they fall inside.
+        let lo = values.min() ?? snapshot.current.mgdl
+        let hi = values.max() ?? snapshot.current.mgdl
+        let pad = max(8, (hi - lo) * 0.2)
+        let lower = lo - pad, upper = hi + pad
+        Chart {
+            ForEach([snapshot.targetLow, snapshot.targetHigh], id: \.self) { limit in
+                if limit > lower && limit < upper {
+                    RuleMark(y: .value("Limit", limit))
+                        .lineStyle(StrokeStyle(lineWidth: 0.5, dash: [1, 3]))
+                        .foregroundStyle(.white.opacity(0.3))
+                }
+            }
+            ForEach(points, id: \.date) { r in
+                LineMark(x: .value("Time", r.date), y: .value("Glucose", r.mgdl))
+                    .interpolationMethod(.catmullRom)
+                    .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    .foregroundStyle(tint.opacity(0.55))
+            }
+            if let last = points.last {
+                PointMark(x: .value("Time", last.date), y: .value("Glucose", last.mgdl))
+                    .symbolSize(18)
+                    .foregroundStyle(tint.opacity(0.85))
+            }
+        }
+        .chartXAxis(.hidden)
+        .chartYAxis(.hidden)
+        .chartYScale(domain: lower...upper)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Fills the dial's bottom gap over the minutes until the next reading is due.
+/// Turns yellow once a reading is late, so a stall shows at a glance.
+struct NextReadingTick: View {
+    let snapshot: GlucoseSnapshot
+    let style: DialStyle
+    let now: Date
+
+    /// LibreLinkUp gets a new reading about every minute; the app shows one
+    /// every few, so the arc runs over the "late" window.
+    private var interval: TimeInterval { SignalCheck.lateAfter }
+
+    var body: some View {
+        // Steps once a second instead of a long implicit animation: that animation
+        // also caught the dial's size change at launch and drew the tick mid-dial.
+        TimelineView(.periodic(from: now, by: 1)) { tick in
+            let age = max(0, tick.date.timeIntervalSince(snapshot.current.date))
+            let progress = min(age / interval, 1)
+            let late = SignalCheck.state(snapshot, now: tick.date) != .ok
+            let dialLine: CGFloat = style == .bold ? 15 : style == .thin ? 4 : 9
+            // The dial's gap runs from 45° to 135° (clockwise from 3 o'clock).
+            let start = 0.125 + 0.03, span = 0.25 - 0.06
+            GeometryReader { geo in
+                let size = min(geo.size.width, geo.size.height)
+                ZStack {
+                    Circle()
+                        .trim(from: start, to: start + span)
+                        .stroke(.white.opacity(0.12), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    Circle()
+                        .trim(from: start, to: start + span * (late ? 1 : progress))
+                        .stroke(late ? Color.yellow : .white.opacity(0.55),
+                                style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                }
+                // Mirrored so it fills left to right.
+                .scaleEffect(x: -1)
+                .padding(dialLine / 2)
+                .frame(width: size, height: size)
+                .position(x: geo.size.width / 2, y: geo.size.height / 2)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// 270° dial from 40 to 300 mg/dL with the target band and a marker.
+struct GlucoseDial: View {
+    let snapshot: GlucoseSnapshot
+    let tint: Color
+    var style: DialStyle = .ring
+    var stale = false
+    /// Readings from the last half hour, drawn as a fading tail behind the marker.
+    var recent: [GlucoseReading] = []
+    /// Where the forecast puts the reading in half an hour: a hollow ghost marker.
+    var ahead: Double? = nil
+
+    static let tailWindow: TimeInterval = 30 * 60
+
+    private let minValue = 40.0
+    private let maxValue = 300.0
+    private let sweep = 0.75
+    private var lineWidth: CGFloat {
+        switch style {
+        case .bold: return 15
+        case .thin: return 4
+        default: return 9
+        }
+    }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Bumped on each new reading: a ring pulses out from the marker.
+    @State private var pulse = 0
+
+    private func fraction(_ mgdl: Double) -> Double {
+        min(max((mgdl - minValue) / (maxValue - minValue), 0), 1)
+    }
+
+    /// Eases to each new reading with a slight settle, like a real gauge.
+    private var needle: Animation {
+        reduceMotion ? .easeInOut(duration: 0.3) : .spring(response: 1.1, dampingFraction: 0.62)
+    }
+
+    /// Start of the tail, as a dial fraction; nil when it would be too short to see.
+    private var tailFrom: Double? {
+        guard let oldest = recent.filter({ $0.date < snapshot.current.date }).min(by: { $0.date < $1.date }) else { return nil }
+        let from = fraction(oldest.mgdl)
+        return abs(from - fraction(snapshot.current.mgdl)) * 270 >= 4 ? from : nil
+    }
+
+    private func aheadColor(_ mgdl: Double) -> Color {
+        GlucoseRange(mgdl, low: snapshot.targetLow, high: snapshot.targetHigh).color
+    }
+
+    /// Within 10 mg/dL inside a limit, or anywhere outside the range.
+    private var nearLimit: Bool {
+        let v = snapshot.current.mgdl
+        return !stale && (v < snapshot.targetLow + 10 || v > snapshot.targetHigh - 10)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let size = min(geo.size.width, geo.size.height)
+            let radius = (size - lineWidth) / 2
+            let value = fraction(snapshot.current.mgdl)
+            let angle = Angle.degrees(135 + value * 270)
+
+            ZStack {
+                // Track
+                Circle()
+                    .trim(from: 0, to: sweep)
+                    .stroke(.white.opacity(0.12), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                // Target band
+                Circle()
+                    .trim(from: fraction(snapshot.targetLow) * sweep, to: fraction(snapshot.targetHigh) * sweep)
+                    .stroke(GlucoseRange.inRange.color.opacity(0.28), style: StrokeStyle(lineWidth: lineWidth, lineCap: .butt))
+                // Fill up to the value
+                Circle()
+                    .trim(from: 0, to: value * sweep)
+                    .stroke(
+                        AngularGradient(
+                            colors: [tint.opacity(style == .bold ? 0.85 : 0.15), tint],
+                            center: .center,
+                            startAngle: .degrees(0),
+                            endAngle: .degrees(value * 270)
+                        ),
+                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+                    )
+                    .animation(needle, value: value)
+                // Comet tail: where the reading was over the last half hour.
+                if !stale, let tail = tailFrom {
+                    let lo = min(tail, value), hi = max(tail, value)
+                    Circle()
+                        .trim(from: lo * sweep, to: hi * sweep)
+                        .stroke(
+                            AngularGradient(
+                                stops: value >= tail
+                                    ? [.init(color: .white.opacity(0.12), location: lo * sweep),
+                                       .init(color: .white.opacity(0.95), location: hi * sweep)]
+                                    : [.init(color: .white.opacity(0.95), location: lo * sweep),
+                                       .init(color: .white.opacity(0.12), location: hi * sweep)],
+                                center: .center, angle: .zero),
+                            style: StrokeStyle(lineWidth: max(lineWidth * 0.45, 3), lineCap: .round))
+                        .animation(needle, value: value)
+                        .allowsHitTesting(false)
+                }
+                // Path to the forecast: a thin dashed arc.
+                if !stale, let ahead, abs(fraction(ahead) - value) * 270 >= 3 {
+                    Circle()
+                        .trim(from: min(fraction(ahead), value) * sweep, to: max(fraction(ahead), value) * sweep)
+                        .stroke(aheadColor(ahead).opacity(0.8),
+                                style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [2, 3]))
+                        .padding(-lineWidth / 2 - 4)
+                        .animation(needle, value: ahead)
+                        .allowsHitTesting(false)
+                }
+                // Soft glow that breathes while the reading is close to a limit.
+                if nearLimit && !reduceMotion {
+                    Circle()
+                        .trim(from: 0, to: sweep)
+                        .stroke(tint, style: StrokeStyle(lineWidth: lineWidth + 6, lineCap: .round))
+                        .blur(radius: 6)
+                        .phaseAnimator([0.05, 0.45]) { glow, phase in
+                            glow.opacity(phase)
+                        } animation: { _ in .easeInOut(duration: 1.6) }
+                        .allowsHitTesting(false)
+                }
+            }
+            .rotationEffect(.degrees(135))
+            .overlay {
+                // Marker: rotated rather than offset, so it travels along the arc.
+                let marker = max(lineWidth + 5, 11)
+                ZStack {
+                    // Ripple once the marker has settled on a new reading.
+                    Circle()
+                        .stroke(tint, lineWidth: 2)
+                        .frame(width: marker, height: marker)
+                        .keyframeAnimator(initialValue: Ripple(), trigger: pulse) { ring, f in
+                            ring.scaleEffect(f.scale).opacity(f.opacity)
+                        } keyframes: { _ in
+                            KeyframeTrack(\.opacity) {
+                                LinearKeyframe(0, duration: 0.55)
+                                LinearKeyframe(0.95, duration: 0.01)
+                                CubicKeyframe(0, duration: 0.9)
+                            }
+                            KeyframeTrack(\.scale) {
+                                LinearKeyframe(1, duration: 0.56)
+                                CubicKeyframe(3, duration: 0.9)
+                            }
+                        }
+                    Circle()
+                        .fill(.white)
+                        .frame(width: marker, height: marker)
+                        .shadow(color: tint, radius: 6)
+                }
+                .offset(x: radius)
+                .rotationEffect(angle)
+                .animation(needle, value: value)
+            }
+            .overlay {
+                // Ghost marker where it's heading.
+                if !stale, let ahead, abs(fraction(ahead) - value) * 270 >= 3 {
+                    let marker = max(lineWidth + 5, 11) * 0.8
+                    Circle()
+                        .strokeBorder(aheadColor(ahead), lineWidth: 2)
+                        .background(Circle().fill(.black.opacity(0.5)))
+                        .frame(width: marker, height: marker)
+                        .offset(x: radius)
+                        .rotationEffect(.degrees(135 + fraction(ahead) * 270))
+                        .animation(needle, value: ahead)
+                        .allowsHitTesting(false)
+                }
+            }
+            .onChange(of: snapshot.current.date) { old, new in
+                if new > old && !stale && !reduceMotion { pulse += 1 }
+            }
+            .frame(width: size, height: size)
+            .position(x: geo.size.width / 2, y: geo.size.height / 2)
+        }
+        .aspectRatio(1, contentMode: .fit)
+    }
+}
+
+private struct Ripple {
+    var scale = 1.0
+    var opacity = 0.0
+}
+
+/// Red / green / yellow down one stretch of line. A LineMark gradient spans
+/// the line's own bounding box, so the colour changes sit relative to its
+/// highest and lowest points.
+/// The fill under one stretch of line: range colours by height, fading toward
+/// the bottom. An AreaMark gradient spans from the chart floor to the top of the line.
+func rangeAreaGradient(top: Double, bottom: Double, low: Double, high: Double) -> LinearGradient {
+    let span = max(top - bottom, 0.001)
+    let h = min(max((top - high) / span, 0), 1)
+    let l = min(max((top - low) / span, 0), 1)
+    func stop(_ color: Color, _ at: Double) -> Gradient.Stop {
+        .init(color: color.opacity(0.42 * (1 - at) + 0.04), location: at)
+    }
+    return LinearGradient(stops: [stop(GlucoseRange.high.color, 0), stop(GlucoseRange.high.color, h),
+                                  stop(GlucoseRange.inRange.color, h), stop(GlucoseRange.inRange.color, l),
+                                  stop(GlucoseRange.low.color, l), stop(GlucoseRange.low.color, 1)],
+                          startPoint: .top, endPoint: .bottom)
+}
+
+func rangeGradient(_ values: [Double], low: Double, high: Double) -> LinearGradient {
+    let top = values.max() ?? high
+    let bottom = values.min() ?? low
+    let span = max(top - bottom, 0.001)
+    let highStop = min(max((top - high) / span, 0), 1)
+    let lowStop = min(max((top - low) / span, 0), 1)
+    return LinearGradient(
+        stops: [
+            .init(color: GlucoseRange.high.color, location: 0),
+            .init(color: GlucoseRange.high.color, location: highStop),
+            .init(color: GlucoseRange.inRange.color, location: highStop),
+            .init(color: GlucoseRange.inRange.color, location: lowStop),
+            .init(color: GlucoseRange.low.color, location: lowStop),
+            .init(color: GlucoseRange.low.color, location: 1),
+        ],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+}
+
+// MARK: - Page 2: chart
+
+struct ChartPage: View {
+    static let flightLength: TimeInterval = 0.85
+    @EnvironmentObject private var store: GlucoseStore
+    let snapshot: GlucoseSnapshot
+    /// Every stored reading, oldest first.
+    let timeline: [GlucoseReading]
+    let events: [LoggedEvent]
+    let unit: GlucoseUnit
+    /// Set when arriving from the main screen: the big number flies into the now point.
+    var flight: Date? = nil
+    @State private var hours = 3
+    @State private var logging = false
+    /// A just-logged entry dropping onto the chart; starts once the log sheet is gone.
+    @State private var drop: EventDrop?
+    /// Your usual range by time of day, from the 14 days before today.
+    @State private var usual: TypicalBand.Band?
+    /// Reading picked by tapping the chart; the Crown then moves it.
+    @State private var selected: GlucoseReading?
+    /// Right edge of the visible window; nil follows the latest reading.
+    @State private var windowEnd: Date?
+    @State private var crown = 0.0
+    @FocusState private var crownFocused: Bool
+    /// Opened by tapping an episode marker.
+    @State private var openEpisode: Episodes.Episode?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        // Live: up to the latest reading, or a just-logged entry if that's newer.
+        let latestEvent = events.last(where: { $0.date <= .now })?.date ?? .distantPast
+        let end = windowEnd ?? max(snapshot.current.date, latestEvent)
+        let since = end.addingTimeInterval(-Double(hours) * 3600)
+        let points = timeline.filter { $0.date >= since && $0.date <= end }
+        let isLive = windowEnd == nil
+        let low = unit.convert(snapshot.targetLow)
+        let high = unit.convert(snapshot.targetHigh)
+        let tint = snapshot.range.color
+        // Where it's heading: only on the live view, before anything is selected.
+        let forecast = isLive && selected == nil
+            ? Forecast.path(current: snapshot.current, recent: Array(timeline.suffix(60))) ?? []
+            : []
+        // Yesterday over the same hours (and the forecast's half hour), moved
+        // forward a day. Faint, and kept inside the axis rather than widening it.
+        let day: TimeInterval = 86_400
+        let chartEnd = forecast.last?.date ?? end
+        let yesterday = timeline
+            .filter { $0.date >= since.addingTimeInterval(-day) && $0.date <= chartEnd.addingTimeInterval(-day) }
+            .map { GlucoseReading(mgdl: $0.mgdl, trend: .unknown, date: $0.date.addingTimeInterval(day)) }
+        // The line's colours follow the history only; the axis also fits the forecast.
+        let values = points.map { unit.convert($0.mgdl) }
+        let fitted = values + forecast.map { unit.convert($0.mgdl) }
+        let pad = unit == .mgdl ? 15.0 : 0.8
+        let floor = min(fitted.min() ?? low, low) - pad
+        let ceiling = max(fitted.max() ?? high, high) + pad
+        // A sensor dropout breaks the line; a dashed bridge spans the gap.
+        let segments = ReadingGaps.segments(points)
+        let gaps = ReadingGaps.gaps(points)
+        // Lows and highs in view, shaded, with a marker that opens the episode.
+        let episodes = Episodes.find(points, low: snapshot.targetLow, high: snapshot.targetHigh, now: snapshot.current.date)
+        let markerY = floor + (ceiling - floor) * 0.13
+        // Insulin and carbs on board, as low curves along the bottom.
+        let boardTop = (ceiling - floor) * 0.22
+        let insulinCurve = store.onBoardEnabled ? ChartLayers.curve(from: since, to: end) { store.insulinOnBoard(at: $0) } : nil
+        let carbCurve = store.onBoardEnabled ? ChartLayers.curve(from: since, to: end) { store.carbsOnBoard(at: $0) } : nil
+        // Usual range for these hours; only on the live view, where "today" is what's compared.
+        let usualPoints = isLive ? (usual?.points(from: since, to: end) ?? []) : []
+        // The legend sits bottom-left; it moves up when an episode marker is in that corner.
+        // With "usual" in it the legend spans most of the bottom edge, so any marker moves it up.
+        let legendCorner = since.addingTimeInterval(end.timeIntervalSince(since) * (usualPoints.isEmpty ? 0.4 : 1.0))
+        let legendUp = episodes.contains { $0.start.addingTimeInterval($0.length / 2) < legendCorner }
+        let insulinScale = max(insulinCurve?.map(\.value).max() ?? 0, 2)
+        let carbScale = max(carbCurve?.map(\.value).max() ?? 0, 20)
+
+        VStack(spacing: 6) {
+            Chart {
+                RectangleMark(yStart: .value("Low", low), yEnd: .value("High", high))
+                    .foregroundStyle(GlucoseRange.inRange.color.opacity(0.10))
+
+                RuleMark(y: .value("Low", low))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .foregroundStyle(GlucoseRange.low.color.opacity(0.6))
+                RuleMark(y: .value("High", high))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .foregroundStyle(GlucoseRange.high.color.opacity(0.6))
+
+                ForEach(usualPoints, id: \.date) { p in
+                    AreaMark(x: .value("Time", p.date),
+                             yStart: .value("Usual low", max(unit.convert(p.range.lowerBound), floor)),
+                             yEnd: .value("Usual high", min(unit.convert(p.range.upperBound), ceiling)),
+                             series: .value("Series", "usual"))
+                        .interpolationMethod(.catmullRom)
+                        .foregroundStyle(.white.opacity(0.10))
+                }
+
+                ForEach(episodes, id: \.start) { e in
+                    RectangleMark(xStart: .value("From", e.start), xEnd: .value("To", e.end),
+                                  yStart: .value("Bottom", floor), yEnd: .value("Top", ceiling))
+                        .foregroundStyle(e.kind.color.opacity(0.09))
+                }
+
+                if let insulinCurve {
+                    ForEach(insulinCurve, id: \.date) { p in
+                        AreaMark(x: .value("Time", p.date),
+                                 yStart: .value("Board floor", floor),
+                                 yEnd: .value("Insulin on board", floor + p.value / insulinScale * boardTop),
+                                 series: .value("Series", "insulin"))
+                            .interpolationMethod(.monotone)
+                            .foregroundStyle(LoggedEvent.Kind.insulin.color.opacity(0.28))
+                    }
+                }
+                if let carbCurve {
+                    ForEach(carbCurve, id: \.date) { p in
+                        AreaMark(x: .value("Time", p.date),
+                                 yStart: .value("Board floor", floor),
+                                 yEnd: .value("Carbs on board", floor + p.value / carbScale * boardTop),
+                                 series: .value("Series", "carbs"))
+                            .interpolationMethod(.monotone)
+                            .foregroundStyle(LoggedEvent.Kind.meal.color.opacity(0.24))
+                    }
+                }
+
+                ForEach(yesterday, id: \.date) { r in
+                    LineMark(
+                        x: .value("Time", r.date),
+                        y: .value("Glucose", min(max(unit.convert(r.mgdl), floor), ceiling)),
+                        series: .value("Series", "yesterday")
+                    )
+                    .interpolationMethod(.catmullRom)
+                    .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    .foregroundStyle(.white.opacity(0.28))
+                }
+
+                ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
+                    let gradient = rangeGradient(segment.map { unit.convert($0.mgdl) }, low: low, high: high)
+                    ForEach(segment, id: \.date) { reading in
+                        AreaMark(
+                            x: .value("Time", reading.date),
+                            yStart: .value("Floor", floor),
+                            yEnd: .value("Glucose", unit.convert(reading.mgdl)),
+                            series: .value("Series", "area \(index)")
+                        )
+                        .interpolationMethod(.catmullRom)
+                        .foregroundStyle(rangeAreaGradient(top: segment.map { unit.convert($0.mgdl) }.max() ?? high,
+                                                           bottom: floor, low: low, high: high))
+
+                        LineMark(
+                            x: .value("Time", reading.date),
+                            y: .value("Glucose", unit.convert(reading.mgdl)),
+                            series: .value("Series", "line \(index)")
+                        )
+                        .interpolationMethod(.catmullRom)
+                        .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .foregroundStyle(gradient)
+                        // A lone reading between two gaps still shows as a dot.
+                        .symbol(.circle)
+                        .symbolSize(segment.count == 1 ? 14 : 0)
+                    }
+                }
+
+                ForEach(Array(gaps.enumerated()), id: \.offset) { index, gap in
+                    ForEach([gap.from, gap.to], id: \.date) { r in
+                        LineMark(
+                            x: .value("Time", r.date),
+                            y: .value("Glucose", unit.convert(r.mgdl)),
+                            series: .value("Series", "gap \(index)")
+                        )
+                        .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [2, 4]))
+                        .foregroundStyle(.white.opacity(0.45))
+                    }
+                    if gap.length >= ReadingGaps.labelFrom {
+                        PointMark(
+                            x: .value("Time", gap.middle),
+                            y: .value("Glucose", unit.convert((gap.from.mgdl + gap.to.mgdl) / 2))
+                        )
+                        .symbolSize(0)
+                        .annotation(position: .top, spacing: 2,
+                                    overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
+                            HStack(spacing: 2) {
+                                Image(systemName: "antenna.radiowaves.left.and.right.slash")
+                                Text(ReadingGaps.label(gap.length))
+                            }
+                            .scaledFont(size: 8, weight: .semibold)
+                            .foregroundStyle(.white.opacity(0.75))
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(.black.opacity(0.6)))
+                        }
+                    }
+                }
+
+                // Colour strip along the bottom: low / in range / high over time,
+                // readable even when the line is squeezed in the 12h view.
+                ForEach(Array(zip(points, points.dropFirst())), id: \.0.date) { pair in
+                    let (a, b) = pair
+                    RectangleMark(
+                        xStart: .value("From", a.date),
+                        xEnd: .value("To", b.date.timeIntervalSince(a.date) > 20 * 60 ? a.date.addingTimeInterval(5 * 60) : b.date),
+                        yStart: .value("Strip bottom", floor),
+                        yEnd: .value("Strip top", floor + (ceiling - floor) * 0.035)
+                    )
+                    .foregroundStyle(snapshot.range(of: a).color)
+                }
+
+                // Projection: a band that widens with time, and a dashed line.
+                ForEach(forecast, id: \.date) { p in
+                    AreaMark(
+                        x: .value("Time", p.date),
+                        yStart: .value("Forecast low", max(unit.convert(p.low), floor)),
+                        yEnd: .value("Forecast high", min(unit.convert(p.high), ceiling)),
+                        series: .value("Series", "forecast band")
+                    )
+                    .interpolationMethod(.catmullRom)
+                    .foregroundStyle(forecastColor(forecast, snapshot: snapshot).opacity(0.28))
+
+                    LineMark(
+                        x: .value("Time", p.date),
+                        y: .value("Glucose", unit.convert(p.mgdl)),
+                        series: .value("Series", "forecast")
+                    )
+                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, dash: [2, 4]))
+                    .foregroundStyle(forecastColor(forecast, snapshot: snapshot).opacity(0.9))
+                }
+
+                // Logged meals, insulin, exercise and notes along the top edge.
+                ForEach(events.filter { $0.date >= since && $0.date <= end }) { event in
+                    RuleMark(x: .value("Time", event.date))
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                        .foregroundStyle(event.kind.color.opacity(0.45))
+                    PointMark(x: .value("Time", event.date), y: .value("Event", ceiling))
+                        .symbol {
+                            Image(systemName: event.kind.symbol)
+                                .scaledFont(size: 8, weight: .bold)
+                                .foregroundStyle(.black)
+                                .frame(width: 15, height: 15)
+                                .background(Circle().fill(event.kind.color))
+                                // The falling copy stands in for it until it lands.
+                                .opacity(drop?.event.id == event.id && drop?.landed == false ? 0 : 1)
+                        }
+                }
+
+                // Insulin doses on the line, sized by units.
+                ForEach(events.filter { $0.kind == .insulin && $0.date >= since && $0.date <= end }) { dose in
+                    if let at = ChartLayers.reading(near: dose.date, in: points) {
+                        PointMark(x: .value("Time", dose.date), y: .value("Glucose", unit.convert(at.mgdl)))
+                            .symbolSize(ChartLayers.doseSize(dose.amount ?? 0))
+                            .foregroundStyle(LoggedEvent.Kind.insulin.color.opacity(0.85))
+                            .annotation(position: .bottom, spacing: 1) {
+                                if let units = dose.amount {
+                                    Text(String(format: units < 10 ? "%.1fU" : "%.0fU", units))
+                                        .scaledFont(size: 8, weight: .bold, design: .rounded)
+                                        .foregroundStyle(LoggedEvent.Kind.insulin.color)
+                                }
+                            }
+                    }
+                }
+
+                ForEach(episodes, id: \.start) { e in
+                    PointMark(x: .value("Time", e.start.addingTimeInterval(e.length / 2)), y: .value("Marker", markerY))
+                        .symbol {
+                            HStack(spacing: 1) {
+                                Image(systemName: e.kind == .low ? "arrow.down" : "arrow.up")
+                                Text(ReadingGaps.label(e.length))
+                            }
+                            .scaledFont(size: 7, weight: .heavy)
+                            .padding(.horizontal, 3)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(e.kind.color))
+                            .foregroundStyle(.black)
+                        }
+                }
+
+                ForEach(selected.map { [$0] } ?? [], id: \.date) { selected in
+                    let color = snapshot.range(of: selected).color
+                    RuleMark(x: .value("Time", selected.date))
+                        .lineStyle(StrokeStyle(lineWidth: 1))
+                        .foregroundStyle(.white.opacity(0.5))
+                    PointMark(
+                        x: .value("Time", selected.date),
+                        y: .value("Glucose", unit.convert(selected.mgdl))
+                    )
+                    .symbolSize(70)
+                    .foregroundStyle(color)
+                    .annotation(
+                        position: .top,
+                        spacing: 4,
+                        overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))
+                    ) {
+                        VStack(spacing: 0) {
+                            Text(unit.format(selected.mgdl))
+                                .scaledFont(size: 13, weight: .heavy, design: .rounded)
+                                .foregroundStyle(color)
+                            Text(selected.date, format: .dateTime.hour().minute())
+                                .scaledFont(size: 9, weight: .medium)
+                                .foregroundStyle(.white.opacity(0.8))
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(.black.opacity(0.75)))
+                    }
+                }
+
+                PointMark(
+                    x: .value("Time", snapshot.current.date),
+                    y: .value("Glucose", unit.convert(snapshot.current.mgdl))
+                )
+                .symbolSize(isLive ? (selected == nil ? 70 : 40) : 0)
+                .foregroundStyle(.white)
+                .annotation(position: .top, spacing: 2) {
+                    if selected == nil {
+                        Text(unit.format(snapshot.current.mgdl))
+                            .scaledFont(size: 11, weight: .bold, design: .rounded)
+                            .foregroundStyle(tint)
+                    }
+                }
+            }
+            .chartOverlay { proxy in
+                GeometryReader { geo in
+                    if let drop, let start = drop.start, let plot = proxy.plotFrame,
+                       let mark = proxy.position(for: (drop.event.date, ceiling)) {
+                        let to = CGPoint(x: geo[plot].origin.x + mark.x, y: geo[plot].origin.y + mark.y)
+                        EventDropView(event: drop.event, start: start, to: to)
+                    }
+                    if let flight, isLive, selected == nil, !reduceMotion,
+                       Date.now.timeIntervalSince(flight) < Self.flightLength, let plot = proxy.plotFrame,
+                       let dot = proxy.position(for: (snapshot.current.date, unit.convert(snapshot.current.mgdl))) {
+                        let to = CGPoint(x: geo[plot].origin.x + dot.x, y: geo[plot].origin.y + dot.y - 10)
+                        let from = CGPoint(x: geo.size.width / 2, y: -14)
+                        TimelineView(.animation) { context in
+                            // Waits for the page to settle, then eases out into the point.
+                            let t = min(max((context.date.timeIntervalSince(flight) - 0.2) / (Self.flightLength - 0.2), 0), 1)
+                            let p = 1 - pow(1 - t, 3)
+                            Text(unit.format(snapshot.current.mgdl))
+                                .scaledFont(size: 40, weight: .heavy, design: .rounded)
+                                .foregroundStyle(tint)
+                                .scaleEffect(1 - 0.72 * p)
+                                .opacity(t >= 1 ? 0 : 1 - 0.6 * max(0, p - 0.6) / 0.4)
+                                .position(x: from.x + (to.x - from.x) * p, y: from.y + (to.y - from.y) * p)
+                        }
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+                    Rectangle()
+                        .fill(.clear)
+                        .contentShape(Rectangle())
+                        .gesture(
+                            SpatialTapGesture().onEnded { tap in
+                                guard let plot = proxy.plotFrame else { return }
+                                let x = tap.location.x - geo[plot].origin.x
+                                // An episode marker opens that episode.
+                                let local = CGPoint(x: x, y: tap.location.y - geo[plot].origin.y)
+                                if let hit = episodes.first(where: { e in
+                                    guard let p = proxy.position(for: (e.start.addingTimeInterval(e.length / 2), markerY)) else { return false }
+                                    return abs(p.x - local.x) < 22 && abs(p.y - local.y) < 14
+                                }) {
+                                    openEpisode = hit
+                                    return
+                                }
+                                guard let date: Date = proxy.value(atX: x) else { return }
+                                let nearest = points.min {
+                                    abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date))
+                                }
+                                if let nearest, nearest != selected {
+                                    select(nearest)
+                                } else {
+                                    clearSelection()
+                                }
+                            }
+                        )
+                }
+            }
+            .chartBackground { proxy in ChartZonePatterns(proxy: proxy, low: low, high: high) }
+            .chartYScale(domain: floor...ceiling)
+            .chartXScale(domain: since...max(end.addingTimeInterval(120),
+                                                 forecast.last?.date.addingTimeInterval(60) ?? .distantPast))
+            .accessibilityElement(children: .ignore)
+            .accessibilityChartDescriptor(GlucoseAudioGraph(title: "Glucose, last \(hours) hours", points: points, unit: unit,
+                                                            low: snapshot.targetLow, high: snapshot.targetHigh))
+            .accessibilityLabel("Glucose chart")
+            .accessibilityValue(Spoken.chart(points, hours: hours, unit: unit,
+                                             low: snapshot.targetLow, high: snapshot.targetHigh)
+                                + yesterdaySpoken(yesterday, at: end))
+            .focusable(selected != nil)
+            .focused($crownFocused)
+            .focusEffectDisabled()
+            .digitalCrownRotation(
+                $crown,
+                from: 0,
+                through: Double(max(timeline.count - 1, 0)),
+                by: 1,
+                sensitivity: .low,
+                isContinuous: false,
+                isHapticFeedbackEnabled: true
+            )
+            .onChange(of: crown) { _, value in
+                let index = Int(value.rounded())
+                guard selected != nil, timeline.indices.contains(index), timeline[index] != selected else { return }
+                move(to: timeline[index])
+            }
+            .overlay(alignment: legendUp ? .topLeading : .bottomLeading) {
+                if (!yesterday.isEmpty || !usualPoints.isEmpty || insulinCurve != nil || carbCurve != nil) && selected == nil
+                    && !(legendUp && !isLive) {
+                    HStack(spacing: 4) {
+                        if !yesterday.isEmpty {
+                            Capsule().fill(.white.opacity(0.35)).frame(width: 8, height: 2)
+                            Text("yesterday")
+                        }
+                        if !usualPoints.isEmpty {
+                            RoundedRectangle(cornerRadius: 1).fill(.white.opacity(0.25)).frame(width: 8, height: 5)
+                            Text("usual")
+                        }
+                        if insulinCurve != nil {
+                            Image(systemName: "syringe.fill").foregroundStyle(LoggedEvent.Kind.insulin.color)
+                        }
+                        if carbCurve != nil {
+                            Image(systemName: "fork.knife").foregroundStyle(LoggedEvent.Kind.meal.color)
+                        }
+                    }
+                    .scaledFont(size: 8, weight: .medium)
+                    .foregroundStyle(.white.opacity(0.5))
+                    .padding(.leading, 4)
+                    .padding(legendUp ? .top : .bottom, legendUp ? 24 : 18)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                if !isLive {
+                    Button { clearSelection() } label: {
+                        HStack(spacing: 3) {
+                            Text(end, format: .dateTime.weekday(.abbreviated).day())
+                            Image(systemName: "forward.end.fill").scaledFont(size: 8)
+                        }
+                        .scaledFont(size: 10, weight: .semibold)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(.white.opacity(0.18)))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .chartXAxis {
+                AxisMarks(values: .stride(by: .hour, count: hours <= 3 ? 1 : (hours <= 6 ? 2 : 3))) { _ in
+                    AxisGridLine().foregroundStyle(.white.opacity(0.08))
+                    AxisValueLabel(format: .dateTime.hour())
+                        .font(.system(size: 9))
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { _ in
+                    AxisGridLine().foregroundStyle(.white.opacity(0.08))
+                    AxisValueLabel().font(.system(size: 9))
+                }
+            }
+            .animation(.smooth, value: hours)
+
+            HStack(spacing: 4) {
+                ForEach([3, 6, 12], id: \.self) { h in
+                    Button {
+                        hours = h
+                        clearSelection()
+                    } label: {
+                        Text("\(h)h")
+                            .scaledFont(size: 12, weight: .bold, design: .rounded)
+                            .frame(maxWidth: .infinity, minHeight: 24)
+                            .background(
+                                Capsule().fill(hours == h ? tint.opacity(0.9) : .white.opacity(0.12))
+                            )
+                            .foregroundStyle(hours == h ? .black : .white)
+                    }
+                    .buttonStyle(.plain)
+                }
+                Button { logging = true } label: {
+                    Image(systemName: "plus")
+                        .scaledFont(size: 13, weight: .heavy)
+                        .frame(width: 30, height: 24)
+                        .background(Capsule().fill(.white.opacity(0.9)))
+                        .foregroundStyle(.black)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Log meal, insulin or exercise")
+            }
+        }
+        .sheet(isPresented: $logging) { LogEventView() }
+        .onChange(of: events.map(\.id)) { old, new in
+            let added = Set(new).subtracting(old)
+            guard !reduceMotion, !added.isEmpty,
+                  let event = events.filter({ added.contains($0.id) && abs($0.date.timeIntervalSinceNow) < 10 * 60 })
+                    .max(by: { $0.date < $1.date }) else { return }
+            drop = EventDrop(event: event)
+            if !logging { startDrop() }
+        }
+        .onChange(of: logging) { _, open in if !open { startDrop() } }
+        .task(id: Calendar.current.startOfDay(for: snapshot.current.date)) {
+            let readings = timeline, today = snapshot.current.date
+            usual = await Task.detached { TypicalBand.band(readings, today: today) }.value
+        }
+        .navigationDestination(item: $openEpisode) { e in
+            ScrollView {
+                EpisodeRow(episode: e, readings: timeline, unit: unit,
+                           low: snapshot.targetLow, high: snapshot.targetHigh)
+            }
+            .navigationTitle(e.kind.name)
+        }
+        .padding(.horizontal, 4)
+        .pageBackground(tint)
+        .pageTitle("History", icon: "chart.xyaxis.line", color: tint)
+    }
+}
+
+extension ChartPage {
+    /// After the log sheet has slid away.
+    private func startDrop() {
+        guard let pending = drop, pending.start == nil else { return }
+        let start = Date.now.addingTimeInterval(0.35)
+        drop?.start = start
+        Task {
+            try? await Task.sleep(for: .seconds(0.35 + EventDropView.fall))
+            if drop?.event.id == pending.event.id { drop?.landed = true }
+            try? await Task.sleep(for: .seconds(EventDropView.ripple))
+            if drop?.event.id == pending.event.id { drop = nil }
+        }
+    }
+
+    fileprivate func yesterdaySpoken(_ yesterday: [GlucoseReading], at date: Date) -> String {
+        guard let near = yesterday.min(by: { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }),
+              abs(near.date.timeIntervalSince(date)) < 20 * 60 else { return "" }
+        return ". This time yesterday: \(unit.format(near.mgdl))"
+    }
+
+    /// Coloured by where the projection ends up.
+    fileprivate func forecastColor(_ forecast: [Forecast.Point], snapshot: GlucoseSnapshot) -> Color {
+        guard let last = forecast.last else { return .white }
+        return GlucoseRange(last.mgdl, low: snapshot.targetLow, high: snapshot.targetHigh).color
+    }
+
+    fileprivate func select(_ reading: GlucoseReading) {
+        withAnimation(.snappy) { selected = reading }
+        crown = Double(timeline.firstIndex(of: reading) ?? 0)
+        crownFocused = true
+    }
+
+    /// Moves the selection; pans the window when the reading leaves it.
+    fileprivate func move(to reading: GlucoseReading) {
+        // A tap you can feel when the line crosses into or out of range.
+        if let previous = selected {
+            let from = snapshot.range(of: previous), to = snapshot.range(of: reading)
+            if from != to {
+                let haptic: WKHapticType = to == .inRange ? .success : to == .low ? .directionDown : .directionUp
+                WKInterfaceDevice.current().play(haptic)
+            }
+        }
+        let span = Double(hours) * 3600
+        let end = windowEnd ?? snapshot.current.date
+        withAnimation(.snappy) {
+            selected = reading
+            if reading.date < end.addingTimeInterval(-span) || reading.date > end {
+                let newEnd = reading.date.addingTimeInterval(span * 0.25)
+                windowEnd = newEnd >= snapshot.current.date ? nil : newEnd
+            }
+        }
+    }
+
+    fileprivate func clearSelection() {
+        withAnimation(.snappy) {
+            selected = nil
+            windowEnd = nil
+        }
+        crownFocused = false
+    }
+}
+
+struct StatTile: View {
+    let title: String
+    let value: String
+    let tint: Color
+
+    var body: some View {
+        VStack(spacing: 1) {
+            Text(title)
+                .scaledFont(size: 9, weight: .bold)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .scaledFont(size: 18, weight: .bold, design: .rounded)
+                .monospacedDigit()
+                .foregroundStyle(tint)
+                .minimumScaleFactor(0.7)
+        }
+        .accessibilityElement(children: .combine)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.08)))
+    }
+}
+
+// MARK: - Status banner
+
+/// The most important thing to know besides the number: connection or sensor trouble.
+struct StatusNotice: Equatable {
+    let icon: String
+    let text: String
+    let color: Color
+    /// Used when the banner shares its row.
+    var shortText: String? = nil
+    /// Set when the banner is about LibreLinkUp; tapping it opens the details.
+    var problem: ConnectionHealth.Problem? = nil
+    /// About readings not arriving; tapping it opens what to check.
+    var signal = false
+
+    static func current(snapshot: GlucoseSnapshot, error: String?, offline: Bool,
+                        minutesToLow: Int? = nil, problem: ConnectionHealth.Problem? = nil, now: Date) -> StatusNotice? {
+        if let minutesToLow, !snapshot.isStale(at: now) {
+            return StatusNotice(icon: "arrow.down.right.circle.fill", text: "Low predicted in ~\(minutesToLow) min", color: GlucoseRange.low.color,
+                                shortText: "Low in ~\(minutesToLow) min")
+        }
+        if let problem, problem != .network {
+            return StatusNotice(icon: problem.needsUser ? "person.crop.circle.badge.exclamationmark" : "exclamationmark.icloud.fill",
+                                text: problem.needsUser ? problem.shortText : problem.title,
+                                color: problem.needsUser ? .red : .orange,
+                                shortText: problem.shortText, problem: problem)
+        }
+        if offline {
+            return StatusNotice(icon: "wifi.slash", text: "Offline · last reading shown", color: .orange, shortText: "Offline")
+        }
+        if let error {
+            return StatusNotice(icon: "exclamationmark.triangle.fill", text: error, color: .orange)
+        }
+        if let sensor = snapshot.sensor {
+            switch sensor.status(at: now) {
+            case .warmingUp(let remaining):
+                return StatusNotice(icon: "hourglass", text: "Sensor warming up · \(SensorInfo.format(remaining))", color: .yellow,
+                                    shortText: "Warming up · \(SensorInfo.format(remaining))")
+            case .expired where snapshot.current.date <= sensor.expires:
+                return StatusNotice(icon: "sensor.tag.radiowaves.forward.fill", text: "Sensor ended · replace it", color: .red, shortText: "Sensor ended")
+            case .expired:
+                // Still sending readings past the assumed end (lifetime setting too short).
+                break
+            case .active(let remaining) where remaining < 24 * 3600:
+                return StatusNotice(icon: "sensor.tag.radiowaves.forward.fill", text: "Sensor ends in \(SensorInfo.format(remaining))", color: .yellow,
+                                    shortText: "Ends in \(SensorInfo.format(remaining))")
+            case .active:
+                break
+            }
+        }
+        let icon = "antenna.radiowaves.left.and.right.slash"
+        switch SignalCheck.state(snapshot, now: now) {
+        case .ok, .late(_, phoneSide: false):
+            // Late but the server wasn't reached recently: the next fetch will tell.
+            break
+        case .late(let minutes, phoneSide: true):
+            return StatusNotice(icon: icon, text: "Sensor reading late · \(minutes) min", color: .yellow,
+                                shortText: "Late · \(minutes) min", signal: true)
+        case .lost(_, phoneSide: true):
+            return StatusNotice(icon: icon, text: "No sensor signal · phone isn't sending", color: .orange,
+                                shortText: "No sensor signal", signal: true)
+        case .lost(_, phoneSide: false):
+            return StatusNotice(icon: icon, text: "No new readings from the sensor", color: .orange,
+                                shortText: "No new readings", signal: true)
+        }
+        return nil
+    }
+}
+
+/// Close watch countdown on the main page, while nothing more urgent is showing.
+struct CloseWatchPill: View {
+    let endsAt: Date
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "eye.fill")
+            Text("Close watch")
+            Text(timerInterval: Date.now...max(endsAt, .now), countsDown: true)
+                .monospacedDigit()
+                .frame(maxWidth: 44)
+        }
+        .scaledFont(size: 10, weight: .semibold, design: .rounded)
+        .foregroundStyle(.cyan)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(Color.cyan.opacity(0.15)))
+    }
+}
+
+/// Logged insulin and carbs still active (estimate).
+struct OnBoardPill: View {
+    let insulin: Double
+    let carbs: Double
+    /// Next to a banner: insulin only (or carbs if there's no insulin), no caption.
+    var compact = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if insulin >= 0.05 {
+                HStack(spacing: 2) {
+                    Image(systemName: "syringe.fill")
+                    Text(String(format: "%.1f U", insulin)).monospacedDigit()
+                }
+                .foregroundStyle(LoggedEvent.Kind.insulin.color)
+            }
+            if carbs >= 1, !(compact && insulin >= 0.05) {
+                HStack(spacing: 2) {
+                    Image(systemName: "fork.knife")
+                    Text("\(Int(carbs.rounded())) g").monospacedDigit()
+                }
+                .foregroundStyle(LoggedEvent.Kind.meal.color)
+            }
+            if !compact { Text("on board").foregroundStyle(.secondary) }
+        }
+        .lineLimit(1)
+        .fixedSize()
+        .scaledFont(size: 10, weight: .semibold, design: .rounded)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(.white.opacity(0.1)))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct StatusBanner: View {
+    let notice: StatusNotice
+    var compact = false
+
+    var body: some View {
+        Label {
+            Text(compact ? notice.shortText ?? notice.text : notice.text)
+                .lineLimit(compact ? 1 : 2)
+                .minimumScaleFactor(compact ? 0.7 : 1)
+        } icon: {
+            Image(systemName: notice.icon)
+        }
+        .scaledFont(size: 10, weight: .semibold, design: .rounded)
+        .foregroundStyle(notice.color)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(notice.color.opacity(0.15)))
+    }
+}
+
+// MARK: - Page titles
+
+/// A bold, coloured title in the top-left corner, replacing the system's small grey one.
+/// On pushed screens it doubles as the back button, since it takes that slot.
+struct PageTitle: ViewModifier {
+    let title: String
+    let icon: String
+    let color: Color
+    var back = false
+    @Environment(\.dismiss) private var dismiss
+
+    func body(content: Content) -> some View {
+        content
+            .navigationBarBackButtonHidden(back)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    if back {
+                        Button { dismiss() } label: { label(leading: "chevron.left") }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Back")
+                    } else {
+                        label(leading: icon).accessibilityAddTraits(.isHeader)
+                    }
+                }
+            }
+    }
+
+    private func label(leading: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: leading)
+                .scaledFont(size: 13, weight: .bold)
+            Text(title)
+                .scaledFont(size: 18, weight: .bold, design: .rounded)
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .foregroundStyle(color)
+        .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+    }
+}
+
+extension View {
+    func pageTitle(_ title: String, icon: String, color: Color, back: Bool = false) -> some View {
+        modifier(PageTitle(title: title, icon: icon, color: color, back: back))
+    }
+}
+
+// MARK: - Connection problems
+
+/// What went wrong with LibreLinkUp and what to do; signing in again keeps
+/// history and logs.
+struct ConnectionProblemView: View {
+    let problem: ConnectionHealth.Problem
+    @EnvironmentObject private var store: GlucoseStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var password = ""
+    @State private var confirmSignOut = false
+    @State private var failed = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(problem.title).font(.headline)
+                Text(problem.message).font(.footnote).foregroundStyle(.secondary)
+                if let state = ConnectionHealth.state {
+                    Text("Since \(state.since.formatted(date: .omitted, time: .shortened)) · \(state.failures) tries")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+
+                if problem == .signIn, let email = store.accountEmail {
+                    Text(email).font(.footnote).lineLimit(1).minimumScaleFactor(0.7)
+                    SecureField("Password", text: $password)
+                        .textContentType(.password)
+                    Button {
+                        Task {
+                            if await store.signIn(email: email, password: password) { dismiss() } else { failed = true }
+                        }
+                    } label: {
+                        if store.isLoading { ProgressView() } else { Text("Sign In Again") }
+                    }
+                    .disabled(password.isEmpty || store.isLoading)
+                    if failed, let error = store.errorMessage, !store.isLoading {
+                        Text(error).font(.footnote).foregroundStyle(.orange)
+                    }
+                    Button("Use Another Account", role: .destructive) { confirmSignOut = true }
+                        .font(.footnote)
+                } else {
+                    Button {
+                        Task {
+                            await store.refresh(force: true)
+                            if store.connectionProblem == nil { dismiss() }
+                        }
+                    } label: {
+                        if store.isLoading { ProgressView() } else { Text("Try Now") }
+                    }
+                    .disabled(store.isLoading)
+                }
+            }
+        }
+        .navigationTitle("LibreLinkUp")
+        .confirmationDialog("Sign out? History and logs on the watch are deleted.", isPresented: $confirmSignOut) {
+            Button("Sign Out", role: .destructive) { store.signOut() }
+        }
+    }
+}
+
+/// Readings aren't arriving: where the problem likely is and what to check.
+struct SignalHelpView: View {
+    @EnvironmentObject private var store: GlucoseStore
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            ScrollView {
+                if let snapshot = store.snapshot {
+                    let state = SignalCheck.state(snapshot, now: context.date)
+                    let time = { (d: Date) in d.formatted(date: .omitted, time: .shortened) }
+                    let minutes = Int(context.date.timeIntervalSince(snapshot.current.date) / 60)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(headline(state))
+                            .font(.headline)
+                        if state == .ok {
+                            Text("The newest reading is from \(time(snapshot.current.date)).")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        } else if state.phoneSide {
+                            Text("LibreLinkUp answered at \(time(snapshot.fetchedAt)), but its newest reading is from \(time(snapshot.current.date)) (\(minutes) min old). The phone isn't sending readings, so the problem is between the sensor and the phone.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        } else {
+                            Text("The newest reading is from \(time(snapshot.current.date)) (\(minutes) min old). The watch last reached LibreLinkUp at \(time(snapshot.fetchedAt)).")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        if state != .ok {
+                            Text("Check").font(.caption).bold().padding(.top, 2)
+                            tip("iphone.radiowaves.left.and.right", "Phone within a few metres of the sensor")
+                            tip("dot.radiowaves.left.and.right", "Bluetooth on")
+                            tip("app.badge", "Libre app running (not force-quit)")
+                            tip("wifi", "Phone online")
+                            tip("exclamationmark.triangle", "Sensor error or end shown in the Libre app")
+                        }
+                        Button {
+                            Task { await store.refresh(force: true) }
+                        } label: {
+                            if store.isLoading { ProgressView() } else { Text("Check Now") }
+                        }
+                        .disabled(store.isLoading)
+                        .padding(.top, 4)
+                        Text("Last checked \(time(snapshot.fetchedAt))")
+                            .font(.caption2).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+        }
+        .navigationTitle("Sensor")
+    }
+
+    private func headline(_ state: SignalCheck.State) -> String {
+        switch state {
+        case .ok: "Readings are arriving"
+        case .late(_, true): "Sensor reading late"
+        case .lost(_, true): "No sensor signal"
+        case .late(_, false), .lost(_, false): "No new readings"
+        }
+    }
+
+    private func tip(_ symbol: String, _ text: String) -> some View {
+        Label(text, systemImage: symbol)
+            .font(.footnote)
+            .labelStyle(.titleAndIcon)
+    }
+}
+
+struct EventDrop: Equatable {
+    let event: LoggedEvent
+    var start: Date?
+    var landed = false
+}
+
+/// A logged entry's icon falling onto its spot along the chart's top edge, with a ripple.
+struct EventDropView: View {
+    let event: LoggedEvent
+    let start: Date
+    let to: CGPoint
+
+    static let fall: TimeInterval = 0.55
+    static let ripple: TimeInterval = 0.5
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            let t = context.date.timeIntervalSince(start)
+            let f = min(max(t / Self.fall, 0), 1)
+            // Falls with gravity, then a small bounce.
+            let y = f < 1 ? -24 + (to.y + 24) * f * f : to.y - bounce(t - Self.fall)
+            let r = min(max((t - Self.fall) / Self.ripple, 0), 1)
+            ZStack {
+                if r > 0 && r < 1 {
+                    Circle()
+                        .stroke(event.kind.color, lineWidth: 2)
+                        .frame(width: 15 + 26 * r, height: 15 + 26 * r)
+                        .opacity(1 - r)
+                        .position(to)
+                }
+                if t >= 0 && t < Self.fall + Self.ripple {
+                    Image(systemName: event.kind.symbol)
+                        .scaledFont(size: 8, weight: .bold)
+                        .foregroundStyle(.black)
+                        .frame(width: 15, height: 15)
+                        .background(Circle().fill(event.kind.color))
+                        .scaleEffect(1.3 - 0.3 * f)
+                        .position(x: to.x, y: y)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func bounce(_ t: TimeInterval) -> Double {
+        guard t > 0, t < 0.25 else { return 0 }
+        return sin(t / 0.25 * .pi) * 5
+    }
+}

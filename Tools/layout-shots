@@ -1,0 +1,102 @@
+#!/bin/bash
+# Screenshots every main state on every watch size, with the screen's rounded
+# corners masked, so anything that doesn't fit shows up before it ships.
+# Uses the demo account (no real login) and Debug-only launch switches.
+#
+#   Tools/layout-shots                 all sizes, all states
+#   Tools/layout-shots 40 49           only these sizes (mm)
+#   ONLY=low,treatment Tools/layout-shots   only these states
+#
+# Output: Tools/.build/shots/index.html (open it to compare side by side).
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BUNDLE_ID="com.fatihsenel.glucosewatch.watchkitapp"
+DD="$ROOT/Tools/.build/DerivedData"
+OUT="$ROOT/Tools/.build/shots"
+APP="$DD/Build/Products/Debug-watchsimulator/GlucoseWatch.app"
+
+# size (mm) and the simulator model to use for it.
+ALL_SIZES="40 42 44 46 49"
+model() {
+  case "$1" in
+    40) echo "Apple Watch SE 3 (40mm)" ;;
+    42) echo "Apple Watch Series 12 (42mm)" ;;
+    44) echo "Apple Watch SE 3 (44mm)" ;;
+    46) echo "Apple Watch Series 12 (46mm)" ;;
+    49) echo "Apple Watch Ultra 4 (49mm)" ;;
+    *) echo "" ;;
+  esac
+}
+
+# state name and its launch switches.
+STATES=(
+  "main|DEMO_VALUE=120 TREATMENT_DEMO=0"
+  "low|DEMO_VALUE=62 TREATMENT_DEMO=0"
+  "treatment|DEMO_VALUE=66 TREATMENT_DEMO=1"
+  "high|DEMO_VALUE=245 TREATMENT_DEMO=0"
+  "night|DEMO_VALUE=120 TREATMENT_DEMO=0 NIGHT_DEMO=1"
+  "nightred|DEMO_VALUE=62 TREATMENT_DEMO=0 NIGHT_DEMO=red"
+  "history|DEMO_VALUE=120 TREATMENT_DEMO=0 START_PAGE=1"
+  "stats|DEMO_VALUE=120 TREATMENT_DEMO=0 START_PAGE=2"
+  "patterns|DEMO_VALUE=120 TREATMENT_DEMO=0 START_PAGE=3"
+)
+
+SIZES="${*:-$ALL_SIZES}"
+# ONLY=low,treatment  to shoot just some states.
+if [ -n "${ONLY:-}" ]; then
+  picked=()
+  for entry in "${STATES[@]}"; do if [[ ",$ONLY," == *",${entry%%|*},"* ]]; then picked+=("$entry"); fi; done
+  STATES=("${picked[@]}")
+fi
+
+echo "Building..."
+xcodebuild -project "$ROOT/GlucoseWatch.xcodeproj" -scheme GlucoseWatch -configuration Debug \
+  -destination 'generic/platform=watchOS Simulator' -derivedDataPath "$DD" \
+  CODE_SIGN_IDENTITY=- build -quiet 2>&1 | grep -E "error:" && exit 1 || true
+
+rm -rf "$OUT"
+mkdir -p "$OUT"
+
+shoot_size() {
+  local size="$1" name udid booted_here=0
+  name="$(model "$size")"
+  udid="$(xcrun simctl list devices available | grep -F "$name (" | head -1 | grep -oE '[0-9A-F-]{36}' || true)"
+  if [ -z "$udid" ]; then echo "  $size mm: no simulator named \"$name\", skipped"; return; fi
+  if ! xcrun simctl list devices booted | grep -q "$udid"; then
+    xcrun simctl boot "$udid"; booted_here=1
+    xcrun simctl bootstatus "$udid" >/dev/null 2>&1 || true
+  fi
+  xcrun simctl install "$udid" "$APP"
+  mkdir -p "$OUT/$size"
+  for entry in "${STATES[@]}"; do
+    local state="${entry%%|*}" vars="${entry#*|}" env=(SIMCTL_CHILD_LLU_EMAIL=demo SIMCTL_CHILD_LLU_PASSWORD=demo SIMCTL_CHILD_NO_PROMPT=1)
+    for v in $vars; do env+=("SIMCTL_CHILD_$v"); done
+    env "${env[@]}" xcrun simctl launch --terminate-running-process "$udid" "$BUNDLE_ID" >/dev/null
+    sleep 7
+    xcrun simctl io "$udid" screenshot --mask=black "$OUT/$size/$state.png" >/dev/null 2>&1
+  done
+  xcrun simctl terminate "$udid" "$BUNDLE_ID" >/dev/null 2>&1 || true
+  [ "$booted_here" = 1 ] && xcrun simctl shutdown "$udid"
+  echo "  $size mm done"
+}
+
+echo "Shooting..."
+for size in $SIZES; do shoot_size "$size" & done
+wait
+
+# A grid page: one row per state, one column per size.
+{
+  echo '<!doctype html><meta charset="utf-8"><title>Layout shots</title>'
+  echo '<style>body{background:#222;color:#ddd;font:13px -apple-system}td{padding:6px;vertical-align:top;text-align:center}img{width:180px}</style>'
+  echo '<table><tr><th></th>'
+  for size in $SIZES; do echo "<th>$size mm</th>"; done
+  echo '</tr>'
+  for entry in "${STATES[@]}"; do
+    state="${entry%%|*}"
+    echo "<tr><th>$state</th>"
+    for size in $SIZES; do echo "<td><img src=\"$size/$state.png\"></td>"; done
+    echo '</tr>'
+  done
+  echo '</table>'
+} > "$OUT/index.html"
+echo "Open $OUT/index.html"

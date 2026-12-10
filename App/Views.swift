@@ -1,0 +1,870 @@
+import SwiftUI
+import Charts
+
+struct RootView: View {
+    @EnvironmentObject private var store: GlucoseStore
+    /// Night look on and inside the night hours. Checked once a minute by a
+    /// task: a TimelineView around the whole app kept SwiftUI re-laying out
+    /// every page and made launch take 30+ seconds.
+    @State private var night = false
+    private var redOnly: Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["NIGHT_DEMO"] == "red" { return true }
+        #endif
+        return night && store.nightRed
+    }
+    @AppStorage(RangePatterns.key) private var patterns = false
+
+    var body: some View {
+        Group {
+            NavigationStack {
+                if store.isSignedIn {
+                    DashboardView()
+                } else {
+                    SignInView()
+                }
+            }
+            .environment(\.nightLook, night)
+            .environment(\.nightRedOnly, redOnly)
+            .environment(\.rangePatterns, patterns)
+        }
+        // Red only: every colour becomes a shade of dim red, which keeps the eyes
+        // used to the dark. The LOW/HIGH label still says the range.
+        .grayscale(redOnly ? 1 : 0)
+        .colorMultiply(redOnly ? Color(red: 1, green: 0.22, blue: 0.12) : .white)
+        .task(id: store.nightLook) {
+            while !Task.isCancelled {
+                var now = store.nightLook && AlertLimits.isNight(.now)
+                #if DEBUG
+                if ["1", "red"].contains(ProcessInfo.processInfo.environment["NIGHT_DEMO"]) { now = true }
+                #endif
+                if now != night { night = now }
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
+        .task {
+            #if DEBUG
+            await store.signInFromEnvironmentIfNeeded()
+            #endif
+            // Covers people who signed in before alerts existed; no-op once answered.
+            if store.isSignedIn, store.alertsEnabled { await AlertManager.requestAuthorization() }
+        }
+    }
+}
+
+// MARK: - Sign in
+
+struct SignInView: View {
+    @EnvironmentObject private var store: GlucoseStore
+    @State private var email = ""
+    @State private var password = ""
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 8) {
+                Text("LibreLinkUp follower account")
+                    .font(.footnote)
+                    .multilineTextAlignment(.center)
+                TextField("Email", text: $email)
+                    .textContentType(.username)
+                    .textInputAutocapitalization(.never)
+                SecureField("Password", text: $password)
+                    .textContentType(.password)
+                Button {
+                    Task { _ = await store.signIn(email: email, password: password) }
+                } label: {
+                    if store.isLoading { ProgressView() } else { Text("Sign In") }
+                }
+                .disabled(email.isEmpty || store.isLoading)
+
+                if let error = store.errorMessage {
+                    Text(error).font(.footnote).foregroundStyle(.orange)
+                }
+                Text("Email \"demo\" with any password shows sample data.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .navigationTitle("Sign In")
+    }
+}
+
+// MARK: - Settings
+
+struct SettingsView: View {
+    @EnvironmentObject private var store: GlucoseStore
+    @EnvironmentObject private var closeWatch: CloseWatch
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmSignOut = false
+    @AppStorage(MorningCard.enabledKey) private var morningCard = true
+    @AppStorage(DayEnd.enabledKey) private var dayEndCheer = true
+    @AppStorage(RangePatterns.key) private var patterns = false
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 10) {
+                accountCard
+
+                SettingsCard(title: "Display") {
+                    SettingsLabel(icon: "drop.fill", color: .pink, title: "Units")
+                    HStack(spacing: 4) {
+                        ForEach(GlucoseUnit.allCases, id: \.self) { u in
+                            let on = store.unit == u
+                            Button { withAnimation(.snappy) { store.unit = u } } label: {
+                                Text(u.label)
+                                    .scaledFont(size: 13, weight: on ? .bold : .medium)
+                                    .foregroundStyle(on ? .black : .white.opacity(0.8))
+                                    .frame(maxWidth: .infinity, minHeight: 30)
+                                    .background(Capsule().fill(on ? AnyShapeStyle(Color.pink.gradient) : AnyShapeStyle(.white.opacity(0.1))))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    // Live: follows the colour and dial picked below.
+                    ThemePreview(style: store.dialStyle, theme: store.theme, unit: store.unit,
+                                 low: store.snapshot?.targetLow ?? 70, high: store.snapshot?.targetHigh ?? 180)
+                    SettingsLabel(icon: "paintpalette.fill", color: .purple, title: "Colours")
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 4) {
+                        ForEach(ColorTheme.allCases, id: \.self) { theme in
+                            ThemeChip(theme: theme, selected: store.theme == theme) {
+                                withAnimation(.snappy) { store.theme = theme }
+                            }
+                        }
+                    }
+                    SettingsLabel(icon: "gauge.with.dots.needle.67percent", color: .blue, title: "Dial")
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 4) {
+                        ForEach(DialStyle.allCases, id: \.self) { style in
+                            let on = store.dialStyle == style
+                            Button { withAnimation(.snappy) { store.dialStyle = style } } label: {
+                                Text(style.name)
+                                    .scaledFont(size: 13, weight: on ? .bold : .medium)
+                                    .foregroundStyle(on ? .black : .white.opacity(0.8))
+                                    .frame(maxWidth: .infinity, minHeight: 30)
+                                    .background(Capsule().fill(on ? AnyShapeStyle(Color.blue.gradient) : AnyShapeStyle(.white.opacity(0.1))))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    Toggle(isOn: $patterns) {
+                        SettingsLabel(icon: "circle.grid.cross.fill", color: .gray, title: "Low/high patterns")
+                    }
+                    Text("Stripes on lows and dots on highs in charts and grids, so you can tell them apart without colour.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Toggle(isOn: $store.nightLook) {
+                        SettingsLabel(icon: "moon.fill", color: .red, title: "Night look")
+                    }
+                    Text("Dim red pages from \(String(format: "%02d:00", NightSummary.hours.start)) to \(String(format: "%02d:00", NightSummary.hours.end)), easier on the eyes in the dark.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    if store.nightLook {
+                        Toggle(isOn: $store.nightRed) {
+                            SettingsLabel(icon: "eye.fill", color: .red, title: "Red only")
+                        }
+                        Text("Everything turns dim red at night, so the screen doesn't spoil your night vision. Range colours go too: read LOW or HIGH next to your name.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                SettingsCard(title: "Target range") {
+                    Toggle(isOn: $store.customRangeEnabled.animation(.snappy)) {
+                        SettingsLabel(icon: "scope", color: .green, title: "Custom range")
+                    }
+                    if store.customRangeEnabled {
+                        RangeStepper(label: "Low", color: GlucoseRange.low.color,
+                                     value: $store.customLow, bounds: 55...(store.customHigh - 20), unit: store.unit)
+                        RangeStepper(label: "High", color: GlucoseRange.high.color,
+                                     value: $store.customHigh, bounds: (store.customLow + 20)...350, unit: store.unit)
+                    } else if let snapshot = store.snapshot {
+                        Text("Using account range \(store.unit.format(snapshot.accountTargetLow ?? snapshot.targetLow))–\(store.unit.format(snapshot.accountTargetHigh ?? snapshot.targetHigh)) \(store.unit.label)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                SettingsCard(title: "Alerts") {
+                    Toggle(isOn: $store.alertsEnabled.animation(.snappy)) {
+                        SettingsLabel(icon: "bell.badge.fill", color: .red, title: "Low alerts")
+                    }
+                    if store.alertsEnabled {
+                        Toggle(isOn: $store.highAlertsEnabled) {
+                            SettingsLabel(icon: "arrow.up.circle.fill", color: .yellow, title: "High alerts")
+                        }
+                        Toggle(isOn: $store.rateAlertsEnabled.animation(.snappy)) {
+                            SettingsLabel(icon: "bolt.fill", color: .orange, title: "Fast change")
+                        }
+                        if store.rateAlertsEnabled {
+                            Toggle(isOn: $store.risingAlertsEnabled) {
+                                SettingsLabel(icon: "arrow.up.right", color: .orange, title: "Rises too")
+                            }
+                            ValueStepper(label: "Over", value: $store.rateThreshold, range: 1.5...3, step: 0.5,
+                                         color: .orange) { rate in
+                                store.unit == .mgdl
+                                    ? String(format: "%.1f/min", rate)
+                                    : String(format: "%.2f/min", store.unit.convert(rate))
+                            }
+                        }
+                        Toggle(isOn: $store.predictiveAlertsEnabled.animation(.snappy)) {
+                            SettingsLabel(icon: "arrow.down.right.circle.fill", color: .pink, title: "Predicted low")
+                        }
+                        if store.predictiveAlertsEnabled {
+                            Toggle(isOn: $store.exerciseAware) {
+                                SettingsLabel(icon: "figure.run", color: .mint, title: "After exercise")
+                            }
+                            Toggle(isOn: $store.insulinAware) {
+                                SettingsLabel(icon: "syringe.fill", color: .blue, title: "Active insulin")
+                            }
+                            Text("With \(Int(InsulinEffect.minimumOnBoard)) U or more of logged insulin still active (over \(String(format: "%g", store.insulinHours)) h), predicted low reacts the same way as after exercise.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Text(store.healthWorkouts
+                                 ? "During exercise and for \(Int(ExerciseEffect.afterHours)) h after, predicted low warns up to 30 min ahead and reacts to gentler falls. Uses exercise you log and workouts from Health."
+                                 : "During exercise and for \(Int(ExerciseEffect.afterHours)) h after, predicted low warns up to 30 min ahead and reacts to gentler falls. Uses exercise you log; turn on Import workouts under Apple Health to include watch workouts.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        Toggle(isOn: $store.nightLimitsEnabled.animation(.snappy)) {
+                            SettingsLabel(icon: "moon.fill", color: .indigo, title: "Night limits")
+                        }
+                        if store.nightLimitsEnabled {
+                            RangeStepper(label: "Low", color: GlucoseRange.low.color,
+                                         value: $store.nightLow, bounds: 60...(store.nightHigh - 20), unit: store.unit)
+                            RangeStepper(label: "High", color: GlucoseRange.high.color,
+                                         value: $store.nightHigh, bounds: (store.nightLow + 20)...350, unit: store.unit)
+                            Text("From \(String(format: "%02d:00", NightSummary.hours.start)) to \(String(format: "%02d:00", NightSummary.hours.end))\(store.quietHoursEnabled ? " (your quiet hours)" : ""), low and high alerts use these instead of your target range. Urgent low stays at \(store.unit.format(AlertManager.urgentLowMgdl)). Stats still use the target range.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        Toggle(isOn: $store.staleAlertEnabled) {
+                            SettingsLabel(icon: "antenna.radiowaves.left.and.right.slash", color: .gray, title: "No data")
+                        }
+                        Text("Urgent low (<\(store.unit.format(AlertManager.urgentLowMgdl))) can only be snoozed 15 min. Predicted low warns ~20 min ahead. Fast change compares the last 15 min of readings with this rate (\(store.unit.label) per minute); with too few readings it follows the sensor's fast arrows. If you log insulin, rising and high alerts mention a meal from the last 2 h with no insulin logged. No data alerts once after \(Int(StaleAlert.after / 60)) min without a reading.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Toggle(isOn: $store.distinctHaptics) {
+                            SettingsLabel(icon: "hand.tap.fill", color: .purple, title: "Distinct haptics")
+                        }
+                        if store.distinctHaptics {
+                            NavigationLink(destination: HapticPatternsView()) {
+                                SettingsLabel(icon: "waveform.path", color: .purple, title: "Feel the patterns")
+                            }
+                        }
+                        Text("Each alert taps differently while the app is open, and getting back in range has its own happy tap. Alerts that arrive in the background use the standard watch haptic.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                SettingsCard(title: "Meals") {
+                    Toggle(isOn: $store.mealReminders) {
+                        SettingsLabel(icon: "fork.knife", color: .orange, title: "Before-meal reminder")
+                    }
+                    let times = MealReminder.usualTimes(store.events)
+                    Text(times.isEmpty
+                         ? "Reminds you \(MealReminder.leadMinutes) min before meals you usually log at the same time. Needs a meal logged around the same time on \(MealReminder.minimumDays) different days."
+                         : "Usual meal times from your log: \(times.map { String(format: "%02d:%02d", $0 / 60, $0 % 60) }.joined(separator: ", ")). Reminds you \(MealReminder.leadMinutes) min before, unless you've already logged that meal or it's quiet hours.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                SettingsCard(title: "Low treatment") {
+                    ValueStepper(label: "Fast carbs", value: $store.treatmentCarbs, range: 5...30, step: 5,
+                                 color: GlucoseRange.low.color) { "\(Int($0)) g" }
+                    ValueStepper(label: "Recheck", value: Binding(get: { Double(store.recheckMinutes) },
+                                                                    set: { store.recheckMinutes = Int($0) }),
+                                 range: 10...20, step: 5, color: GlucoseRange.low.color) { "\(Int($0)) min" }
+                    Text("While low, \"Treated\" on the main page or on a low alert logs the carbs, quiets low alerts until the recheck (never urgent low) and reminds you to recheck. Tap the countdown to undo.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                if store.alertsEnabled {
+                    SettingsCard(title: "Quiet hours") {
+                        Toggle(isOn: $store.quietHoursEnabled.animation(.snappy)) {
+                            SettingsLabel(icon: "moon.fill", color: .indigo, title: "Quiet hours")
+                        }
+                        if store.quietHoursEnabled {
+                            HourStepper(label: "From", hour: $store.quietStart, color: .indigo)
+                            HourStepper(label: "To", hour: $store.quietEnd, color: .indigo)
+                        }
+                        Text("Only lows, fast falls and no-data alerts sound during quiet hours.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    SettingsCard(title: "Close watch") {
+                        closeWatchRow
+                        Text("Checks every 2 min for up to 1 hour, even with the screen off. Uses more battery.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                SettingsCard(title: "Summaries") {
+                    Toggle(isOn: $store.nightSummaryEnabled) {
+                        SettingsLabel(icon: "moon.stars.fill", color: .indigo, title: "Night summary")
+                    }
+                    Toggle(isOn: $morningCard) {
+                        SettingsLabel(icon: "sun.horizon.fill", color: .orange, title: "Morning card")
+                    }
+                    Toggle(isOn: $dayEndCheer) {
+                        SettingsLabel(icon: "party.popper.fill", color: .yellow, title: "Good-day cheer")
+                    }
+                    Toggle(isOn: $store.summaryEnabled.animation(.snappy)) {
+                        SettingsLabel(icon: "text.badge.checkmark", color: .teal, title: "Evening recap")
+                    }
+                    Toggle(isOn: $store.weeklyEnabled.animation(.snappy)) {
+                        SettingsLabel(icon: "calendar", color: .orange, title: "Weekly report")
+                    }
+                    if store.weeklyEnabled {
+                        DayStepper(day: $store.weeklyDay, color: .orange)
+                    }
+                    if store.summaryEnabled || store.weeklyEnabled {
+                        HourStepper(label: "At", hour: $store.summaryHour, color: .teal)
+                    }
+                    Text(nightCaption)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                SettingsCard(title: "Goal") {
+                    ValueStepper(label: "Daily", value: Binding(get: { Double(store.rangeGoal) },
+                                                                 set: { store.rangeGoal = Int($0) }),
+                                 range: 50...95, step: 5, color: GlucoseRange.inRange.color) { "\(Int($0))%" }
+                    Text("Time in range to aim for each day. The streak counts days that met it; days with under 12 h of data are skipped.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                SettingsCard(title: "On board") {
+                    Toggle(isOn: $store.onBoardEnabled.animation(.snappy)) {
+                        SettingsLabel(icon: "syringe.fill", color: .cyan, title: "Show on main page")
+                    }
+                    if store.onBoardEnabled {
+                        ValueStepper(label: "Insulin", value: $store.insulinHours, range: 3...6, step: 0.5, color: .cyan) {
+                            String(format: "%gh", $0)
+                        }
+                        ValueStepper(label: "Carbs", value: $store.carbHours, range: 2...5, step: 0.5, color: .orange) {
+                            String(format: "%gh", $0)
+                        }
+                    }
+                    Text("A rough estimate from what you log, not a dosing tool. Every insulin entry is treated as rapid-acting, so long-acting doses will show wrongly.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                SettingsCard(title: "Apple Health") {
+                    Toggle(isOn: $store.healthGlucose) {
+                        SettingsLabel(icon: "heart.fill", color: .red, title: "Save glucose")
+                    }
+                    Toggle(isOn: $store.healthEvents) {
+                        SettingsLabel(icon: "fork.knife", color: .orange, title: "Save carbs & insulin")
+                    }
+                    Toggle(isOn: $store.healthWorkouts) {
+                        SettingsLabel(icon: "figure.run", color: .mint, title: "Import workouts")
+                    }
+                    if store.healthGlucose {
+                        if let count = store.healthGlucoseToday {
+                            Text("\(count) glucose readings in Health today")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("Waiting for permission. Allow it in the Health prompt, or in Settings › Health › Data Access.")
+                                .font(.caption2)
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                    Text("Only save glucose if this account follows you, and the Libre app isn't already writing to Health.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                SettingsCard(title: "Sensor") {
+                    if let sensor = store.snapshot?.sensor { sensorRows(sensor) }
+                    Toggle(isOn: $store.sensorReminders) {
+                        SettingsLabel(icon: "bell.badge.fill", color: .yellow, title: "Change reminders")
+                    }
+                    ValueStepper(label: "Lasts", value: Binding(get: { Double(store.sensorDays) },
+                                                                set: { store.sensorDays = Int($0) }),
+                                 range: 14...15, step: 1, color: .yellow) { "\(Int($0)) days" }
+                    Text("Reminds you the day before and 2 h before the sensor ends, and when a new one starts. Libre 3 Plus lasts 15 days; most others 14.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                SettingsCard(title: "Troubleshooting") {
+                    NavigationLink(destination: DiagnosticsView()) {
+                        SettingsLabel(icon: "stethoscope", color: .gray, title: "Diagnostics")
+                    }
+                    Text("Background checks, errors and alert decisions from the last 7 days. Stays on the watch.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                Button(role: .destructive) { confirmSignOut = true } label: {
+                    Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
+                        .frame(maxWidth: .infinity)
+                }
+                .tint(.red)
+                .padding(.top, 4)
+
+                Text("Not a medical device. Readings can be delayed; confirm with your sensor or meter before treating.")
+                    .scaledFont(size: 10)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 4)
+            }
+            .padding(.horizontal, 4)
+        }
+        .pageTitle("Settings", icon: "gearshape.fill", color: .white, back: true)
+        .containerBackground(
+            LinearGradient(colors: [Color(red: 0.10, green: 0.12, blue: 0.22), .black],
+                           startPoint: .top, endPoint: .bottom),
+            for: .navigation
+        )
+        .confirmationDialog("Sign out?", isPresented: $confirmSignOut) {
+            Button("Sign Out", role: .destructive) {
+                dismiss()
+                store.signOut()
+            }
+        }
+    }
+
+    private var nightCaption: String {
+        let (start, end) = NightSummary.hours
+        let window = "\(String(format: "%02d", start)):00–\(String(format: "%02d", end)):00"
+        let source = store.quietHoursEnabled ? "your quiet hours" : "the default night"
+        return "Night summary covers \(window) (\(source)) and arrives on the first check after it ends."
+    }
+
+    @ViewBuilder
+    private var closeWatchRow: some View {
+        if let endsAt = closeWatch.endsAt, endsAt > .now {
+            HStack {
+                SettingsLabel(icon: "eye.fill", color: .cyan, title: "On")
+                Spacer()
+                Text(timerInterval: Date.now...endsAt, countsDown: true)
+                    .scaledFont(size: 13, weight: .semibold, design: .rounded)
+                    .monospacedDigit()
+                    .foregroundStyle(.cyan)
+                    .frame(maxWidth: 60, alignment: .trailing)
+            }
+            Button("Stop", role: .destructive) { closeWatch.stop() }
+        } else {
+            Button {
+                closeWatch.start(store: store)
+            } label: {
+                HStack {
+                    SettingsLabel(icon: "eye.fill", color: .cyan, title: "Watch for 1 hour")
+                    Spacer()
+                    if closeWatch.isStarting { ProgressView().frame(width: 20) }
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(closeWatch.isStarting)
+        }
+    }
+
+    private var accountCard: some View {
+        HStack(spacing: 10) {
+            let name = store.snapshot?.patientName ?? "—"
+            ZStack {
+                Circle().fill(
+                    LinearGradient(colors: [GlucoseRange.inRange.color, .teal],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                )
+                Text(initials(name))
+                    .scaledFont(size: 15, weight: .bold, design: .rounded)
+                    .foregroundStyle(.black)
+            }
+            .frame(width: 36, height: 36)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name)
+                    .scaledFont(size: 15, weight: .semibold)
+                    .lineLimit(1)
+                Text(store.accountEmail ?? "")
+                    .scaledFont(size: 10)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
+    }
+
+    @ViewBuilder
+    private func sensorRows(_ sensor: SensorInfo) -> some View {
+        let (label, color, value): (String, Color, String) = {
+            switch sensor.status() {
+            case .warmingUp(let r): return ("Warming up", .yellow, SensorInfo.format(r))
+            case .active(let r): return ("Ends in", r < 86_400 ? .orange : .green, SensorInfo.format(r))
+            case .expired: return ("Status", .red, "Ended")
+            }
+        }()
+        SettingsRow(icon: "sensor.fill", color: color, title: label) {
+            HStack(spacing: 5) {
+                SensorLifeRing(sensor: sensor, now: .now, size: 18, lineWidth: 3)
+                    .accessibilityHidden(true)
+                Text(value).scaledFont(size: 13, weight: .semibold, design: .rounded).foregroundStyle(color)
+            }
+        }
+        if let serial = sensor.serial, !serial.isEmpty {
+            SettingsRow(icon: "number", color: .gray, title: "Serial") {
+                Text(serial).scaledFont(size: 11, design: .monospaced).foregroundStyle(.secondary)
+            }
+        }
+        NavigationLink(destination: SensorHistoryView()) {
+            SettingsRow(icon: "chart.bar.xaxis", color: .teal, title: "Sensor history") {
+                Image(systemName: "chevron.right").scaledFont(size: 11, weight: .bold).foregroundStyle(.secondary)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func initials(_ name: String) -> String {
+        name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
+    }
+}
+
+private struct SettingsCard<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title.uppercased())
+                .scaledFont(size: 10, weight: .semibold)
+                .foregroundStyle(.secondary)
+                .padding(.leading, 2)
+            VStack(alignment: .leading, spacing: 8) { content }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
+        }
+    }
+}
+
+private struct SettingsLabel: View {
+    let icon: String
+    let color: Color
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+                .scaledFont(size: 11, weight: .bold)
+                .foregroundStyle(.white)
+                .frame(width: 22, height: 22)
+                .background(RoundedRectangle(cornerRadius: 6).fill(color.gradient))
+            Text(title).scaledFont(size: 14)
+        }
+    }
+}
+
+private struct SettingsRow<Trailing: View>: View {
+    let icon: String
+    let color: Color
+    let title: String
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack {
+            SettingsLabel(icon: icon, color: color, title: title)
+            Spacer(minLength: 4)
+            trailing
+        }
+    }
+}
+
+/// Colour theme option: three dots (low, in range, high) and the name.
+private struct ThemeChip: View {
+    let theme: ColorTheme
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                HStack(spacing: 3) {
+                    ForEach([theme.low, theme.inRange, theme.high], id: \.self) { c in
+                        Circle().fill(c).frame(width: 9, height: 9)
+                    }
+                }
+                Text(theme.name)
+                    .scaledFont(size: 11, weight: selected ? .bold : .medium)
+                    .foregroundStyle(selected ? .white : .white.opacity(0.75))
+            }
+            .frame(maxWidth: .infinity, minHeight: 40)
+            .background(
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(.white.opacity(selected ? 0.2 : 0.08))
+                    .strokeBorder(selected ? theme.inRange : .clear, lineWidth: 1.5)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// − value + for a number with fixed steps.
+private struct ValueStepper: View {
+    let label: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let color: Color
+    let format: (Double) -> String
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        // Larger text: the label gets its own line instead of being cut off.
+        if typeSize > .large {
+            VStack(alignment: .leading, spacing: 2) {
+                title
+                HStack(spacing: 6) { controls }
+            }
+        } else {
+            HStack(spacing: 6) {
+                title.frame(width: 44, alignment: .leading)
+                controls
+            }
+        }
+    }
+
+    private var title: some View {
+        Text(label)
+            .scaledFont(size: 12, weight: .semibold)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+    }
+
+    @ViewBuilder private var controls: some View {
+        Button { value = max(range.lowerBound, value - step) } label: {
+            Image(systemName: "minus").scaledFont(size: 11, weight: .bold)
+        }
+        .buttonStyle(.plain)
+        .frame(width: 28, height: 28)
+        .background(Circle().fill(.white.opacity(0.12)))
+        .accessibilityLabel("Less \(label.lowercased())")
+        Text(format(value))
+            .scaledFont(size: 15, weight: .bold, design: .rounded)
+            .monospacedDigit()
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel("\(label) \(format(value))")
+        Button { value = min(range.upperBound, value + step) } label: {
+            Image(systemName: "plus").scaledFont(size: 11, weight: .bold)
+        }
+        .buttonStyle(.plain)
+        .frame(width: 28, height: 28)
+        .background(Circle().fill(.white.opacity(0.12)))
+        .accessibilityLabel("More \(label.lowercased())")
+    }
+}
+
+/// Plays each alert's haptic pattern on tap.
+struct HapticPatternsView: View {
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 6) {
+                ForEach(GlucoseAlert.allCases, id: \.self) { alert in
+                    Button { Haptics.play(alert.haptic, gap: alert.hapticGap) } label: {
+                        HStack {
+                            Text(alert.name).scaledFont(size: 14, weight: .semibold)
+                            Spacer()
+                            Image(systemName: "play.fill").scaledFont(size: 11)
+                        }
+                        .padding(10)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+                    }
+                    .buttonStyle(.plain)
+                }
+                Button { Haptics.play(BackInRange.haptic, gap: BackInRange.hapticGap) } label: {
+                    HStack {
+                        Text("Back in range").scaledFont(size: 14, weight: .semibold)
+                        Spacer()
+                        Image(systemName: "play.fill").scaledFont(size: 11)
+                    }
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 4)
+        }
+        .pageTitle("Haptics", icon: "hand.tap.fill", color: .purple, back: true)
+    }
+}
+
+/// Picks a weekday (1 = Sunday … 7 = Saturday).
+private struct DayStepper: View {
+    @Binding var day: Int
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("On")
+                .scaledFont(size: 12, weight: .semibold)
+                .foregroundStyle(.secondary)
+                .frame(width: 34, alignment: .leading)
+            Button { day = (day + 5) % 7 + 1 } label: {
+                Image(systemName: "minus").scaledFont(size: 11, weight: .bold)
+            }
+            .buttonStyle(.plain)
+            .frame(width: 28, height: 28)
+            .background(Circle().fill(.white.opacity(0.12)))
+            Text(Calendar.current.weekdaySymbols[day - 1])
+                .scaledFont(size: 15, weight: .bold, design: .rounded)
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity)
+            Button { day = day % 7 + 1 } label: {
+                Image(systemName: "plus").scaledFont(size: 11, weight: .bold)
+            }
+            .buttonStyle(.plain)
+            .frame(width: 28, height: 28)
+            .background(Circle().fill(.white.opacity(0.12)))
+        }
+    }
+}
+
+/// Picks an hour of the day, wrapping 23 → 0.
+private struct HourStepper: View {
+    let label: String
+    @Binding var hour: Int
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(label)
+                .scaledFont(size: 12, weight: .semibold)
+                .foregroundStyle(.secondary)
+                .frame(width: 34, alignment: .leading)
+            Button { hour = (hour + 23) % 24 } label: {
+                Image(systemName: "minus").scaledFont(size: 11, weight: .bold)
+            }
+            .buttonStyle(.plain)
+            .frame(width: 28, height: 28)
+            .background(Circle().fill(.white.opacity(0.12)))
+            Text(String(format: "%02d:00", hour))
+                .scaledFont(size: 17, weight: .bold, design: .rounded)
+                .monospacedDigit()
+                .foregroundStyle(color)
+                .frame(maxWidth: .infinity)
+            Button { hour = (hour + 1) % 24 } label: {
+                Image(systemName: "plus").scaledFont(size: 11, weight: .bold)
+            }
+            .buttonStyle(.plain)
+            .frame(width: 28, height: 28)
+            .background(Circle().fill(.white.opacity(0.12)))
+        }
+    }
+}
+
+private struct RangeStepper: View {
+    let label: String
+    let color: Color
+    @Binding var value: Double
+    let bounds: ClosedRange<Double>
+    let unit: GlucoseUnit
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button { value = max(bounds.lowerBound, value - 5) } label: {
+                Image(systemName: "minus").scaledFont(size: 12, weight: .bold)
+            }
+            .buttonStyle(.plain)
+            .frame(width: 30, height: 30)
+            .background(Circle().fill(.white.opacity(0.12)))
+
+            VStack(spacing: 0) {
+                Text(label.uppercased())
+                    .scaledFont(size: 9, weight: .semibold)
+                    .foregroundStyle(.secondary)
+                Text(unit.format(value))
+                    .scaledFont(size: 20, weight: .bold, design: .rounded)
+                    .foregroundStyle(color)
+                    .contentTransition(.numericText(value: value))
+                    .animation(.snappy, value: value)
+            }
+            .frame(maxWidth: .infinity)
+
+            Button { value = min(bounds.upperBound, value + 5) } label: {
+                Image(systemName: "plus").scaledFont(size: 12, weight: .bold)
+            }
+            .buttonStyle(.plain)
+            .frame(width: 30, height: 30)
+            .background(Circle().fill(.white.opacity(0.12)))
+        }
+    }
+}
+
+/// A small working copy of the main page for the Colours and Dial settings:
+/// the reading steps through low, in range and high so every colour shows,
+/// drawn in the chosen theme and dial style.
+struct ThemePreview: View {
+    let style: DialStyle
+    let theme: ColorTheme
+    let unit: GlucoseUnit
+    var low = 70.0
+    var high = 180.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var step = 1
+
+    private static let values: [Double] = [62, 118, 156, 214, 132]
+
+    var body: some View {
+        let mgdl = Self.values[step % Self.values.count]
+        let range = GlucoseRange(mgdl, low: low, high: high)
+        let tint = theme.color(range)
+        let snapshot = GlucoseSnapshot(
+            current: GlucoseReading(mgdl: mgdl, trend: step % 2 == 0 ? .rising : .falling, date: .now,
+                                    isHigh: false, isLow: false),
+            history: [], targetLow: low, targetHigh: high, patientName: "", fetchedAt: .now)
+        let glance = style == .glance
+        let plain = style == .number || glance
+        ZStack {
+            // The page's colour wash, as on the main page.
+            RoundedRectangle(cornerRadius: 14)
+                .fill(glance ? AnyShapeStyle(tint.gradient)
+                             : AnyShapeStyle(LinearGradient(colors: [tint.opacity(0.4), .black],
+                                                            startPoint: .top, endPoint: .bottom)))
+            if !plain {
+                // The dial's strokes and marker are sized for the main page,
+                // so draw it at that size and shrink the whole thing.
+                GlucoseDial(snapshot: snapshot, tint: tint, style: style)
+                    .frame(width: 170, height: 170)
+                    .scaleEffect(84 / 170)
+                    .frame(width: 84, height: 84)
+            }
+            VStack(spacing: -2) {
+                Text(unit.format(mgdl))
+                    .scaledFont(size: plain ? 34 : style == .bold ? 18 : 22, weight: .heavy, design: .rounded)
+                    .monospacedDigit()
+                    .contentTransition(.numericText(value: mgdl))
+                    .foregroundStyle(glance ? AnyShapeStyle(.black) : AnyShapeStyle(tint.gradient))
+                Text(range.label)
+                    .scaledFont(size: 7, weight: .heavy, design: .rounded)
+                    .foregroundStyle(glance ? .black.opacity(0.6) : tint)
+            }
+            .offset(y: plain ? 0 : 3)
+        }
+        .frame(height: 96)
+        .animation(.snappy, value: theme)
+        .task(id: reduceMotion) {
+            guard !reduceMotion else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1.6))
+                withAnimation(.spring(response: 0.7, dampingFraction: 0.75)) { step += 1 }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Preview of the \(theme.name) colours with the \(style.name) dial")
+    }
+}

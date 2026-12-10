@@ -1,0 +1,31 @@
+#!/bin/bash
+# Builds the watch app (Debug), installs it on a watch simulator and launches it
+# signed in with LLU_EMAIL / LLU_PASSWORD from your shell. Nothing is written
+# to the project; the app stores the login in the simulator's Keychain.
+#
+#   LLU_EMAIL='follower@example.com' LLU_PASSWORD='...' Tools/sim-launch
+#   SIM_DEVICE=<udid or name>  to pick a simulator (default: first booted Apple Watch)
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BUNDLE_ID="com.fatihsenel.glucosewatch.watchkitapp"
+DD="$ROOT/Tools/.build/DerivedData"
+
+: "${LLU_EMAIL:?Set LLU_EMAIL}"
+: "${LLU_PASSWORD:?Set LLU_PASSWORD}"
+
+DEVICE="${SIM_DEVICE:-$(xcrun simctl list devices booted | grep -i 'Apple Watch' | head -1 | grep -oE '[0-9A-F-]{36}' || true)}"
+if [ -z "${DEVICE}" ]; then
+  echo "No booted Apple Watch simulator. Boot one (or set SIM_DEVICE) and try again."
+  exit 1
+fi
+
+echo "Building..."
+xcodebuild -project "$ROOT/GlucoseWatch.xcodeproj" -scheme GlucoseWatch -configuration Debug \
+  -destination "id=${DEVICE}" -derivedDataPath "$DD" CODE_SIGN_IDENTITY=- build -quiet
+
+echo "Installing on ${DEVICE}..."
+xcrun simctl install "${DEVICE}" "$DD/Build/Products/Debug-watchsimulator/GlucoseWatch.app"
+
+echo "Launching..."
+SIMCTL_CHILD_LLU_EMAIL="$LLU_EMAIL" SIMCTL_CHILD_LLU_PASSWORD="$LLU_PASSWORD" \
+  xcrun simctl launch --terminate-running-process "${DEVICE}" "$BUNDLE_ID"

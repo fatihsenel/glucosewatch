@@ -1,0 +1,108 @@
+name: GlucoseWatch
+options:
+  bundleIdPrefix: com.fatihsenel
+  deploymentTarget:
+    watchOS: "10.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "14"
+    CODE_SIGN_STYLE: Automatic
+    # Set your team ID here (or in Xcode) before running on a real watch.
+    DEVELOPMENT_TEAM: XC7ZHWDHCA
+targets:
+  GlucoseWatchContainer:
+    type: application.watchapp2-container
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: []
+    settings:
+      base:
+        PRODUCT_NAME: GlucoseWatchStore
+        PRODUCT_BUNDLE_IDENTIFIER: com.fatihsenel.glucosewatch
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Glucose
+        # App Store Connect reads export compliance from this outer bundle, not
+        # the watch app. Only HTTPS, SHA-256 hashing and the Keychain: exempt.
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+    dependencies:
+      - target: GlucoseWatch
+  GlucoseWatch:
+    type: application
+    platform: watchOS
+    sources: [App, Shared]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Glucose
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        WKApplication: true
+        WKWatchOnly: true
+        ITSAppUsesNonExemptEncryption: false
+        WKBackgroundModes: [physical-therapy]
+        CFBundleURLTypes:
+          - CFBundleURLName: com.fatihsenel.glucosewatch
+            CFBundleURLSchemes: [glucosewatch]
+        NSHealthShareUsageDescription: Reads your workouts to add them to the glucose chart.
+        NSHealthUpdateUsageDescription: Saves glucose readings, carbs and insulin you log to Apple Health.
+    entitlements:
+      path: App/GlucoseWatch.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.fatihsenel.glucosewatch]
+        com.apple.developer.healthkit: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.fatihsenel.glucosewatch.watchkitapp
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - target: GlucoseComplication
+  GlucoseComplication:
+    type: app-extension
+    platform: watchOS
+    sources: [Complication, Shared]
+    info:
+      path: Complication/Info.plist
+      properties:
+        CFBundleDisplayName: Glucose
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Complication/GlucoseComplication.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.fatihsenel.glucosewatch]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.fatihsenel.glucosewatch.watchkitapp.qz7widgets
+  GlucoseWatchTests:
+    # Logic tests: compiles the shared code straight in, so no app or
+    # simulator UI is needed. Run with Cmd-U or Tools/test.
+    type: bundle.unit-test
+    platform: watchOS
+    sources: [Tests, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.fatihsenel.glucosewatch.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  GlucoseWatch:
+    build:
+      targets:
+        GlucoseWatch: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets: [GlucoseWatchTests]
+    archive:
+      config: Release
+  GlucoseWatch Store:
+    build:
+      targets:
+        GlucoseWatchContainer: all
+    archive:
+      config: Release

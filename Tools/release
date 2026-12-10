@@ -1,0 +1,103 @@
+#!/bin/bash
+# Builds a TestFlight release: bumps the build number in project.yml, archives
+# the "GlucoseWatch Store" scheme (the iOS container that carries the watch-only
+# app) and uploads it to App Store Connect with your Xcode account.
+#
+#   Tools/release              bump build, archive, upload
+#   Tools/release --archive    bump build and archive only (no upload)
+#   Tools/release --no-bump    reuse the current build number
+#
+# App Store Connect rejects a build number it has seen before, so a failed
+# upload can be retried with --no-bump only if the upload never reached Apple.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="$ROOT/Tools/.build/release"
+ARCHIVE="$OUT/GlucoseWatch.xcarchive"
+UPLOAD=1
+BUMP=1
+for arg in "$@"; do
+  case "$arg" in
+    --archive) UPLOAD=0 ;;
+    --no-bump) BUMP=0 ;;
+    *) echo "Unknown option: $arg"; exit 2 ;;
+  esac
+done
+
+cd "$ROOT"
+BUILD=$(sed -nE 's/^ *CURRENT_PROJECT_VERSION: "?([0-9]+)"?.*/\1/p' project.yml | head -1)
+VERSION=$(sed -nE 's/^ *MARKETING_VERSION: "?([0-9.]+)"?.*/\1/p' project.yml | head -1)
+if [ "$BUMP" = 1 ]; then
+  BUILD=$((BUILD + 1))
+  sed -i '' -E "s/^( *CURRENT_PROJECT_VERSION: )\"?[0-9]+\"?/\1\"$BUILD\"/" project.yml
+fi
+echo "Version $VERSION ($BUILD)"
+
+xcodegen generate --quiet
+
+rm -rf "$OUT"
+mkdir -p "$OUT"
+echo "Archiving..."
+xcodebuild -project GlucoseWatch.xcodeproj -scheme "GlucoseWatch Store" -configuration Release \
+  -destination "generic/platform=iOS" -archivePath "$ARCHIVE" \
+  -derivedDataPath "$ROOT/Tools/.build/DerivedDataArchive" -allowProvisioningUpdates archive -quiet
+
+# Every binary in the archive should have a matching dSYM, or crash reports
+# from TestFlight stay unreadable.
+echo "Checking dSYMs..."
+missing=0
+while IFS= read -r bin; do
+  for uuid in $(dwarfdump --uuid "$bin" | awk '{print $2}'); do
+    if ! dwarfdump --uuid "$ARCHIVE"/dSYMs/*.dSYM 2>/dev/null | grep -q "$uuid"; then
+      echo "  no dSYM for $(basename "$bin") $uuid"; missing=1
+    fi
+  done
+done < <(find "$ARCHIVE/Products" -type f -perm -u+x \( -path "*/Watch/*.app/*" -o -path "*.appex/*" \) ! -name "*.plist")
+[ "$missing" = 0 ] && echo "  all binaries have dSYMs"
+
+# App Store Connect's symbol upload reported these dSYMs as missing for build 3
+# ("archive did not include a dSYM"), even though the UUIDs above match; the
+# cause is unknown. So symbols aren't uploaded (Apple-side crash reports stay
+# unsymbolicated); instead each release archive
+# is kept where Xcode's Organizer looks, and it symbolicates TestFlight crash
+# reports from there.
+# Only uploaded builds: a local check must not replace the archive of the
+# build testers actually run.
+if [ "$UPLOAD" = 1 ]; then
+  KEEP="$HOME/Library/Developer/Xcode/Archives/$(date +%Y-%m-%d)/GlucoseWatch build $BUILD.xcarchive"
+  mkdir -p "$(dirname "$KEEP")"
+  rm -rf "$KEEP"
+  ditto "$ARCHIVE" "$KEEP"
+  echo "  archive kept for crash symbolication: $KEEP"
+fi
+
+cat > "$OUT/options.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>method</key><string>app-store-connect</string>
+<key>teamID</key><string>XC7ZHWDHCA</string>
+<key>signingStyle</key><string>automatic</string>
+<key>destination</key><string>$([ "$UPLOAD" = 1 ] && echo upload || echo export)</string>
+<key>manageAppVersionAndBuildNumber</key><false/>
+<key>uploadSymbols</key><false/>
+</dict></plist>
+EOF
+
+if [ "$UPLOAD" = 1 ]; then
+  echo "Uploading to App Store Connect..."
+else
+  echo "Exporting (no upload)..."
+fi
+status=0
+xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportPath "$OUT/export" \
+  -exportOptionsPlist "$OUT/options.plist" -allowProvisioningUpdates > "$OUT/export.log" 2>&1 || status=$?
+grep -E "error|warning|Upload succeeded|EXPORT" "$OUT/export.log" || true
+if [ "$status" != 0 ]; then
+  echo "Export failed (full log: $OUT/export.log)"; exit "$status"
+fi
+
+if [ "$UPLOAD" = 1 ]; then
+  echo "Done. Build $BUILD appears in App Store Connect → TestFlight after processing (10–20 min)."
+else
+  echo "Done. Package: $OUT/export"
+fi

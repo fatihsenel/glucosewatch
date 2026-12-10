@@ -1,0 +1,150 @@
+import SwiftUI
+import WatchKit
+import WidgetKit
+import UserNotifications
+
+@main
+struct GlucoseWatchApp: App {
+    @StateObject private var store = GlucoseStore()
+    @StateObject private var closeWatch = CloseWatch()
+    @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        UNUserNotificationCenter.current().delegate = NotificationDelegate.shared
+        AlertManager.registerCategories()
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environmentObject(store)
+                .environmentObject(closeWatch)
+                .onAppear { NotificationDelegate.shared.store = store }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .active:
+                store.reloadEvents()
+                store.startPolling()
+            case .background:
+                // Close watch keeps its own 2-minute loop running.
+                store.stopPolling()
+                BackgroundRefresh.schedule()
+            default: store.stopPolling()
+            }
+        }
+        .backgroundTask(.appRefresh(BackgroundRefresh.identifier)) { _ in
+            await BackgroundRefresh.run()
+        }
+
+        // Alerts show the last two hours and the forecast when you look at them.
+        WKNotificationScene(controller: GlucoseNotificationController.self, category: "glucose-alert")
+        WKNotificationScene(controller: GlucoseNotificationController.self, category: "glucose-low")
+        WKNotificationScene(controller: GlucoseNotificationController.self, category: "glucose-urgent")
+    }
+}
+
+/// watchOS grants background refresh a few times an hour at best, so this is
+/// a "keep the complication roughly current" mechanism, not real-time.
+enum BackgroundRefresh {
+    static let identifier = "glucose-refresh"
+    static let interval: TimeInterval = 15 * 60
+
+    static func schedule() {
+        let date = Date.now.addingTimeInterval(interval)
+        WKApplication.shared().scheduleBackgroundRefresh(
+            withPreferredDate: date,
+            userInfo: identifier as NSString
+        ) { error in
+            if let error {
+                Diagnostics.log(.schedule, "Couldn't schedule background refresh: \(Diagnostics.describe(error))")
+            } else {
+                Diagnostics.backgroundRequested(for: date)
+            }
+        }
+    }
+
+    static func run() async {
+        Diagnostics.log(.backgroundStart, Diagnostics.startMessage(requested: Diagnostics.backgroundRequestedFor, now: .now))
+        // Ask for the next run first: if the system stops this one partway, the
+        // chain of background refreshes still continues.
+        schedule()
+        let previous = ReadingCache.load()?.current.date
+        var offline = false
+        var outcome: String
+        do {
+            let snapshot = try await GlucoseService.refreshCache(timeout: 15)
+            if snapshot.current.date != previous {
+                WidgetCenter.shared.reloadAllTimelines()
+            }
+            outcome = snapshot.current.date != previous
+                ? "New reading \(AppGroup.unit.format(snapshot.current.mgdl)) from \(snapshot.current.date.formatted(date: .omitted, time: .shortened))"
+                : "No new reading"
+            await importWorkouts()
+            await AlertManager.evaluate(snapshot)
+            await LowTreatment.check(snapshot)
+            RelevanceUpdate.refresh(snapshot)
+            await MealReminder.sync()
+            await SensorReminder.sync(snapshot)
+            let history = HistoryStore.load()
+            await HealthSync.saveGlucose(history)
+            RangeGoal.record(history, low: snapshot.targetLow, high: snapshot.targetHigh)
+        } catch {
+            offline = error is URLError
+            outcome = "Failed: \(Diagnostics.describe(error))"
+            Diagnostics.log(.refreshError, "Background: \(Diagnostics.describe(error))")
+        }
+        await StaleAlert.check(ReadingCache.load(), watchOffline: offline)
+        await DailySummary.postIfDue()
+        await NightSummary.postIfDue()
+        await WeeklyReport.postIfDue()
+        schedule()
+        Diagnostics.log(.backgroundEnd, outcome)
+    }
+
+    /// Workouts recorded since the last check, so exercise-aware low
+    /// prediction works without opening the app. The store reloads events
+    /// from disk when the app comes back, so these aren't overwritten.
+    static func importWorkouts() async {
+        let workouts = await HealthSync.newWorkouts()
+        guard !workouts.isEmpty else { return }
+        var events = EventStore.load()
+        let known = Set(events.map(\.id))
+        events.append(contentsOf: workouts.filter { !known.contains($0.id) })
+        EventStore.save(events)
+        Diagnostics.log(.info, "Imported \(workouts.count) workout\(workouts.count == 1 ? "" : "s") from Health")
+    }
+}
+
+/// While the app is open the store already plays a haptic for alerts, so the
+/// notification goes straight to Notification Center without a second banner.
+final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = NotificationDelegate()
+    /// Set once the UI is up, so "Treated" from a notification shows right away.
+    @MainActor weak var store: GlucoseStore?
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        // No sound: the store already played a haptic for this alert.
+        [.banner, .list]
+    }
+
+    /// Snooze and "Treated" buttons on alert notifications.
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse
+    ) async {
+        let event = await AlertManager.handle(
+            action: response.actionIdentifier,
+            userInfo: response.notification.request.content.userInfo
+        )
+        if let event {
+            await MainActor.run {
+                if let store { store.treatmentLoggedElsewhere(event) }
+                else { Task { await HealthSync.save(event) } }
+            }
+        }
+    }
+}

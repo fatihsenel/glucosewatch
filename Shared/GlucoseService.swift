@@ -1,0 +1,152 @@
+import Foundation
+
+protocol GlucoseProviding {
+    func fetchSnapshot() async throws -> GlucoseSnapshot
+}
+
+enum GlucoseService {
+    /// Picks live or demo data based on the stored credentials.
+    static func make(timeout: TimeInterval = 20) throws -> GlucoseProviding {
+        guard let credentials = CredentialStore.credentials else { throw LLUError.notLoggedIn }
+        if credentials.isDemo { return MockGlucoseService() }
+        return LiveGlucoseService(credentials: credentials, client: LibreLinkUpClient(timeout: timeout))
+    }
+
+    /// Fetches, caches and returns a snapshot. Used by the app, background
+    /// refresh and the complication.
+    @discardableResult
+    /// Backs off while LibreLinkUp is failing (see ConnectionHealth); `force`
+    /// is for a user's tap and skips the wait. `track: false` (trying a password
+    /// on the sign-in screen) leaves the health state and notifications alone.
+    static func refreshCache(timeout: TimeInterval = 20, force: Bool = false, track: Bool = true) async throws -> GlucoseSnapshot {
+        // Blocked or backing off: nothing is sent, so nothing new to record.
+        if track { try ConnectionHealth.checkAllowed(force: force) }
+        let snapshot: GlucoseSnapshot
+        do {
+            snapshot = try await make(timeout: timeout).fetchSnapshot().applyingUserTargets()
+        } catch {
+            if track { await ConnectionHealth.record(error) }
+            throw error
+        }
+        if track { await ConnectionHealth.recordSuccess() }
+        ReadingCache.save(snapshot)
+        HistoryStore.merge(snapshot)
+        return snapshot
+    }
+}
+
+struct LiveGlucoseService: GlucoseProviding {
+    let credentials: Credentials
+    let client: LibreLinkUpClient
+
+    func fetchSnapshot() async throws -> GlucoseSnapshot {
+        if let session = CredentialStore.session, session.isValid {
+            do {
+                return try await fetch(with: session)
+            } catch LLUError.unauthorized {
+                CredentialStore.session = nil
+            }
+        }
+        let session = try await client.login(
+            email: credentials.email,
+            password: credentials.password,
+            region: CredentialStore.session?.region
+        )
+        CredentialStore.session = session
+        return try await fetch(with: session)
+    }
+
+    private func fetch(with session: LibreLinkUpClient.Session) async throws -> GlucoseSnapshot {
+        let connections = try await client.connections(session: session)
+        let savedId = AppGroup.defaults.string(forKey: AppGroup.Keys.patientId)
+        guard let connection = connections.first(where: { $0.patientId == savedId }) ?? connections.first else {
+            throw LLUError.noConnections
+        }
+        AppGroup.defaults.set(connection.patientId, forKey: AppGroup.Keys.patientId)
+
+        let graph = try await client.graph(patientId: connection.patientId, session: session)
+        let latest = graph.connection.glucoseMeasurement ?? connection.glucoseMeasurement
+        guard let current = latest?.reading else {
+            throw LLUError.unexpectedResponse(200, "No current measurement")
+        }
+
+        let history = graph.graphData.compactMap(\.reading).sorted { $0.date < $1.date }
+        return GlucoseSnapshot(
+            current: current,
+            history: history,
+            targetLow: connection.targetLow ?? 70,
+            targetHigh: connection.targetHigh ?? 180,
+            patientName: connection.displayName,
+            fetchedAt: .now,
+            accountTargetLow: connection.targetLow ?? 70,
+            accountTargetHigh: connection.targetHigh ?? 180,
+            sensor: (graph.connection.sensor ?? connection.sensor)?.info
+        )
+    }
+}
+
+/// Generated data so the UI and complication can be tried without a sensor.
+struct MockGlucoseService: GlucoseProviding {
+    func fetchSnapshot() async throws -> GlucoseSnapshot {
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        let now = Date.now
+        func value(at date: Date) -> Double {
+            let t = date.timeIntervalSince1970 / 3600
+            return 130 + 55 * sin(t / 1.7) + 15 * sin(t * 1.3) + offset
+        }
+        #if DEBUG
+        // Shifts the sample curve, e.g. DEMO_OFFSET=-80 to see an urgent low.
+        var offset = Double(ProcessInfo.processInfo.environment["DEMO_OFFSET"] ?? "") ?? 0
+        // WARMUP_DEMO=1: a sensor started 18 minutes ago, last reading from the old one.
+        let warmup = ProcessInfo.processInfo.environment["WARMUP_DEMO"] == "1"
+        // GAP_DEMO=1: no readings from 2 h to 70 min ago, as after a sensor dropout.
+        let gap = ProcessInfo.processInfo.environment["GAP_DEMO"] == "1"
+        // READY_DEMO=1: a sensor whose warm-up ended 5 minutes ago.
+        let ready = ProcessInfo.processInfo.environment["READY_DEMO"] == "1"
+        // SIGNAL_DEMO=12: the newest reading is 12 minutes old while the server still answers.
+        let signalLoss = Double(ProcessInfo.processInfo.environment["SIGNAL_DEMO"] ?? "") ?? 0
+        // DEMO_VALUE=62: the curve is shifted so the current reading is exactly 62.
+        let pinned = Double(ProcessInfo.processInfo.environment["DEMO_VALUE"] ?? "")
+        #else
+        var offset = 0.0
+        let warmup = false
+        let gap = false
+        let ready = false
+        let signalLoss = 0.0
+        let pinned: Double? = nil
+        #endif
+        let currentDate = now.addingTimeInterval(signalLoss > 0 ? -signalLoss * 60 : warmup ? -25 * 60 : -40)
+        if let pinned { offset += pinned - value(at: currentDate) }
+        let step: TimeInterval = 5 * 60
+        let start = (now.timeIntervalSince1970 / step).rounded(.down) * step
+        let history = (0..<144).reversed().map { i -> GlucoseReading in
+            let date = Date(timeIntervalSince1970: start - Double(i) * step)
+            return GlucoseReading(mgdl: value(at: date).rounded(), trend: .unknown, date: date)
+        }
+        .filter { !warmup || $0.date <= now.addingTimeInterval(-25 * 60) }
+        .filter { !gap || $0.date < now.addingTimeInterval(-2 * 3600) || $0.date > now.addingTimeInterval(-70 * 60) }
+        .filter { signalLoss <= 0 || $0.date <= now.addingTimeInterval(-signalLoss * 60) }
+        let v = value(at: currentDate)
+        let slope = (v - value(at: currentDate.addingTimeInterval(-900))) / 15 // mg/dL per min
+        let trend: Trend = switch slope {
+        case ..<(-2): .fallingFast
+        case ..<(-1): .falling
+        case ...1: .stable
+        case ...2: .rising
+        default: .risingFast
+        }
+        return GlucoseSnapshot(
+            current: GlucoseReading(mgdl: v.rounded(), trend: trend, date: currentDate, isHigh: v > 180, isLow: v < 70),
+            history: history,
+            targetLow: 70,
+            targetHigh: 180,
+            patientName: "Demo",
+            fetchedAt: now,
+            accountTargetLow: 70,
+            accountTargetHigh: 180,
+            sensor: SensorInfo(serial: warmup ? "DEMO000001" : ready ? "DEMO000002" : "DEMO000000",
+                               activated: now.addingTimeInterval(warmup ? -18 * 60 : ready ? -65 * 60 : -9.6 * 86_400),
+                               lifetimeDays: UserSettings.sensorDays)
+        )
+    }
+}

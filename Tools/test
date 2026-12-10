@@ -1,0 +1,18 @@
+#!/bin/bash
+# Runs the logic tests (Tests/) on a watch simulator. Same as Cmd-U in Xcode.
+#
+#   Tools/test                 any booted watch simulator, else the first one found
+#   Tools/test <udid|name>     a specific simulator
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+DEST="${1:-}"
+if [ -z "$DEST" ]; then
+  DEST=$(xcrun simctl list devices booted | grep -m1 "Apple Watch" | grep -oE '[0-9A-F-]{36}' || true)
+  [ -z "$DEST" ] && DEST=$(xcrun simctl list devices available | grep -m1 "Apple Watch" | grep -oE '[0-9A-F-]{36}')
+fi
+if [[ "$DEST" =~ ^[0-9A-F-]{36}$ ]]; then SPEC="id=$DEST"; else SPEC="platform=watchOS Simulator,name=$DEST"; fi
+xcodebuild -project GlucoseWatch.xcodeproj -scheme GlucoseWatch -destination "$SPEC" \
+  -derivedDataPath Tools/.build/DerivedData CODE_SIGN_IDENTITY=- test 2>&1 \
+  | grep -E "error:|Executed .* tests|TEST (SUCCEEDED|FAILED)" | sed 's|.*/Tests/||' | uniq
+exit "${PIPESTATUS[0]}"

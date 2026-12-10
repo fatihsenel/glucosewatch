@@ -1,0 +1,496 @@
+import SwiftUI
+import WatchKit
+import Charts
+
+// MARK: - Range bands
+
+extension RangeBand {
+    var color: Color {
+        let theme = ColorTheme.current
+        switch self {
+        case .veryLow: return theme.veryLow
+        case .low: return theme.low
+        case .inRange: return theme.inRange
+        case .high: return theme.high
+        case .veryHigh: return theme.veryHigh
+        }
+    }
+}
+
+// MARK: - Page 3: stats
+
+struct StatsPage: View {
+    let snapshot: GlucoseSnapshot
+    let timeline: [GlucoseReading]
+    let unit: GlucoseUnit
+    @State private var period = Period.day
+
+    enum Period: Double, CaseIterable {
+        case day = 1, week = 7, twoWeeks = 14
+        var label: String { self == .day ? "24h" : "\(Int(rawValue))d" }
+    }
+
+    var body: some View {
+        let since = snapshot.current.date.addingTimeInterval(-period.rawValue * 86_400)
+        let readings = timeline.filter { $0.date >= since }
+        let stats = GlucoseStats(GlucoseStats.bucketed(readings), low: snapshot.targetLow, high: snapshot.targetHigh)
+        let available = timeline.first.map { snapshot.current.date.timeIntervalSince($0.date) / 86_400 } ?? 0
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                RingsCard()
+                NavigationLink(destination: RangeCalendarView()) { GoalCard() }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens the time-in-range calendar")
+                LowFreeCard()
+                BadgesCard()
+                WeekMosaicCard()
+                RidgeCard()
+                EpisodesCard()
+                ClockCard()
+                TreatmentsCard()
+                SteadinessCard(timeline: timeline)
+                NavigationLink(destination: NightSkyView()) { NightCard() }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens last night on a larger chart")
+                PatternsCard()
+                HourGridCard(timeline: timeline, low: snapshot.targetLow, high: snapshot.targetHigh)
+
+                HStack(spacing: 4) {
+                    ForEach(Period.allCases, id: \.self) { p in
+                        Button { withAnimation(.snappy) { period = p } } label: {
+                            Text(p.label)
+                                .scaledFont(size: 12, weight: .bold, design: .rounded)
+                                .frame(maxWidth: .infinity, minHeight: 24)
+                                .background(Capsule().fill(period == p ? GlucoseRange.inRange.color : .white.opacity(0.12)))
+                                .foregroundStyle(period == p ? .black : .white)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                if let stats {
+                    HStack(alignment: .firstTextBaseline) {
+                        CountUpPercent(value: Int((stats.share(.inRange) * 100).rounded()))
+                            .scaledFont(size: 34, weight: .heavy, design: .rounded)
+                            .foregroundStyle(GlucoseRange.inRange.color.gradient)
+                        Text("in range")
+                            .scaledFont(size: 13, weight: .semibold)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    BandBar(stats: stats).frame(height: 10)
+                    BandLegend(stats: stats)
+
+                    HStack(spacing: 6) {
+                        StatTile(title: "AVG", value: unit.format(stats.mean),
+                                 tint: RangeBand(stats.mean, low: snapshot.targetLow, high: snapshot.targetHigh).color)
+                        StatTile(title: "GMI", value: String(format: "%.1f%%", stats.gmi), tint: .white)
+                        StatTile(title: "CV", value: "\(Int(stats.cv.rounded()))%",
+                                 tint: stats.cv <= 36 ? GlucoseRange.inRange.color : GlucoseRange.high.color)
+                    }
+
+                    Text(footnote(stats, available: available))
+                        .scaledFont(size: 10)
+                        .foregroundStyle(.secondary)
+
+                    NavigationLink(destination: WeekRecapView()) {
+                        Label("Your week", systemImage: "sparkles")
+                            .scaledFont(size: 14, weight: .semibold)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .tint(.yellow)
+
+                    NavigationLink(destination: ReportView()) {
+                        Label("14-day report", systemImage: "doc.text.fill")
+                            .scaledFont(size: 14, weight: .semibold)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .tint(GlucoseRange.inRange.color)
+
+                    NavigationLink(destination: MealResponseView()) {
+                        Label("Meal response", systemImage: "fork.knife")
+                            .scaledFont(size: 14, weight: .semibold)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .tint(.orange)
+
+                    NavigationLink(destination: ExerciseInsightView()) {
+                        Label("Exercise effect", systemImage: "figure.run")
+                            .scaledFont(size: 14, weight: .semibold)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .tint(.mint)
+                } else {
+                    Text("Not enough readings yet.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 4)
+        }
+        .pageBackground(GlucoseRange.inRange.color.opacity(0.6))
+        .pageTitle("Stats", icon: "chart.bar.fill", color: GlucoseRange.inRange.color)
+    }
+
+    private func footnote(_ stats: GlucoseStats, available: Double) -> String {
+        var text = "\(stats.count) × 15-min slots · target \(unit.format(snapshot.targetLow))–\(unit.format(snapshot.targetHigh)). CV ≤ 36% is stable."
+        if available < period.rawValue - 0.5 {
+            text += " Only \(formatDays(available)) collected so far."
+        }
+        if period != .twoWeeks || available < 13 {
+            text += " GMI needs ~14 days to be meaningful."
+        }
+        return text
+    }
+}
+
+/// Today's time in range against the goal, the last 7 days, and the streak.
+struct GoalCard: View {
+    @EnvironmentObject private var store: GlucoseStore
+    @Environment(\.statsVisible) private var visible
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The streak last time the card was seen; a bigger one now gets a celebration.
+    @AppStorage("goal.seenStreak") private var seenStreak = 0
+    @State private var flare = 0
+    @State private var grew = false
+
+    var body: some View {
+        let calendar = Calendar.current
+        let today = Date.now
+        let goal = store.rangeGoal
+        let todayResult = store.goalDays[RangeGoal.key(today)]
+        let streak = RangeGoal.streak(store.goalDays, goal: goal, today: today)
+        let week = (0..<7).reversed().map { calendar.date(byAdding: .day, value: -$0, to: today)! }
+        let green = GlucoseRange.inRange.color
+
+        HStack(spacing: 8) {
+            ZStack {
+                Circle().stroke(.white.opacity(0.12), lineWidth: 6)
+                Circle()
+                    .trim(from: 0, to: Double(todayResult?.percent ?? 0) / 100)
+                    .stroke(green.gradient, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                // Goal marker
+                Capsule()
+                    .fill(.white)
+                    .frame(width: 2, height: 9)
+                    .offset(y: -22)
+                    .rotationEffect(.degrees(Double(goal) / 100 * 360))
+                VStack(spacing: -2) {
+                    Text(todayResult.map { "\($0.percent)%" } ?? "–")
+                        .scaledFont(size: 14, weight: .heavy, design: .rounded)
+                    Text("today").scaledFont(size: 8).foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 50, height: 50)
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 3) {
+                    Image(systemName: "flame.fill")
+                        .foregroundStyle(streak > 0 ? AnyShapeStyle(LinearGradient(colors: [.yellow, .orange, .red], startPoint: .top, endPoint: .bottom)) : AnyShapeStyle(.secondary))
+                        .symbolEffect(.bounce.up, options: .repeat(2), value: flare)
+                        .scaleEffect(grew ? 1.35 : 1, anchor: .bottom)
+                        .shadow(color: .orange.opacity(grew ? 0.9 : 0), radius: 6)
+                    Text(streak == 1 ? "1 day" : "\(streak) days")
+                        .scaledFont(size: 15, weight: .bold, design: .rounded)
+                        .contentTransition(.numericText(value: Double(streak)))
+                }
+                .playWhenSeen(pageVisible: visible) { celebrate(streak) }
+                // Dots shrink on the smallest watches rather than widening
+                // the card (fixed 9 pt dots pushed the Stats page off a 40 mm screen).
+                HStack(spacing: 2) {
+                    ForEach(week, id: \.self) { day in
+                        let r = store.goalDays[RangeGoal.key(day)]
+                        let enough = (r?.slots ?? 0) >= RangeGoal.minimumSlots
+                        let met = enough && (r?.percent ?? 0) >= goal
+                        VStack(spacing: 1) {
+                            Circle()
+                                .fill(met ? green : enough ? .white.opacity(0.35) : .white.opacity(0.1))
+                                .frame(minWidth: 5, maxWidth: 9)
+                                .aspectRatio(1, contentMode: .fit)
+                            Text(day.formatted(.dateTime.weekday(.narrow)))
+                                .scaledFont(size: 7)
+                                .foregroundStyle(.secondary)
+                                .fixedSize()
+                        }
+                        .frame(minWidth: 0, maxWidth: 11)
+                    }
+                }
+                Text("Goal \(goal)% in range")
+                    .scaledFont(size: 9)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+func formatDays(_ days: Double) -> String {
+    days < 1 ? "\(Int((days * 24).rounded()))h" : String(format: "%.1f days", days)
+}
+
+struct BandBar: View {
+    let stats: GlucoseStats
+    /// Grows in from the left on appear, and each time the Stats page comes into view.
+    @State private var grown = 0.0
+    @Environment(\.statsVisible) private var visible
+    /// Outside the Stats page (the report), play as soon as it's seen.
+    var inStats = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { geo in
+            let bands = RangeBand.allCases.filter { stats.share($0) > 0 }
+            let gaps = CGFloat(max(bands.count - 1, 0)) * 2
+            HStack(spacing: 2) {
+                ForEach(bands, id: \.self) { band in
+                    Rectangle()
+                        .fill(band.color.gradient)
+                        .rangePattern(band == .low || band == .veryLow ? .low : band == .high || band == .veryHigh ? .high : nil)
+                        .frame(width: max(3, (geo.size.width - gaps) * stats.share(band)))
+                }
+            }
+        }
+        .mask(alignment: .leading) {
+            GeometryReader { geo in Capsule().frame(width: geo.size.width * grown) }
+        }
+        .clipShape(Capsule())
+        .playWhenSeen(pageVisible: visible || !inStats) { grow() }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Time in ranges")
+        .accessibilityValue(RangeBand.allCases.filter { stats.share($0) > 0 }
+            .map { "\($0.name) \(Int((stats.share($0) * 100).rounded())) percent" }
+            .joined(separator: ", "))
+    }
+}
+
+extension BandBar {
+    private func grow() {
+        guard !reduceMotion else { grown = 1; return }
+        grown = 0
+        withAnimation(.spring(response: 0.9, dampingFraction: 0.85).delay(0.1)) { grown = 1 }
+    }
+}
+
+struct BandLegend: View {
+    let stats: GlucoseStats
+
+    var body: some View {
+        let columns = [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)]
+        LazyVGrid(columns: columns, spacing: 2) {
+            ForEach(RangeBand.allCases.filter { $0 != .inRange }, id: \.self) { band in
+                HStack(spacing: 3) {
+                    Circle().fill(band.color).frame(width: 5, height: 5)
+                    Text("\(band.name) \(percent(stats.share(band)))")
+                }
+                .scaledFont(size: 10, weight: .medium)
+                .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func percent(_ share: Double) -> String {
+        share > 0 && share < 0.01 ? "<1%" : "\(Int((share * 100).rounded()))%"
+    }
+}
+
+// MARK: - Page 4: daily pattern (AGP)
+
+/// The last 14 days folded onto one day, like the AGP report: median line with
+/// the 25–75% and 5–95% ranges, from 15-minute slots. Tap to read a time of
+/// day; the Crown then moves through it.
+struct PatternPage: View {
+    let snapshot: GlucoseSnapshot
+    let timeline: [GlucoseReading]
+    let events: [LoggedEvent]
+    let unit: GlucoseUnit
+    @State private var selected: AGPBin?
+    @State private var crown = 0.0
+    @FocusState private var crownFocused: Bool
+
+    var body: some View {
+        let since = snapshot.current.date.addingTimeInterval(-AGP.days * 86_400)
+        let slots = GlucoseStats.bucketed(timeline.filter { $0.date >= since })
+        let bins = AGP.bins(slots, low: snapshot.targetLow, high: snapshot.targetHigh)
+        let days = slots.first.map { snapshot.current.date.timeIntervalSince($0.date) / 86_400 } ?? 0
+        let low = unit.convert(snapshot.targetLow)
+        let high = unit.convert(snapshot.targetHigh)
+        let tint = Color(red: 0.45, green: 0.62, blue: 1.0)
+        let pad = unit == .mgdl ? 15.0 : 0.8
+        let floor = min(unit.convert(bins.map(\.p5).min() ?? snapshot.targetLow), low) - pad
+        let ceiling = max(unit.convert(bins.map(\.p95).max() ?? snapshot.targetHigh), high) + pad
+
+        VStack(alignment: .leading, spacing: 4) {
+            Chart {
+                RectangleMark(yStart: .value("Low", low), yEnd: .value("High", high))
+                    .foregroundStyle(GlucoseRange.inRange.color.opacity(0.10))
+                ForEach(bins) { bin in
+                    AreaMark(x: .value("Hour", bin.hour),
+                             yStart: .value("P5", unit.convert(bin.p5)),
+                             yEnd: .value("P95", unit.convert(bin.p95)),
+                             series: .value("Band", "outer"))
+                        .interpolationMethod(.catmullRom)
+                        .foregroundStyle(tint.opacity(0.18))
+                    AreaMark(x: .value("Hour", bin.hour),
+                             yStart: .value("P25", unit.convert(bin.p25)),
+                             yEnd: .value("P75", unit.convert(bin.p75)),
+                             series: .value("Band", "inner"))
+                        .interpolationMethod(.catmullRom)
+                        .foregroundStyle(tint.opacity(0.38))
+                    LineMark(x: .value("Hour", bin.hour), y: .value("Median", unit.convert(bin.p50)))
+                        .interpolationMethod(.catmullRom)
+                        .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .foregroundStyle(.white)
+                }
+                RuleMark(y: .value("Low", low))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .foregroundStyle(GlucoseRange.low.color.opacity(0.6))
+                RuleMark(y: .value("High", high))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .foregroundStyle(GlucoseRange.high.color.opacity(0.6))
+                // When meals, insulin and exercise usually happen, as ticks along the bottom.
+                ForEach(events.filter { $0.kind != .note && $0.date >= since }) { event in
+                    PointMark(x: .value("Hour", hourOfDay(event.date)), y: .value("Event", floor + pad * 0.3))
+                        .symbol(.circle)
+                        .symbolSize(18)
+                        .foregroundStyle(event.kind.color.opacity(0.8))
+                }
+                if let selected {
+                    RuleMark(x: .value("Hour", selected.hour))
+                        .lineStyle(StrokeStyle(lineWidth: 1))
+                        .foregroundStyle(.white.opacity(0.7))
+                    PointMark(x: .value("Hour", selected.hour), y: .value("Median", unit.convert(selected.p50)))
+                        .symbolSize(40)
+                        .foregroundStyle(.white)
+                }
+            }
+            .chartXScale(domain: 0...24)
+            .chartYScale(domain: floor...ceiling)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Daily pattern, \(Int(days.rounded())) days")
+            .accessibilityValue(Spoken.pattern(bins, unit: unit))
+            .chartXAxis {
+                AxisMarks(values: [0, 6, 12, 18, 24]) { value in
+                    AxisGridLine().foregroundStyle(.white.opacity(0.08))
+                    AxisValueLabel {
+                        if let h = value.as(Int.self) { Text(h == 24 ? "" : "\(h)") }
+                    }
+                    .font(.system(size: 9))
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { _ in
+                    AxisGridLine().foregroundStyle(.white.opacity(0.08))
+                    AxisValueLabel().font(.system(size: 9))
+                }
+            }
+            .chartOverlay { proxy in
+                GeometryReader { geo in
+                    Rectangle()
+                        .fill(.clear)
+                        .contentShape(Rectangle())
+                        .gesture(
+                            SpatialTapGesture().onEnded { tap in
+                                guard let plot = proxy.plotFrame else { return }
+                                let x = tap.location.x - geo[plot].origin.x
+                                guard let hour: Double = proxy.value(atX: x),
+                                      let nearest = bins.min(by: { abs($0.hour - hour) < abs($1.hour - hour) }),
+                                      nearest != selected else {
+                                    withAnimation(.snappy) { selected = nil }
+                                    crownFocused = false
+                                    return
+                                }
+                                withAnimation(.snappy) { selected = nearest }
+                                crown = Double(bins.firstIndex(of: nearest) ?? 0)
+                                crownFocused = true
+                            }
+                        )
+                }
+            }
+            .focusable(selected != nil)
+            .focused($crownFocused)
+            .focusEffectDisabled()
+            .digitalCrownRotation(
+                $crown,
+                from: 0,
+                through: Double(max(bins.count - 1, 0)),
+                by: 1,
+                sensitivity: .low,
+                isContinuous: true,
+                isHapticFeedbackEnabled: true
+            )
+            .onChange(of: crown) { _, value in
+                guard selected != nil, !bins.isEmpty else { return }
+                let index = ((Int(value.rounded()) % bins.count) + bins.count) % bins.count
+                if bins[index] != selected { withAnimation(.snappy) { selected = bins[index] } }
+            }
+
+            Group {
+                if let selected {
+                    Text(detail(selected))
+                } else {
+                    Text(insight(bins, days: days))
+                }
+            }
+            .scaledFont(size: 11, weight: .medium)
+            .foregroundStyle(.secondary)
+            .lineLimit(RingsCard.narrow ? 3 : 2) // the chart gives way on 40–41 mm
+            .minimumScaleFactor(0.8)
+        }
+        .padding(.horizontal, 4)
+        .pageBackground(tint)
+        .pageTitle("Pattern", icon: "clock.fill", color: tint)
+    }
+
+    private func hourOfDay(_ date: Date) -> Double {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return Double(c.hour ?? 0) + Double(c.minute ?? 0) / 60
+    }
+
+    /// "03:00" for the half-hour a bin covers.
+    private func clock(_ bin: AGPBin) -> String {
+        let start = Int(((bin.hour - 0.25) * 60).rounded())
+        return String(format: "%02d:%02d", start / 60, start % 60)
+    }
+
+    private func detail(_ bin: AGPBin) -> String {
+        var text = "\(clock(bin)) · typical \(unit.format(bin.p50)), middle half \(unit.format(bin.p25))–\(unit.format(bin.p75))"
+        if bin.lowShare >= 0.05 { text += " · \(Int((bin.lowShare * 100).rounded()))% low" }
+        else if bin.highShare >= 0.05 { text += " · \(Int((bin.highShare * 100).rounded()))% high" }
+        return text
+    }
+
+    private func insight(_ bins: [AGPBin], days: Double) -> String {
+        guard days >= 2 else {
+            return "Collecting data: \(formatDays(days)) so far. Patterns get clearer after a few days."
+        }
+        if let worstLow = bins.max(by: { $0.lowShare < $1.lowShare }), worstLow.lowShare >= 0.1 {
+            return "Lows most often around \(clock(worstLow)) (\(Int((worstLow.lowShare * 100).rounded()))% of the time). Tap to read any time."
+        }
+        if let worstHigh = bins.max(by: { $0.highShare < $1.highShare }), worstHigh.highShare >= 0.25 {
+            return "Highs most often around \(clock(worstHigh)) (\(Int((worstHigh.highShare * 100).rounded()))% of the time). Tap to read any time."
+        }
+        return "No strong low or high pattern over \(formatDays(days)). Tap to read any time."
+    }
+}
+
+extension GoalCard {
+    /// Flame bounces and grows once when the streak is longer than last time you looked.
+    fileprivate func celebrate(_ streak: Int) {
+        defer { seenStreak = streak }
+        guard streak > seenStreak, streak > 0, !reduceMotion else { return }
+        flare += 1
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.45)) { grew = true }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(0.9))
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.7)) { grew = false }
+        }
+        WKInterfaceDevice.current().play(.success)
+    }
+}

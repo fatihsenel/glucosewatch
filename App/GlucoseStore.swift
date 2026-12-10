@@ -1,0 +1,496 @@
+import Foundation
+import WatchKit
+import WidgetKit
+
+@MainActor
+final class GlucoseStore: ObservableObject {
+    @Published private(set) var snapshot: GlucoseSnapshot? = ReadingCache.load()?.applyingUserTargets()
+    /// Up to 14 days of readings collected across refreshes (see HistoryStore).
+    @Published private(set) var history: [GlucoseReading] = {
+        if let cached = ReadingCache.load() { return HistoryStore.merge(cached) }
+        return HistoryStore.load()
+    }()
+    /// Meals, insulin, exercise and notes logged on the watch.
+    @Published private(set) var events: [LoggedEvent] = EventStore.load()
+    @Published private(set) var errorMessage: String?
+    /// The last refresh failed because the watch couldn't reach the network.
+    @Published private(set) var isOffline = false
+    @Published private(set) var isLoading = false
+    @Published private(set) var isSignedIn = CredentialStore.credentials != nil
+    /// LibreLinkUp refusing the account or failing; see ConnectionHealth.
+    @Published private(set) var connectionProblem: ConnectionHealth.Problem? = ConnectionHealth.problem
+
+    // MARK: Settings
+
+    @Published var unit: GlucoseUnit = AppGroup.unit {
+        didSet {
+            AppGroup.unit = unit
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+    }
+    @Published var alertsEnabled = UserSettings.alertsEnabled {
+        didSet {
+            UserSettings.alertsEnabled = alertsEnabled
+            if alertsEnabled { Task { await AlertManager.requestAuthorization() } }
+        }
+    }
+    @Published var highAlertsEnabled = UserSettings.highAlertsEnabled {
+        didSet { UserSettings.highAlertsEnabled = highAlertsEnabled }
+    }
+    @Published var rateAlertsEnabled = UserSettings.rateAlertsEnabled {
+        didSet { UserSettings.rateAlertsEnabled = rateAlertsEnabled }
+    }
+    @Published var risingAlertsEnabled = UserSettings.risingAlertsEnabled {
+        didSet { UserSettings.risingAlertsEnabled = risingAlertsEnabled }
+    }
+    @Published var rateThreshold = UserSettings.rateThreshold {
+        didSet { UserSettings.rateThreshold = rateThreshold }
+    }
+    @Published var distinctHaptics = UserSettings.distinctHaptics {
+        didSet { UserSettings.distinctHaptics = distinctHaptics }
+    }
+    @Published var onBoardEnabled = UserSettings.onBoardEnabled {
+        didSet { UserSettings.onBoardEnabled = onBoardEnabled }
+    }
+    @Published var insulinHours = UserSettings.insulinHours {
+        didSet { UserSettings.insulinHours = insulinHours }
+    }
+    @Published var carbHours = UserSettings.carbHours {
+        didSet { UserSettings.carbHours = carbHours }
+    }
+    @Published var rangeGoal = UserSettings.rangeGoal {
+        didSet {
+            UserSettings.rangeGoal = rangeGoal
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+    }
+    @Published var treatmentCarbs = UserSettings.treatmentCarbs {
+        didSet {
+            UserSettings.treatmentCarbs = treatmentCarbs
+            AlertManager.registerCategories()
+        }
+    }
+    @Published var recheckMinutes = UserSettings.recheckMinutes {
+        didSet { UserSettings.recheckMinutes = recheckMinutes }
+    }
+    @Published var sensorReminders = UserSettings.sensorReminders {
+        didSet {
+            UserSettings.sensorReminders = sensorReminders
+            SensorReminder.cancelAll()
+            if sensorReminders { Task { await SensorReminder.sync(snapshot) } }
+        }
+    }
+    @Published var sensorDays = UserSettings.sensorDays {
+        didSet {
+            UserSettings.sensorDays = sensorDays
+            // Rewrite the cached sensor so the banner, alerts and widgets use the new end.
+            guard var current = snapshot, current.sensor != nil else { return }
+            current.sensor?.lifetimeDays = sensorDays
+            snapshot = current
+            ReadingCache.save(current)
+            WidgetCenter.shared.reloadAllTimelines()
+            Task { await SensorReminder.sync(current) }
+        }
+    }
+
+    // MARK: Low treatment
+
+    /// The low treatment waiting for its recheck, if any.
+    @Published private(set) var treatment: LowTreatment.Active? = LowTreatment.active
+
+    /// "Treated": logs the fast carbs and starts the recheck timer.
+    func treatLow() async {
+        let event = await LowTreatment.start(carbs: treatmentCarbs)
+        reloadEvents()
+        treatment = LowTreatment.active
+        RelevanceUpdate.refresh(snapshot)
+        await HealthSync.save(event)
+    }
+
+    /// Undo a mis-tap.
+    func cancelTreatment() {
+        guard let id = LowTreatment.cancel() else { treatment = nil; return }
+        if let event = events.first(where: { $0.id == id }) {
+            events.removeAll { $0.id == id }
+            Task { await HealthSync.delete(event) }
+        }
+        treatment = nil
+        RelevanceUpdate.refresh(snapshot)
+    }
+
+    /// After "Treated" on a notification, which writes the event directly.
+    func treatmentLoggedElsewhere(_ event: LoggedEvent) {
+        reloadEvents()
+        treatment = LowTreatment.active
+        RelevanceUpdate.refresh(snapshot)
+        Task { await HealthSync.save(event) }
+    }
+    @Published var mealReminders = UserSettings.mealReminders {
+        didSet { UserSettings.mealReminders = mealReminders; Task { await MealReminder.sync() } }
+    }
+    @Published var insulinAware = UserSettings.insulinAware {
+        didSet { UserSettings.insulinAware = insulinAware }
+    }
+    @Published var exerciseAware = UserSettings.exerciseAware {
+        didSet { UserSettings.exerciseAware = exerciseAware }
+    }
+    @Published var nightSummaryEnabled = UserSettings.nightSummaryEnabled {
+        didSet { UserSettings.nightSummaryEnabled = nightSummaryEnabled }
+    }
+    /// Stored daily time in range, for the goal and streak (kept beyond the 14 days of history).
+    @Published private(set) var goalDays: [String: DayResult] = RangeGoal.load()
+
+    /// Logged insulin still active (estimate), units.
+    func insulinOnBoard(at date: Date = .now) -> Double {
+        OnBoard.insulin(events, at: date, durationHours: insulinHours)
+    }
+
+    /// Logged carbs not yet absorbed (estimate), grams.
+    func carbsOnBoard(at date: Date = .now) -> Double {
+        OnBoard.carbs(events, at: date, durationHours: carbHours)
+    }
+
+    @Published var predictiveAlertsEnabled = UserSettings.predictiveAlertsEnabled {
+        didSet { UserSettings.predictiveAlertsEnabled = predictiveAlertsEnabled }
+    }
+    @Published var quietHoursEnabled = UserSettings.quietHoursEnabled {
+        didSet { UserSettings.quietHoursEnabled = quietHoursEnabled }
+    }
+    @Published var quietStart = UserSettings.quietStart {
+        didSet { UserSettings.quietStart = quietStart }
+    }
+    @Published var quietEnd = UserSettings.quietEnd {
+        didSet { UserSettings.quietEnd = quietEnd }
+    }
+    @Published var summaryEnabled = UserSettings.summaryEnabled {
+        didSet { UserSettings.summaryEnabled = summaryEnabled }
+    }
+    @Published var summaryHour = UserSettings.summaryHour {
+        didSet { UserSettings.summaryHour = summaryHour }
+    }
+    @Published var weeklyEnabled = UserSettings.weeklyEnabled {
+        didSet { UserSettings.weeklyEnabled = weeklyEnabled }
+    }
+    @Published var weeklyDay = UserSettings.weeklyDay {
+        didSet { UserSettings.weeklyDay = weeklyDay }
+    }
+    @Published var staleAlertEnabled = UserSettings.staleAlertEnabled {
+        didSet { UserSettings.staleAlertEnabled = staleAlertEnabled }
+    }
+    @Published var theme = UserSettings.theme {
+        didSet {
+            UserSettings.theme = theme
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+    }
+    @Published var nightLook = UserSettings.nightLook {
+        didSet { UserSettings.nightLook = nightLook }
+    }
+    @Published var nightRed = UserSettings.nightRed {
+        didSet { UserSettings.nightRed = nightRed }
+    }
+    @Published var dialStyle = UserSettings.dialStyle {
+        didSet { UserSettings.dialStyle = dialStyle }
+    }
+    @Published var healthGlucose = UserSettings.healthGlucose {
+        didSet { UserSettings.healthGlucose = healthGlucose; healthToggled(healthGlucose) }
+    }
+    @Published var healthEvents = UserSettings.healthEvents {
+        didSet { UserSettings.healthEvents = healthEvents; healthToggled(healthEvents) }
+    }
+    @Published var healthWorkouts = UserSettings.healthWorkouts {
+        didSet { UserSettings.healthWorkouts = healthWorkouts; healthToggled(healthWorkouts) }
+    }
+    /// Glucose samples in Health today, for the Settings readout.
+    @Published private(set) var healthGlucoseToday: Int?
+
+    private func healthToggled(_ on: Bool) {
+        guard on else { return }
+        Task {
+            await HealthSync.requestAuthorization()
+            await syncHealth()
+        }
+    }
+
+    func syncHealth() async {
+        await HealthSync.saveGlucose(timeline)
+        let workouts = await HealthSync.newWorkouts()
+        if !workouts.isEmpty {
+            let known = Set(events.map(\.id))
+            events.append(contentsOf: workouts.filter { !known.contains($0.id) })
+            events.sort { $0.date < $1.date }
+            EventStore.save(events)
+        }
+        // Unauthorized reads come back empty, so only show a count once writing is allowed.
+        healthGlucoseToday = healthGlucose && HealthSync.canWriteGlucose ? await HealthSync.glucoseCountToday() : nil
+    }
+
+    @Published var nightLimitsEnabled = UserSettings.nightLimitsEnabled {
+        didSet { UserSettings.nightLimitsEnabled = nightLimitsEnabled }
+    }
+    @Published var nightLow = UserSettings.nightLow {
+        didSet { UserSettings.nightLow = nightLow }
+    }
+    @Published var nightHigh = UserSettings.nightHigh {
+        didSet { UserSettings.nightHigh = nightHigh }
+    }
+    @Published var customRangeEnabled = UserSettings.customRangeEnabled {
+        didSet { UserSettings.customRangeEnabled = customRangeEnabled; applyTargets() }
+    }
+    /// mg/dL
+    @Published var customLow = UserSettings.customLow {
+        didSet { UserSettings.customLow = customLow; applyTargets() }
+    }
+    /// mg/dL
+    @Published var customHigh = UserSettings.customHigh {
+        didSet { UserSettings.customHigh = customHigh; applyTargets() }
+    }
+
+    private func applyTargets() {
+        guard let current = snapshot else { return }
+        let updated = current.applyingUserTargets()
+        snapshot = updated
+        ReadingCache.save(updated)
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    // MARK: Polling
+
+    /// LibreLinkUp's current value changes about once a minute.
+    /// When the open app last asked LibreLinkUp (successfully or not).
+    private var lastFetchAt: Date?
+    private var pollTask: Task<Void, Never>?
+
+    func startPolling() {
+        guard isSignedIn, pollTask == nil else { return }
+        pollTask = Task { [weak self] in
+            // Flicking the wrist down and up again: don't ask twice within seconds.
+            if let last = self?.lastFetchAt, Date.now.timeIntervalSince(last) < PollTiming.fresh,
+               let wait = self?.nextPollDelay() {
+                try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
+            }
+            while !Task.isCancelled, let self {
+                await self.refresh()
+                // A rejected password: stop until the user signs in again.
+                if ConnectionHealth.problem == .signIn { break }
+                try? await Task.sleep(nanoseconds: self.nextPollDelay() * 1_000_000_000)
+            }
+            // Only when the loop ended itself: after stopPolling() a new loop
+            // may already own pollTask.
+            if !Task.isCancelled { self?.pollTask = nil }
+        }
+    }
+
+    /// Just after the next reading is due; longer while LibreLinkUp is backing off.
+    private func nextPollDelay(now: Date = .now) -> UInt64 {
+        let timed = UInt64(PollTiming.delay(lastReading: snapshot?.current.date, now: now).rounded(.up))
+        guard let next = ConnectionHealth.nextAttempt(ConnectionHealth.state) else { return timed }
+        return max(timed, UInt64(min(max(next.timeIntervalSince(now), 0), 3600).rounded(.up)))
+    }
+
+    func stopPolling() {
+        pollTask?.cancel()
+        pollTask = nil
+    }
+
+    /// `force`: the user asked (a tap), so skip any back-off wait.
+    func refresh(force: Bool = false) async {
+        guard isSignedIn, !isLoading else { return }
+        isLoading = true
+        defer {
+            isLoading = false
+            connectionProblem = ConnectionHealth.problem
+        }
+        let started = Date.now
+        var record = FetchRecord.load()
+        defer { lastFetchAt = .now }
+        do {
+            let previous = snapshot?.current.date
+            let fresh = try await GlucoseService.refreshCache(force: force)
+            record.success(at: .now, duration: Date.now.timeIntervalSince(started), readingDate: fresh.current.date)
+            record.save()
+            snapshot = fresh
+            history = HistoryStore.load()
+            errorMessage = nil
+            isOffline = false
+            if fresh.current.date != previous {
+                WidgetCenter.shared.reloadAllTimelines()
+            }
+            if let alert = await AlertManager.evaluate(fresh) {
+                Haptics.play(alert)
+            }
+            await LowTreatment.check(fresh)
+            treatment = LowTreatment.active
+            RelevanceUpdate.refresh(fresh)
+            await MealReminder.sync()
+            await SensorReminder.sync(fresh)
+            await DailySummary.postIfDue()
+            await NightSummary.postIfDue()
+            await WeeklyReport.postIfDue()
+            await syncHealth()
+            goalDays = RangeGoal.record(history, low: fresh.targetLow, high: fresh.targetHigh)
+        } catch LLUError.badCredentials {
+            // Keep history and logs: the user signs in again from the banner.
+            Diagnostics.log(.refreshError, Diagnostics.describe(LLUError.badCredentials))
+            record.failure(at: .now, reason: Diagnostics.describe(LLUError.badCredentials)); record.save()
+            errorMessage = ConnectionHealth.Problem.signIn.message
+            isOffline = false
+        } catch let waiting as ConnectionHealth.Waiting {
+            // Backing off; nothing was sent (Diagnostics shows the wait).
+            errorMessage = waiting.problem.message
+            isOffline = waiting.problem == .network
+        } catch let error as URLError where error.code == .cancelled {
+            // The app went inactive mid-request (e.g. a system prompt); not a network problem.
+            return
+        } catch is CancellationError {
+            return
+        } catch let error as URLError {
+            Diagnostics.log(.refreshError, Diagnostics.describe(error))
+            record.failure(at: .now, reason: Diagnostics.describe(error)); record.save()
+            isOffline = true
+            errorMessage = error.localizedDescription
+        } catch {
+            Diagnostics.log(.refreshError, Diagnostics.describe(error))
+            record.failure(at: .now, reason: Diagnostics.describe(error)); record.save()
+            isOffline = false
+            errorMessage = error.localizedDescription
+        }
+        // Runs after failures too: no data because the watch is offline still counts.
+        await StaleAlert.check(snapshot, watchOffline: isOffline)
+    }
+
+    // MARK: Account
+
+    /// Stores the credentials only if a fetch with them succeeds.
+    func signIn(email: String, password: String) async -> Bool {
+        let credentials = Credentials(email: email.trimmingCharacters(in: .whitespaces), password: password)
+        let previous = CredentialStore.credentials
+        let previousHealth = ConnectionHealth.state
+        let previousPatient = AppGroup.defaults.string(forKey: AppGroup.Keys.patientId)
+        let sameAccount = previous?.email.caseInsensitiveCompare(credentials.email) == .orderedSame
+        CredentialStore.credentials = credentials
+        CredentialStore.session = nil
+        ConnectionHealth.state = nil
+        // Signing in again to the same account keeps following the same person.
+        if !sameAccount { AppGroup.defaults.removeObject(forKey: AppGroup.Keys.patientId) }
+
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            snapshot = try await GlucoseService.refreshCache(force: true, track: false)
+            if !sameAccount {
+                // A different account: the old history belongs to someone else.
+                history = HistoryStore.load()
+            }
+            ConnectionHealth.reset()
+            connectionProblem = nil
+            errorMessage = nil
+            isOffline = false
+            isSignedIn = true
+            WidgetCenter.shared.reloadAllTimelines()
+            if alertsEnabled { await AlertManager.requestAuthorization() }
+            startPolling()
+            return true
+        } catch {
+            CredentialStore.credentials = previous
+            ConnectionHealth.state = previousHealth
+            if let previousPatient { AppGroup.defaults.set(previousPatient, forKey: AppGroup.Keys.patientId) }
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Stored history plus the latest snapshot, oldest first, one reading per minute.
+    var timeline: [GlucoseReading] {
+        guard let snapshot else { return history }
+        var byMinute: [Int: GlucoseReading] = [:]
+        for r in history + snapshot.allReadings { byMinute[Int(r.date.timeIntervalSince1970 / 60)] = r }
+        return byMinute.values.sorted { $0.date < $1.date }
+    }
+
+    // MARK: Events
+
+    /// Background refresh can add imported workouts to the file while the app
+    /// is suspended; pick them up so the next save doesn't drop them.
+    func reloadEvents() {
+        // A Siri shortcut or notification button may have started a treatment.
+        if treatment != LowTreatment.active { treatment = LowTreatment.active }
+        let onDisk = EventStore.load()
+        let known = Set(events.map(\.id))
+        let added = onDisk.filter { !known.contains($0.id) }
+        guard !added.isEmpty else { return }
+        events = (events + added).sorted { $0.date < $1.date }
+    }
+
+    func log(_ event: LoggedEvent) {
+        events.append(event)
+        events.sort { $0.date < $1.date }
+        EventStore.save(events)
+        RelevanceUpdate.refresh(snapshot)
+        Task {
+            await HealthSync.save(event)
+            if event.kind == .meal { await MealReminder.sync() }
+        }
+    }
+
+    func delete(_ event: LoggedEvent) {
+        events.removeAll { $0.id == event.id }
+        EventStore.save(events)
+        Task { await HealthSync.delete(event) }
+    }
+
+    /// Minutes until a predicted low, for the banner on the main page.
+    var minutesToLow: Int? {
+        guard let snapshot, !snapshot.isStale() else { return nil }
+        return LowPrediction.minutesToLow(current: snapshot.current, recent: history,
+                                          low: AlertLimits.limits(snapshot, at: snapshot.current.date).low,
+                                          exercise: LowRisk.at(snapshot.current.date, events: events).sensitive)
+    }
+
+    /// Logged or imported exercise is making low prediction more sensitive right now.
+    var exerciseActive: Bool {
+        guard let snapshot, !snapshot.isStale() else { return false }
+        return ExerciseEffect.isActive(at: snapshot.current.date, events: events)
+    }
+
+    var accountEmail: String? { CredentialStore.credentials?.email }
+
+    #if DEBUG
+    /// Debug builds only: sign in from LLU_EMAIL / LLU_PASSWORD passed at launch
+    /// (see Tools/sim-launch), so you don't have to type on the watch keyboard.
+    /// Does nothing if already signed in with that email.
+    func signInFromEnvironmentIfNeeded() async {
+        let env = ProcessInfo.processInfo.environment
+        guard let email = env["LLU_EMAIL"], !email.isEmpty,
+              let password = env["LLU_PASSWORD"], !password.isEmpty,
+              !(isSignedIn && CredentialStore.credentials?.email == email) else { return }
+        _ = await signIn(email: email, password: password)
+    }
+    #endif
+
+    func signOut() {
+        stopPolling()
+        CredentialStore.credentials = nil
+        CredentialStore.session = nil
+        ReadingCache.clear()
+        HistoryStore.clear()
+        EventStore.clear()
+        HealthSync.reset()
+        RangeGoal.clear()
+        Diagnostics.clear()
+        LowTreatment.clear()
+        treatment = nil
+        SensorReminder.clear()
+        Task { await MealReminder.sync() }
+        goalDays = [:]
+        events = []
+        AppGroup.defaults.removeObject(forKey: AppGroup.Keys.patientId)
+        ConnectionHealth.reset()
+        connectionProblem = nil
+        snapshot = nil
+        history = []
+        isSignedIn = false
+        isOffline = false
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+}

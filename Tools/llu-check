@@ -1,0 +1,14 @@
+#!/bin/bash
+# Builds and runs the LibreLinkUp check against the real API.
+#   LLU_EMAIL='follower@example.com' LLU_PASSWORD='...' Tools/llu-check
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BIN="$ROOT/Tools/.build/llu-check"
+mkdir -p "$ROOT/Tools/.build"
+SOURCES=("$ROOT/Shared/Models.swift" "$ROOT/Shared/LibreLinkUpClient.swift" "$ROOT/Shared/Storage.swift" "$ROOT/Tools/LLUCheck/main.swift")
+if [ ! -x "$BIN" ] || [ -n "$(find "${SOURCES[@]}" -newer "$BIN")" ]; then
+  echo "Building llu-check..."
+  xcrun swiftc -swift-version 5 -O -o "$BIN" "${SOURCES[@]}" 2>&1 | grep -v "^$" || true
+  [ -x "$BIN" ] || { echo "Build failed"; exit 1; }
+fi
+exec "$BIN"

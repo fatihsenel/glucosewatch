@@ -1,0 +1,135 @@
+import AppIntents
+import WidgetKit
+
+// Siri and the Shortcuts app. Everything here works from the cached reading
+// and the shared stores, so it behaves the same whether or not the app is open.
+
+/// "What's my glucose?"
+struct GlucoseNowIntent: AppIntent {
+    static let title: LocalizedStringResource = "Get Glucose"
+    static let description = IntentDescription("Says your latest glucose reading and its trend.")
+
+    func perform() async throws -> some IntentResult & ReturnsValue<Double> & ProvidesDialog {
+        var snapshot = ReadingCache.load()
+        // A reading over a few minutes old: try for a fresh one, but don't keep Siri waiting.
+        if let s = snapshot, Date.now.timeIntervalSince(s.fetchedAt) > 120,
+           let fresh = try? await GlucoseService.refreshCache(timeout: 6) {
+            snapshot = fresh
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        guard let snapshot else {
+            return .result(value: 0, dialog: "Open Glucose on your watch and sign in first.")
+        }
+        return .result(value: snapshot.current.mgdl, dialog: IntentDialog(stringLiteral: Self.sentence(snapshot)))
+    }
+
+    static func sentence(_ snapshot: GlucoseSnapshot, unit: GlucoseUnit = AppGroup.unit, now: Date = .now) -> String {
+        let value = "\(unit.format(snapshot.current.mgdl)) \(unit == .mgdl ? "milligrams per deciliter" : "millimoles")"
+        let minutes = Int(now.timeIntervalSince(snapshot.current.date) / 60)
+        let age = minutes < 1 ? "just now" : minutes == 1 ? "1 minute ago" : "\(minutes) minutes ago"
+        if snapshot.isStale(at: now) {
+            return "No recent reading. The last one was \(value), \(age)."
+        }
+        let range = GlucoseRange(snapshot.current.mgdl, low: snapshot.targetLow, high: snapshot.targetHigh)
+        let state = range == .inRange ? "" : range == .high ? " That's high." : " That's low."
+        return "\(value), \(snapshot.current.trend.spoken), \(age).\(state)"
+    }
+}
+
+/// Starts the 15/15 flow: logs fast carbs and schedules the recheck.
+struct TreatLowIntent: AppIntent {
+    static let title: LocalizedStringResource = "Treat Low"
+    static let description = IntentDescription("Logs your fast carbs and reminds you to recheck in 15 minutes.")
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard ReadingCache.load() != nil else {
+            return .result(dialog: "Open Glucose on your watch and sign in first.")
+        }
+        if let active = LowTreatment.active {
+            let left = max(1, Int(active.recheckAt.timeIntervalSinceNow / 60))
+            return .result(dialog: IntentDialog(stringLiteral: "You're already treating a low. Recheck in \(left) minutes."))
+        }
+        let event = await LowTreatment.start(carbs: UserSettings.treatmentCarbs)
+        // The open app shows the countdown and saves to Health; otherwise save here.
+        let shown = await MainActor.run { () -> Bool in
+            guard let store = NotificationDelegate.shared.store else { return false }
+            store.treatmentLoggedElsewhere(event)
+            return true
+        }
+        if !shown { await HealthSync.save(event) }
+        return .result(dialog: IntentDialog(stringLiteral:
+            "Logged \(Int(UserSettings.treatmentCarbs)) grams. I'll remind you to recheck in \(UserSettings.recheckMinutes) minutes."))
+    }
+}
+
+/// Logs a meal's carbs.
+struct LogCarbsIntent: AppIntent {
+    static let title: LocalizedStringResource = "Log Carbs"
+    static let description = IntentDescription("Adds a meal with its carbs to the glucose chart.")
+
+    @Parameter(title: "Grams", inclusiveRange: (1, 300))
+    var grams: Int
+
+    static var parameterSummary: some ParameterSummary { Summary("Log \(\.$grams) g of carbs") }
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let event = LoggedEvent(date: .now, kind: .meal, amount: Double(grams))
+        let logged = await MainActor.run { () -> Bool in
+            guard let store = NotificationDelegate.shared.store else { return false }
+            store.log(event)
+            return true
+        }
+        if !logged {
+            var events = EventStore.load()
+            events.append(event)
+            EventStore.save(events)
+            await HealthSync.save(event)
+        }
+        WidgetCenter.shared.reloadAllTimelines()
+        return .result(dialog: IntentDialog(stringLiteral: "Logged \(grams) grams of carbs."))
+    }
+}
+
+struct GlucoseShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: GlucoseNowIntent(), phrases: [
+            "What's my glucose in \(.applicationName)",
+            "Check my \(.applicationName)",
+            "\(.applicationName) reading",
+        ], shortTitle: "Glucose", systemImageName: "drop.fill")
+        AppShortcut(intent: TreatLowIntent(), phrases: [
+            "Treat low in \(.applicationName)",
+            "I treated a low in \(.applicationName)",
+        ], shortTitle: "Treat Low", systemImageName: "cross.case.fill")
+        AppShortcut(intent: LogCarbsIntent(), phrases: [
+            "Log carbs in \(.applicationName)",
+        ], shortTitle: "Log Carbs", systemImageName: "fork.knife")
+    }
+}
+
+extension Trend {
+    var spoken: String {
+        switch self {
+        case .fallingFast: return "falling fast"
+        case .falling: return "falling"
+        case .stable: return "steady"
+        case .rising: return "rising"
+        case .risingFast: return "rising fast"
+        case .unknown: return "trend unknown"
+        }
+    }
+}
+
+/// Tells the system when the Smart Stack moments change (watchOS 26+).
+enum RelevanceUpdate {
+    static func refresh(_ snapshot: GlucoseSnapshot?) {
+        guard #available(watchOS 26.0, *) else { return }
+        let windows = RelevantMoments.windows(
+            snapshot: snapshot, recent: HistoryStore.load(), events: EventStore.load(),
+            treatment: LowTreatment.active,
+            exercise: snapshot.map { LowRisk.at($0.current.date).sensitive } ?? false)
+        if RelevantMoments.changed(windows) {
+            WidgetCenter.shared.invalidateRelevance(ofKind: "GlucoseMoment")
+        }
+    }
+}
