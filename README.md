@@ -93,6 +93,7 @@ Screenshots are from the demo account on a 46 mm simulator. Regenerate with
 - `App/` – UI, foreground polling timed to each new reading, 15 min background refresh.
 - `Complication/` – circular, rectangular, inline, corner.
 - `docs/` – README screenshots.
+- `ci_scripts/` – Xcode Cloud: generates the project with XcodeGen after cloning.
 
 ## When it breaks
 
