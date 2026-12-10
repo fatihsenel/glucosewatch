@@ -147,4 +147,22 @@ final class Logic20Tests: XCTestCase {
         XCTAssertEqual(PollTiming.ecoDelay(lastReading: last, now: t),
                        PollTiming.delay(lastReading: last, now: t) + 4 * 60, accuracy: 0.001)
     }
+
+    /// Build 18 froze on the Number and Glance styles: with no dial, the
+    /// measured width was the number's own, and the number was sized from it.
+    func testDialNumberSizing() {
+        // Plain styles ignore the measured width entirely, so the number's
+        // size can't feed back into itself.
+        for side in [40.0, 90.0, 150.0, 400.0] {
+            let room = DialNumber.room(plain: true, dialSide: side, outer: 0, inset: 16)
+            XCTAssertEqual(DialNumber.size(designed: 64, text: "120", width: room), 64)
+            XCTAssertEqual(DialNumber.size(designed: 76, text: "6.7", width: room), 76)
+        }
+        // Ring styles fit the number inside the dial.
+        XCTAssertEqual(DialNumber.room(plain: false, dialSide: 150, outer: 4, inset: 20), 102)
+        XCTAssertEqual(DialNumber.size(designed: 38, text: "120", width: 150), 38)
+        XCTAssertEqual(DialNumber.size(designed: 38, text: "120", width: 60), 32)
+        XCTAssertEqual(DialNumber.size(designed: 38, text: "120", width: 10), 12)
+        XCTAssertEqual(DialNumber.size(designed: 38, text: "120", width: -5), 38)
+    }
 }

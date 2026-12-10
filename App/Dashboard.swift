@@ -228,16 +228,6 @@ struct HeroPage: View {
         return line / 2 + max(line + 5, 11) / 2 + 7
     }
 
-    /// The number's font size: as designed, but small enough that the digits
-    /// fit between the insets. Worked out here because minimumScaleFactor
-    /// doesn't shrink text that has a numericText content transition.
-    static func numberSize(designed: CGFloat, text: String, width: CGFloat) -> CGFloat {
-        // Rounded heavy digits are about 0.62 em wide; "." and "," about 0.3.
-        let ems = text.reduce(0.0) { $0 + (".,".contains($1) ? 0.3 : 0.62) }
-        guard ems > 0, width > 0 else { return designed }
-        return max(12, min(designed, (width / ems).rounded(.down)))
-    }
-
     let snapshot: GlucoseSnapshot
     let unit: GlucoseUnit
     let error: String?
@@ -344,8 +334,9 @@ struct HeroPage: View {
                         : (RingsCard.narrow && ringTreatment != nil) ? 27 : 38
                     VStack(spacing: 0) {
                         Text(numberText)
-                            .scaledFont(size: HeroPage.numberSize(designed: designed, text: numberText,
-                                                                 width: dialSide - 2 * outer - 2 * inset),
+                            .scaledFont(size: DialNumber.size(designed: designed, text: numberText,
+                                                                 width: DialNumber.room(plain: plain, dialSide: dialSide,
+                                                                                            outer: outer, inset: inset)),
                                         weight: .heavy, design: .rounded)
                             .monospacedDigit()
                             .contentTransition(.numericText(value: snapshot.current.mgdl))
@@ -382,7 +373,10 @@ struct HeroPage: View {
                 // Square, so the number is sized to the ring even when the banners
                 // below squeeze the ring smaller than the page is wide.
                 .aspectRatio(plain ? nil : 1, contentMode: .fit)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { dialSide = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { side in
+                    // Ignore sub-point jitter so a measurement can't keep re-triggering layout.
+                    if abs(side - dialSide) >= 1 { dialSide = side }
+                }
                 .padding(.horizontal, 22)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityElement(children: ringTreatment == nil ? .ignore : .contain)
