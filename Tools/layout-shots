@@ -6,6 +6,7 @@
 #   Tools/layout-shots                 all sizes, all states
 #   Tools/layout-shots 40 49           only these sizes (mm)
 #   ONLY=low,treatment Tools/layout-shots   only these states
+#   NO_COMPLICATIONS=1 Tools/layout-shots   skip the complication renders
 #
 # Output: Tools/.build/shots/index.html (open it to compare side by side).
 set -euo pipefail
@@ -34,6 +35,7 @@ STATES=(
   "low|DEMO_VALUE=62 TREATMENT_DEMO=0"
   "treatment|DEMO_VALUE=66 TREATMENT_DEMO=1"
   "high|DEMO_VALUE=245 TREATMENT_DEMO=0"
+  "ambient|DEMO_VALUE=120 TREATMENT_DEMO=0 AMBIENT_DEMO=1"
   "night|DEMO_VALUE=120 TREATMENT_DEMO=0 NIGHT_DEMO=1"
   "nightred|DEMO_VALUE=62 TREATMENT_DEMO=0 NIGHT_DEMO=red"
   "history|DEMO_VALUE=120 TREATMENT_DEMO=0 START_PAGE=1"
@@ -84,10 +86,21 @@ echo "Shooting..."
 for size in $SIZES; do shoot_size "$size" & done
 wait
 
+# Complications: rendered by Tests/ComplicationShots.swift at every size's
+# HIG dimensions, in normal / low / high states.
+if [ -z "${NO_COMPLICATIONS:-}" ]; then
+  echo "Rendering complications..."
+  CUDID="$(xcrun simctl list devices available | grep -F "$(model 46) (" | head -1 | grep -oE '[0-9A-F-]{36}' || true)"
+  [ -z "$CUDID" ] && CUDID="$(xcrun simctl list devices available | grep -m1 "Apple Watch" | grep -oE '[0-9A-F-]{36}')"
+  TEST_RUNNER_SHOTS_DIR="$OUT" xcodebuild -project "$ROOT/GlucoseWatch.xcodeproj" -scheme GlucoseWatch \
+    -destination "id=$CUDID" -derivedDataPath "$DD" CODE_SIGN_IDENTITY=- \
+    -only-testing:GlucoseWatchTests/ComplicationShots test -quiet 2>&1 | grep -E "error:|failed" || true
+fi
+
 # A grid page: one row per state, one column per size.
 {
   echo '<!doctype html><meta charset="utf-8"><title>Layout shots</title>'
-  echo '<style>body{background:#222;color:#ddd;font:13px -apple-system}td{padding:6px;vertical-align:top;text-align:center}img{width:180px}</style>'
+  echo '<style>body{background:#222;color:#ddd;font:13px -apple-system}td{padding:6px;vertical-align:top;text-align:center}img{width:180px}img.c{width:auto;max-width:260px}</style>'
   echo '<table><tr><th></th>'
   for size in $SIZES; do echo "<th>$size mm</th>"; done
   echo '</tr>'
@@ -98,5 +111,17 @@ wait
     echo '</tr>'
   done
   echo '</table>'
+  if [ -d "$OUT/complications" ]; then
+    echo '<h2>Complications</h2><table><tr><th></th>'
+    for size in $(ls "$OUT/complications" | sort -n); do echo "<th>$size mm</th>"; done
+    echo '</tr>'
+    first="$(ls "$OUT/complications" | sort -n | head -1)"
+    for f in $(ls "$OUT/complications/$first" | sort); do
+      echo "<tr><th>${f%.png}</th>"
+      for size in $(ls "$OUT/complications" | sort -n); do echo "<td><img class=c src=\"complications/$size/$f\"></td>"; done
+      echo '</tr>'
+    done
+    echo '</table>'
+  fi
 } > "$OUT/index.html"
 echo "Open $OUT/index.html"

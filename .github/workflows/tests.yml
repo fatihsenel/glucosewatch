@@ -1,0 +1,39 @@
+# Runs the logic tests (Tests/) on a watch simulator on every push and PR.
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick the newest Xcode
+        run: |
+          XCODE="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - name: Make sure a watch simulator exists
+        run: |
+          if ! xcrun simctl list devices available | grep -q "Apple Watch"; then
+            xcodebuild -downloadPlatform watchOS
+          fi
+          xcrun simctl list devices available | grep "Apple Watch" | head -3
+
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Run tests
+        run: Tools/test

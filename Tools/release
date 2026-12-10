@@ -6,6 +6,12 @@
 #   Tools/release              bump build, archive, upload
 #   Tools/release --archive    bump build and archive only (no upload)
 #   Tools/release --no-bump    reuse the current build number
+#   Tools/release --allow-dirty  upload even with uncommitted changes
+#
+# After an upload the build number is committed and tagged build-N (and pushed
+# when there is an origin), so every TestFlight build maps to its exact code.
+# TestFlight's "What to test" is written from the commits since the last
+# build-N tag: see Tools/TestFlightNotes for the App Store Connect key it needs.
 #
 # App Store Connect rejects a build number it has seen before, so a failed
 # upload can be retried with --no-bump only if the upload never reached Apple.
@@ -15,15 +21,25 @@ OUT="$ROOT/Tools/.build/release"
 ARCHIVE="$OUT/GlucoseWatch.xcarchive"
 UPLOAD=1
 BUMP=1
+DIRTY_OK=0
 for arg in "$@"; do
   case "$arg" in
     --archive) UPLOAD=0 ;;
     --no-bump) BUMP=0 ;;
+    --allow-dirty) DIRTY_OK=1 ;;
     *) echo "Unknown option: $arg"; exit 2 ;;
   esac
 done
 
 cd "$ROOT"
+GIT=0
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 && GIT=1
+if [ "$UPLOAD" = 1 ] && [ "$GIT" = 1 ] && [ "$DIRTY_OK" = 0 ] \
+   && [ -n "$(git status --porcelain -- . ':!project.yml')" ]; then
+  echo "Uncommitted changes: commit them first, so this build matches a commit (or pass --allow-dirty)."
+  git status --short -- . ':!project.yml'
+  exit 1
+fi
 BUILD=$(sed -nE 's/^ *CURRENT_PROJECT_VERSION: "?([0-9]+)"?.*/\1/p' project.yml | head -1)
 VERSION=$(sed -nE 's/^ *MARKETING_VERSION: "?([0-9.]+)"?.*/\1/p' project.yml | head -1)
 if [ "$BUMP" = 1 ]; then
@@ -97,6 +113,32 @@ if [ "$status" != 0 ]; then
 fi
 
 if [ "$UPLOAD" = 1 ]; then
+  if [ "$GIT" = 1 ]; then
+    # What testers should look at: commit subjects since the previous build.
+    PREV=$(git describe --tags --abbrev=0 --match 'build-*' 2>/dev/null || true)
+    NOTES="$OUT/whats-new.txt"
+    git log --no-merges --format='- %s' ${PREV:+"$PREV"..}HEAD -- . ':!project.yml' > "$NOTES"
+    [ -s "$NOTES" ] || echo "- Small fixes" > "$NOTES"
+
+    git add project.yml
+    git commit -q -m "Build $BUILD" -- project.yml || true
+    git tag -f "build-$BUILD" >/dev/null
+    if git remote get-url origin >/dev/null 2>&1; then
+      git push -q origin HEAD && git push -q -f origin "build-$BUILD" && echo "Tagged and pushed build-$BUILD"
+    else
+      echo "Tagged build-$BUILD (no origin to push to)"
+    fi
+
+    if [ -n "${ASC_KEY_ID:-}" ] && [ -n "${ASC_ISSUER_ID:-}" ] && [ -n "${ASC_KEY_PATH:-}" ]; then
+      echo "Waiting for processing, then setting What to test..."
+      xcrun swiftc -parse-as-library -O "$ROOT/Tools/TestFlightNotes/main.swift" -o "$OUT/testflight-notes"
+      "$OUT/testflight-notes" "$(sed -nE 's/^ *PRODUCT_BUNDLE_IDENTIFIER: *//p' project.yml | head -1)" \
+        "$VERSION" "$BUILD" "$NOTES" || echo "What to test not set; the notes are in $NOTES"
+    else
+      echo "What to test (set ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH to fill it in automatically):"
+      cat "$NOTES"
+    fi
+  fi
   echo "Done. Build $BUILD appears in App Store Connect → TestFlight after processing (10–20 min)."
 else
   echo "Done. Package: $OUT/export"

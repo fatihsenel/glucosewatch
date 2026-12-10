@@ -235,6 +235,8 @@ struct HeroPage: View {
     @State private var sensorReady = false
     /// Bumped when the reading gets back into range: the dial glows.
     @State private var backPulse = 0
+    /// Drawn width of the dial, so small dials can leave the unit label out.
+    @State private var dialSide: CGFloat = 200
     @Environment(\.nightRedOnly) private var nightRedOnly
     @State private var backFrom: GlucoseRange = .high
     private var dimmed: Bool {
@@ -330,7 +332,9 @@ struct HeroPage: View {
 
                         if let ringTreatment {
                             RecheckBadge(recheckAt: ringTreatment.recheckAt, now: context.date)
-                        } else if !glance {
+                        } else if !glance && dialSide >= 88 {
+                            // Left out on small dials (40 mm, or squeezed by a banner): there
+                            // the markers of a low or high reading land right on it.
                             Text(unit.label)
                                 .scaledFont(size: 10, weight: .medium, design: .rounded)
                                 .foregroundStyle(glance ? AnyShapeStyle(.black.opacity(0.6)) : AnyShapeStyle(.secondary))
@@ -340,7 +344,7 @@ struct HeroPage: View {
                     }
                     // Keep the text well inside the ring (more room for the thick one).
                     .padding(.horizontal, dialStyle == .bold ? 20 : 16)
-                    .offset(y: 4)
+                    .offset(y: dialSide >= 88 ? 4 : 0)
                     .animation(.snappy, value: snapshot.current.mgdl)
                 }
                 // The recheck ring sits 9 pt outside the dial, and the forecast arc
@@ -352,6 +356,7 @@ struct HeroPage: View {
                 // Square, so the number is sized to the ring even when the banners
                 // below squeeze the ring smaller than the page is wide.
                 .aspectRatio(plain ? nil : 1, contentMode: .fit)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { dialSide = $0 }
                 .padding(.horizontal, 22)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityElement(children: ringTreatment == nil ? .ignore : .contain)
@@ -559,10 +564,14 @@ struct AmbientHero: View {
     var recheckAt: Date? = nil
     /// Today's readings, for the time-in-range bar.
     var today: [GlucoseReading] = []
+    /// Measured dial width; the number is sized from it so it never
+    /// gets cut to "1…" on the smallest watches.
+    @State private var dialSide: CGFloat = 150
 
     var body: some View {
         let minutes = max(0, Int(now.timeIntervalSince(snapshot.current.date) / 60))
         let ink = stale ? Color.gray : tint
+        let numberSize = min(46, max(24, dialSide * 0.36))
         VStack(spacing: 3) {
             ZStack {
                 AmbientDial(snapshot: snapshot, tint: ink, stale: stale)
@@ -573,9 +582,14 @@ struct AmbientHero: View {
                         .foregroundStyle(stale ? Color.orange.opacity(0.6) : ink.opacity(0.6))
                     HStack(alignment: .center, spacing: 3) {
                         Text(unit.format(snapshot.current.mgdl))
-                            .scaledFont(size: 46, weight: .regular, design: .rounded)
+                            .scaledFont(size: numberSize, weight: .regular, design: .rounded)
                             .monospacedDigit()
                             .strikethrough(stale, color: .gray)
+                            // Shrink the number rather than cut it to "1…"
+                            // when the dial is small (40/42 mm).
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                            .layoutPriority(1)
                         if !stale {
                             Image(systemName: "arrow.right")
                                 .scaledFont(size: 18, weight: .regular)
@@ -583,8 +597,6 @@ struct AmbientHero: View {
                         }
                     }
                     .foregroundStyle(ink.opacity(0.8))
-                    .minimumScaleFactor(0.5)
-                    .lineLimit(1)
                     if !stale && !deltaText.isEmpty {
                         Text(deltaText)
                             .scaledFont(size: 11, weight: .medium, design: .rounded)
@@ -593,9 +605,10 @@ struct AmbientHero: View {
                             .lineLimit(1)
                     }
                 }
-                .padding(.horizontal, 18)
+                .padding(.horizontal, 14)
             }
             .aspectRatio(1, contentMode: .fit)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { dialSide = $0 }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, 30)
 

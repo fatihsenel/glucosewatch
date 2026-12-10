@@ -80,10 +80,15 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.fatihsenel.glucosewatch.watchkitapp.qz7widgets
   GlucoseWatchTests:
     # Logic tests: compiles the shared code straight in, so no app or
-    # simulator UI is needed. Run with Cmd-U or Tools/test.
+    # simulator UI is needed. Run with Cmd-U or Tools/test. The widget views
+    # come along too, for the complication screenshots (Tools/layout-shots).
     type: bundle.unit-test
     platform: watchOS
-    sources: [Tests, Shared]
+    sources:
+      - Tests
+      - Shared
+      - path: Complication
+        excludes: [WidgetBundle.swift, Info.plist, "*.entitlements"]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.fatihsenel.glucosewatch.tests

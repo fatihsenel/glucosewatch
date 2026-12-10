@@ -103,7 +103,10 @@ struct SensorLifeState {
 }
 
 struct SensorLifeView: View {
-    @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetFamily) private var envFamily
+    /// Set only by the complication screenshots, which run outside a watch face.
+    var familyOverride: WidgetFamily? = nil
+    private var family: WidgetFamily { familyOverride ?? envFamily }
     let entry: SensorEntry
 
     var body: some View {

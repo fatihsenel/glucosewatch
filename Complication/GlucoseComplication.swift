@@ -60,7 +60,7 @@ struct GlucoseProvider: TimelineProvider {
         }
     }
 
-    private func entry(at date: Date, snapshot: GlucoseSnapshot?, closeWatchEndsAt: Date?) -> GlucoseEntry {
+    func entry(at date: Date, snapshot: GlucoseSnapshot?, closeWatchEndsAt: Date?) -> GlucoseEntry {
         var minutesToLow: Int?
         var forecast: [Forecast.Point] = []
         var rings: DailyRings?
@@ -104,7 +104,10 @@ struct GlucoseProvider: TimelineProvider {
 }
 
 struct GlucoseComplicationView: View {
-    @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetFamily) private var envFamily
+    /// Set only by the complication screenshots, which run outside a watch face.
+    var familyOverride: WidgetFamily? = nil
+    private var family: WidgetFamily { familyOverride ?? envFamily }
     let entry: GlucoseEntry
 
     var body: some View {
@@ -206,26 +209,6 @@ extension GlucoseSnapshot {
     }
 }
 
-@main
-struct GlucoseWidgets: WidgetBundle {
-    var body: some Widget {
-        GlucoseComplication()
-        GlucoseGaugeWidget()
-        GlucoseChartWidget()
-        GlucoseOverviewWidget()
-        ForecastRingWidget()
-        GlucoseStatusWidget()
-        RangeWidget()
-        WeekMosaicWidget()
-        SparklineWidget()
-        SensorLifeWidget()
-        TodayClockWidget()
-        if #available(watchOS 26.0, *) {
-            GlucoseMomentWidget()
-        }
-    }
-}
-
 struct GlucoseComplication: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "GlucoseComplication", provider: GlucoseProvider()) { entry in
@@ -257,7 +240,10 @@ struct GlucoseGaugeWidget: Widget {
 }
 
 struct GlucoseGaugeView: View {
-    @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetFamily) private var envFamily
+    /// Set only by the complication screenshots, which run outside a watch face.
+    var familyOverride: WidgetFamily? = nil
+    private var family: WidgetFamily { familyOverride ?? envFamily }
     let entry: GlucoseEntry
 
     var body: some View {
@@ -779,7 +765,10 @@ struct RangeWidget: Widget {
 }
 
 struct RangeWidgetView: View {
-    @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetFamily) private var envFamily
+    /// Set only by the complication screenshots, which run outside a watch face.
+    var familyOverride: WidgetFamily? = nil
+    private var family: WidgetFamily { familyOverride ?? envFamily }
     let entry: RangeEntry
 
     var body: some View {
