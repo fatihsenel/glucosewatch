@@ -20,6 +20,53 @@ Not a medical device. Readings can be delayed or wrong.
 Screenshots are from the demo account on a 46 mm simulator. Regenerate with
 `Tools/layout-shots 46`, which writes them to `Tools/.build/shots/`.
 
+## Features
+
+**On the wrist**
+- Big dial with the current reading, trend arrow, change over the last minutes
+  and how old the reading is. Background turns green / red / amber with the range.
+- Checks for a new reading right after it is due (about every minute while
+  open), with back-off when LibreLinkUp is down and a clear "no signal" state.
+- Wrist-down (always-on) screen with few lit pixels: dial outline, last hour
+  and today's time in range.
+- Night look: dimmed pages at night, optionally red only.
+- Dial styles (Ring, Bold, Thin, Number, Glance) and colour themes (Classic,
+  Ocean, Clear for colour-blind users, Minimal), custom target range, mg/dL
+  or mmol/L.
+
+**Alerts**
+- Low, high, urgent low, fast rise or fall, predicted low, no data.
+- Optional "after exercise" and "active insulin" awareness, separate night
+  limits, quiet hours, and distinct haptic patterns per alert.
+- Treating a low: tap **Treated**, log the carbs, and the app counts down to
+  the 15-minute recheck, then shows the recovery and a "back in range" moment.
+
+**History and insights**
+- History chart (3 / 6 / 12 h and more) with yesterday's line, lows and highs
+  marked, and "Replay day".
+- Today's rings (in range, no lows, steady), streaks and badges.
+- Daily pattern (AGP-style), week by hour, steadiest hours, low/high patterns.
+- Meal response and exercise effect from logged meals and workouts.
+- Night summary, morning card, evening recap and a weekly report.
+
+**Logging and sharing**
+- Log meals, insulin and exercise; before-meal reminders learned from habits.
+- 14-day report, two-page doctor report (PDF), raw data (CSV), share as text
+  or image.
+- Apple Health: save glucose, carbs and insulin; import workouts. All opt-in.
+- Sensor tracking: warm-up, end-of-sensor reminders, and each sensor's
+  wear time, gaps and time in range over the last 90 days.
+
+**Complications and system**
+- Circular, rectangular, inline and corner complications: reading, gauge,
+  chart, forecast, today clock, sensor days left, time in range, week mosaic.
+- Smart Stack relevance (watchOS 26), so the reading shows up when it matters.
+- Siri and Shortcuts ("What's my glucose?").
+- "Watch closely" mode: keeps checking every 2 minutes for up to an hour in
+  the background.
+- VoiceOver throughout, with Audio Graphs for the charts; Dynamic Type.
+- Diagnostics page: connection health, fetch timing and failures.
+
 ## Setup
 
 1. In the LibreLink phone app, invite a separate email as a LibreLinkUp follower
