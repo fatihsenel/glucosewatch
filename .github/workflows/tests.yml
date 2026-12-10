@@ -3,6 +3,8 @@ name: Tests
 
 on:
   push:
+    # Branches only: the build-N tag points at a commit that was already tested.
+    branches: ['**']
   pull_request:
   workflow_dispatch:
 
