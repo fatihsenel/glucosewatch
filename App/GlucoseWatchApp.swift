@@ -10,6 +10,7 @@ struct GlucoseWatchApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        CrashWatch.start()
         UNUserNotificationCenter.current().delegate = NotificationDelegate.shared
         AlertManager.registerCategories()
     }
@@ -24,9 +25,11 @@ struct GlucoseWatchApp: App {
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
+                CrashWatch.setOpen(true)
                 store.reloadEvents()
                 store.startPolling()
             case .background:
+                CrashWatch.setOpen(false)
                 // Close watch keeps its own 2-minute loop running.
                 store.stopPolling()
                 BackgroundRefresh.schedule()

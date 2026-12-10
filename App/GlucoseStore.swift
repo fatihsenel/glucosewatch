@@ -186,6 +186,11 @@ final class GlucoseStore: ObservableObject {
     @Published var nightLook = UserSettings.nightLook {
         didSet { UserSettings.nightLook = nightLook }
     }
+    @Published var ecoPolling = UserSettings.ecoPolling {
+        didSet { UserSettings.ecoPolling = ecoPolling }
+    }
+    /// Whether the last poll wait used eco timing (shown on Diagnostics).
+    @Published private(set) var ecoActive = false
     @Published var nightRed = UserSettings.nightRed {
         didSet { UserSettings.nightRed = nightRed }
     }
@@ -283,9 +288,21 @@ final class GlucoseStore: ObservableObject {
 
     /// Just after the next reading is due; longer while LibreLinkUp is backing off.
     private func nextPollDelay(now: Date = .now) -> UInt64 {
-        let timed = UInt64(PollTiming.delay(lastReading: snapshot?.current.date, now: now).rounded(.up))
+        let eco = useEco
+        if ecoActive != eco { ecoActive = eco }
+        let seconds = eco ? PollTiming.ecoDelay(lastReading: snapshot?.current.date, now: now)
+                          : PollTiming.delay(lastReading: snapshot?.current.date, now: now)
+        let timed = UInt64(seconds.rounded(.up))
         guard let next = ConnectionHealth.nextAttempt(ConnectionHealth.state) else { return timed }
         return max(timed, UInt64(min(max(next.timeIntervalSince(now), 0), 3600).rounded(.up)))
+    }
+
+    /// Eco timing only while nothing needs watching: steady, in range, no
+    /// low being treated, no alert-worthy forecast.
+    private var useEco: Bool {
+        guard ecoPolling, treatment == nil, let snapshot else { return false }
+        return PollTiming.isSteady(current: snapshot.current, recent: Array(timeline.suffix(30)),
+                                   low: snapshot.targetLow, high: snapshot.targetHigh)
     }
 
     func stopPolling() {

@@ -27,6 +27,10 @@ targets:
         # the watch app. Only HTTPS, SHA-256 hashing and the Keychain: exempt.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         TARGETED_DEVICE_FAMILY: "1,2"
+        # The container is never shown (the app is watch-only), but the iOS
+        # build still checks for a launch screen and orientations.
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
     dependencies:
       - target: GlucoseWatch
   GlucoseWatch:

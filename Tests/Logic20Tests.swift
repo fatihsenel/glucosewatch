@@ -81,4 +81,73 @@ final class Logic20Tests: XCTestCase {
         XCTAssertEqual(FetchRecord.load(defaults: d), r)
         d.removePersistentDomain(forName: "Logic22Tests")
     }
+
+    func testAppHealth() {
+        let t = Date(timeIntervalSince1970: 1_800_000_000)
+        // What the previous run left behind.
+        XCTAssertEqual(AppHealth.previousRun(signal: SIGTRAP, wasOpen: true, at: t, build: "16")?.kind, .crash)
+        XCTAssertEqual(AppHealth.previousRun(signal: SIGTRAP, wasOpen: true, at: t, build: "16")?.detail, "SIGTRAP")
+        XCTAssertEqual(AppHealth.previousRun(signal: nil, wasOpen: true, at: t, build: "16")?.kind, .unexpectedExit)
+        XCTAssertNil(AppHealth.previousRun(signal: nil, wasOpen: false, at: t, build: "16"))
+
+        // The log keeps the newest `keep` events, oldest first.
+        var events: [HealthEvent] = []
+        for i in 0..<(AppHealth.keep + 5) {
+            events = AppHealth.appending(HealthEvent(date: t.addingTimeInterval(Double(i)), kind: .hang,
+                                                     build: "16", seconds: Double(i)), to: events)
+        }
+        XCTAssertEqual(events.count, AppHealth.keep)
+        XCTAssertEqual(events.first?.seconds, 5)
+        XCTAssertEqual(events.last?.seconds, Double(AppHealth.keep + 4))
+
+        // Summary counts only the period asked for.
+        let mixed = [
+            HealthEvent(date: t.addingTimeInterval(-10 * 86_400), kind: .crash, build: "15"),
+            HealthEvent(date: t.addingTimeInterval(-3600), kind: .crash, build: "16"),
+            HealthEvent(date: t.addingTimeInterval(-1800), kind: .unexpectedExit, build: "16"),
+            HealthEvent(date: t.addingTimeInterval(-60), kind: .hang, build: "16", seconds: 2.5),
+            HealthEvent(date: t.addingTimeInterval(-30), kind: .hang, build: "16", seconds: 4.0),
+        ]
+        let s = AppHealth.summary(mixed, since: t.addingTimeInterval(-7 * 86_400))
+        XCTAssertEqual(s, HealthSummary(crashes: 1, exits: 1, hangs: 2, longestHang: 4.0))
+        XCTAssertEqual(s.total, 4)
+        XCTAssertEqual(mixed[3].title, "Froze for 2.5 s")
+
+        // Watchdog: a long gap between its own ticks means the app was suspended.
+        XCTAssertEqual(AppHealth.check(waiting: 0.4, tickGap: 0.5, tickEvery: 0.5), .fine)
+        XCTAssertEqual(AppHealth.check(waiting: 2.5, tickGap: 0.5, tickEvery: 0.5), .hanging)
+        XCTAssertEqual(AppHealth.check(waiting: 30, tickGap: 30, tickEvery: 0.5), .suspended)
+
+        // Round-trips through defaults.
+        let d = UserDefaults(suiteName: "AppHealthTests")!
+        AppHealth.save(mixed, defaults: d)
+        XCTAssertEqual(AppHealth.load(defaults: d), mixed)
+        d.removePersistentDomain(forName: "AppHealthTests")
+    }
+
+    func testEcoPolling() {
+        let t = Date(timeIntervalSince1970: 1_800_000_000)
+        func reading(_ minAgo: Double, _ v: Double, _ trend: Trend = .stable) -> GlucoseReading {
+            GlucoseReading(mgdl: v, trend: trend, date: t.addingTimeInterval(-minAgo * 60), isHigh: false, isLow: false)
+        }
+        let flat = stride(from: 15.0, through: 1, by: -1).map { reading($0, 120 + ($0.truncatingRemainder(dividingBy: 2))) }
+        // Steady and well inside 70–180.
+        XCTAssertTrue(PollTiming.isSteady(current: reading(0, 121), recent: flat, low: 70, high: 180))
+        // Too close to a limit.
+        XCTAssertFalse(PollTiming.isSteady(current: reading(0, 85), recent: flat.map { reading(t.timeIntervalSince($0.date) / 60, 85) },
+                                           low: 70, high: 180))
+        XCTAssertFalse(PollTiming.isSteady(current: reading(0, 165), recent: flat.map { reading(t.timeIntervalSince($0.date) / 60, 165) },
+                                           low: 70, high: 180))
+        // Moving: arrow or spread over 15 min.
+        XCTAssertFalse(PollTiming.isSteady(current: reading(0, 121, .falling), recent: flat, low: 70, high: 180))
+        let sliding = stride(from: 15.0, through: 1, by: -1).map { reading($0, 140 - (15 - $0) * 1.5) }
+        XCTAssertFalse(PollTiming.isSteady(current: reading(0, 118), recent: sliding, low: 70, high: 180))
+        // Not enough history to judge.
+        XCTAssertFalse(PollTiming.isSteady(current: reading(0, 121), recent: Array(flat.suffix(5)), low: 70, high: 180))
+
+        // Eco waits four readings longer than the usual timing.
+        let last = t.addingTimeInterval(-30)
+        XCTAssertEqual(PollTiming.ecoDelay(lastReading: last, now: t),
+                       PollTiming.delay(lastReading: last, now: t) + 4 * 60, accuracy: 0.001)
+    }
 }

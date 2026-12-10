@@ -23,6 +23,38 @@ enum PollTiming {
         while next.timeIntervalSince(now) < shortest { next += readingEvery }
         return next.timeIntervalSince(now)
     }
+
+    // MARK: Eco
+
+    /// With eco on and glucose steady, ask for every 5th reading instead.
+    static let ecoEvery = 5
+    /// Steady: this far inside both limits...
+    static let ecoMargin = 20.0
+    /// ...and moved less than this over the last 15 minutes.
+    static let ecoMaxChange = 15.0
+
+    /// In range with room to spare and barely moving, so a reading a few
+    /// minutes late can't hide a low or high. Needs at least 10 minutes of
+    /// recent readings to judge.
+    static func isSteady(current: GlucoseReading, recent: [GlucoseReading], low: Double, high: Double) -> Bool {
+        let v = current.mgdl
+        guard v >= low + ecoMargin, v <= high - ecoMargin else { return false }
+        guard current.trend != .fallingFast, current.trend != .risingFast,
+              current.trend != .falling, current.trend != .rising else { return false }
+        let window = recent.filter {
+            $0.date >= current.date.addingTimeInterval(-15 * 60) && $0.date <= current.date
+        }
+        guard let oldest = window.min(by: { $0.date < $1.date }),
+              current.date.timeIntervalSince(oldest.date) >= 10 * 60 else { return false }
+        let values = window.map(\.mgdl) + [v]
+        return (values.max()! - values.min()!) < ecoMaxChange
+    }
+
+    /// Seconds until the next fetch in eco mode: the usual timing, then
+    /// skip ahead to every `ecoEvery`-th reading.
+    static func ecoDelay(lastReading: Date?, now: Date) -> TimeInterval {
+        delay(lastReading: lastReading, now: now) + Double(ecoEvery - 1) * readingEvery
+    }
 }
 
 /// The open app's most recent fetches, for Diagnostics (the log itself only

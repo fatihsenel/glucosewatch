@@ -186,6 +186,13 @@ enum UserSettings {
         set { defaults.set(newValue, forKey: "nightLook") }
     }
 
+    /// Eco: while glucose is steady and in range, the open app checks every
+    /// 5 minutes instead of every minute.
+    static var ecoPolling: Bool {
+        get { bool("ecoPolling", default: false) }
+        set { defaults.set(newValue, forKey: "ecoPolling") }
+    }
+
     /// Night look in red only: everything on screen in dim red, for a dark room.
     static var nightRed: Bool {
         get { bool("nightRed", default: false) }

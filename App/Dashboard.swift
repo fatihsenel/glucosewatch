@@ -221,6 +221,23 @@ func pageBackground(_ color: Color) -> LinearGradient {
 // MARK: - Page 1: hero gauge
 
 struct HeroPage: View {
+    /// How far the number keeps from the dial's edge: half the ring, the
+    /// marker dot (as sized in GlucoseDial) and a small gap.
+    static func numberInset(_ style: DialStyle) -> CGFloat {
+        let line: CGFloat = style == .bold ? 15 : style == .thin ? 4 : 9
+        return line / 2 + max(line + 5, 11) / 2 + 7
+    }
+
+    /// The number's font size: as designed, but small enough that the digits
+    /// fit between the insets. Worked out here because minimumScaleFactor
+    /// doesn't shrink text that has a numericText content transition.
+    static func numberSize(designed: CGFloat, text: String, width: CGFloat) -> CGFloat {
+        // Rounded heavy digits are about 0.62 em wide; "." and "," about 0.3.
+        let ems = text.reduce(0.0) { $0 + (".,".contains($1) ? 0.3 : 0.62) }
+        guard ems > 0, width > 0 else { return designed }
+        return max(12, min(designed, (width / ems).rounded(.down)))
+    }
+
     let snapshot: GlucoseSnapshot
     let unit: GlucoseUnit
     let error: String?
@@ -320,9 +337,16 @@ struct HeroPage: View {
                                         lineWidth: dialStyle == .bold ? 15 : dialStyle == .thin ? 4 : 9)
                     }
 
+                    let numberText = unit.format(snapshot.current.mgdl)
+                    let inset = plain ? 16 : HeroPage.numberInset(dialStyle) + (ringTreatment != nil ? 3 : 0)
+                    let outer: CGFloat = plain ? 0 : ringTreatment != nil ? 11 : 4
+                    let designed: CGFloat = glance ? 76 : dialStyle == .number ? 64 : dialStyle == .bold ? 31
+                        : (RingsCard.narrow && ringTreatment != nil) ? 27 : 38
                     VStack(spacing: 0) {
-                        Text(unit.format(snapshot.current.mgdl))
-                            .scaledFont(size: glance ? 76 : dialStyle == .number ? 64 : dialStyle == .bold ? 31 : (RingsCard.narrow && ringTreatment != nil) ? 27 : 38, weight: .heavy, design: .rounded)
+                        Text(numberText)
+                            .scaledFont(size: HeroPage.numberSize(designed: designed, text: numberText,
+                                                                 width: dialSide - 2 * outer - 2 * inset),
+                                        weight: .heavy, design: .rounded)
                             .monospacedDigit()
                             .contentTransition(.numericText(value: snapshot.current.mgdl))
                             .foregroundStyle(glance ? AnyShapeStyle(.black) : stale ? AnyShapeStyle(.gray) : AnyShapeStyle(tint.gradient))
@@ -332,9 +356,9 @@ struct HeroPage: View {
 
                         if let ringTreatment {
                             RecheckBadge(recheckAt: ringTreatment.recheckAt, now: context.date)
-                        } else if !glance && dialSide >= 88 {
-                            // Left out on small dials (40 mm, or squeezed by a banner): there
-                            // the markers of a low or high reading land right on it.
+                        } else if !glance && dialSide >= 88 && snapshot.current.mgdl >= 75 {
+                            // Left out on small dials (40 mm, or squeezed by a banner), and
+                            // for lows, whose marker sits just left of where it would be.
                             Text(unit.label)
                                 .scaledFont(size: 10, weight: .medium, design: .rounded)
                                 .foregroundStyle(glance ? AnyShapeStyle(.black.opacity(0.6)) : AnyShapeStyle(.secondary))
@@ -342,8 +366,10 @@ struct HeroPage: View {
                                 .fixedSize()
                         }
                     }
-                    // Keep the text well inside the ring (more room for the thick one).
-                    .padding(.horizontal, dialStyle == .bold ? 20 : 16)
+                    // Keep the text inside the path of the marker dots (line/2 + dot +
+                    // a gap from the edge), so on small dials the number shrinks
+                    // instead of running under a dot.
+                    .padding(.horizontal, inset)
                     .offset(y: dialSide >= 88 ? 4 : 0)
                     .animation(.snappy, value: snapshot.current.mgdl)
                 }

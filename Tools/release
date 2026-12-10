@@ -35,9 +35,9 @@ cd "$ROOT"
 GIT=0
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 && GIT=1
 if [ "$UPLOAD" = 1 ] && [ "$GIT" = 1 ] && [ "$DIRTY_OK" = 0 ] \
-   && [ -n "$(git status --porcelain -- . ':!project.yml')" ]; then
+   && [ -n "$(git status --porcelain -- . ':!project.yml' ':!CHANGELOG.md')" ]; then
   echo "Uncommitted changes: commit them first, so this build matches a commit (or pass --allow-dirty)."
-  git status --short -- . ':!project.yml'
+  git status --short -- . ':!project.yml' ':!CHANGELOG.md'
   exit 1
 fi
 BUILD=$(sed -nE 's/^ *CURRENT_PROJECT_VERSION: "?([0-9]+)"?.*/\1/p' project.yml | head -1)
@@ -120,8 +120,9 @@ if [ "$UPLOAD" = 1 ]; then
     git log --no-merges --format='- %s' ${PREV:+"$PREV"..}HEAD -- . ':!project.yml' > "$NOTES"
     [ -s "$NOTES" ] || echo "- Small fixes" > "$NOTES"
 
-    git add project.yml
-    git commit -q -m "Build $BUILD" -- project.yml || true
+    "$ROOT/Tools/changelog" --next "$BUILD" >/dev/null
+    git add project.yml CHANGELOG.md
+    git commit -q -m "Build $BUILD" -- project.yml CHANGELOG.md || true
     git tag -f "build-$BUILD" >/dev/null
     if git remote get-url origin >/dev/null 2>&1; then
       git push -q origin HEAD && git push -q -f origin "build-$BUILD" && echo "Tagged and pushed build-$BUILD"

@@ -1,67 +1,127 @@
 import SwiftUI
 
 /// What happened while the app wasn't on screen: background checks and how
-/// far apart they came, refresh errors, and why alerts were or weren't sent.
+/// far apart they came, refresh errors, why alerts were or weren't sent, and
+/// whether the app itself crashed or froze.
 struct DiagnosticsView: View {
+    @EnvironmentObject private var store: GlucoseStore
     @State private var entries: [DiagnosticEntry] = []
+    @State private var health: [HealthEvent] = []
     @State private var confirmClear = false
     @State private var fetches = FetchRecord()
 
     var body: some View {
-        let timing = Diagnostics.timing(entries, since: .now.addingTimeInterval(-86_400))
+        let now = Date.now
+        let timing = Diagnostics.timing(entries, since: now.addingTimeInterval(-86_400))
+        let week = AppHealth.summary(health, since: now.addingTimeInterval(-7 * 86_400))
         ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                openSummary(fetches)
-                summary(timing)
-
-                if entries.isEmpty {
-                    Text("Nothing logged yet. Background checks, errors and alert decisions show up here.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(entries.reversed()) { entry in
-                        row(entry)
-                    }
-                    Button(role: .destructive) { confirmClear = true } label: {
-                        Label("Clear log", systemImage: "trash")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .tint(.red)
-                    .padding(.top, 4)
-                }
+            VStack(alignment: .leading, spacing: 10) {
+                statusHeader(week: week, timing: timing)
+                openCard(fetches)
+                backgroundCard(timing, now: now)
+                healthCard(week)
+                logSection(now: now)
             }
             .padding(.horizontal, 4)
         }
         .navigationTitle("Diagnostics")
-        .onAppear {
-            entries = Diagnostics.load()
-            fetches = FetchRecord.load()
-        }
+        .onAppear(perform: load)
         .confirmationDialog("Clear the diagnostics log?", isPresented: $confirmClear) {
             Button("Clear", role: .destructive) {
                 Diagnostics.clear()
+                AppHealth.save([])
                 entries = []
+                health = []
             }
         }
     }
 
-    /// Fetches while the app is on screen: how fresh, how fast, what failed.
-    private func openSummary(_ f: FetchRecord) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("While open · today")
-                .scaledFont(size: 12, weight: .bold, design: .rounded)
-            HStack(spacing: 6) {
-                tile("FETCHES", "\(f.todayCount)")
-                tile("FAILED", "\(f.todayFailures)",
-                     tint: f.todayFailures > 0 ? GlucoseRange.high.color : .white)
-                tile("BEHIND", f.lastLag.map { "\(Int($0.rounded()))s" } ?? "–")
+    private func load() {
+        entries = Diagnostics.load()
+        fetches = FetchRecord.load()
+        health = AppHealth.load()
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["DIAG_DEMO"] == "1" { health = Self.demoHealth }
+        #endif
+    }
+
+    // MARK: Status
+
+    /// One line on top: is anything wrong?
+    private func statusHeader(week: HealthSummary, timing: BackgroundTiming) -> some View {
+        let problem = ConnectionHealth.state?.problem
+        let failing = fetches.todayFailures > 0
+            && (fetches.lastFailure ?? .distantPast) > (fetches.lastSuccess ?? .distantPast)
+        let (symbol, color, title, detail): (String, Color, String, String) = {
+            if let problem {
+                return ("wifi.exclamationmark", .orange, problem.title, "LibreLinkUp isn't answering normally.")
             }
-            Text(openFooter(f))
-                .scaledFont(size: 9)
-                .foregroundStyle(.secondary)
+            if failing {
+                return ("exclamationmark.triangle.fill", .orange, "Last fetch failed", fetches.lastFailureReason ?? "")
+            }
+            if week.crashes > 0 {
+                let n = week.crashes
+                return ("xmark.octagon.fill", GlucoseRange.low.color,
+                        "\(n) crash\(n == 1 ? "" : "es") this week", "Details under App health.")
+            }
+            if week.exits > 0 {
+                return ("exclamationmark.octagon.fill", .orange, "Closed \(week.exits)× this week",
+                        "watchOS closed the app while it was open. Details under App health.")
+            }
+            if week.hangs > 0 {
+                return ("hourglass", .yellow, "Froze \(week.hangs)× this week", "Details under App health.")
+            }
+            return ("checkmark.seal.fill", GlucoseRange.inRange.color, "All good",
+                    timing.runs > 0 ? "Fetching normally, \(timing.runs) background checks in 24 h." : "Fetching normally.")
+        }()
+        return HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .scaledFont(size: 18, weight: .semibold)
+                .foregroundStyle(color)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(color.opacity(0.18)))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .scaledFont(size: 15, weight: .bold, design: .rounded)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                if !detail.isEmpty {
+                    Text(detail)
+                        .scaledFont(size: 10)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
         }
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 16)
+                .fill(LinearGradient(colors: [color.opacity(0.28), color.opacity(0.08)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+        )
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(color.opacity(0.35), lineWidth: 1))
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: While open
+
+    private func openCard(_ f: FetchRecord) -> some View {
+        Card(title: "While open · today", icon: "antenna.radiowaves.left.and.right", color: .blue) {
+            HStack(spacing: 4) {
+                Tile(value: "\(f.todayCount)", label: "FETCHES")
+                Tile(value: "\(f.todayFailures)", label: "FAILED",
+                     tint: f.todayFailures > 0 ? GlucoseRange.high.color : .white)
+                Tile(value: f.lastLag.map { "\(Int($0.rounded()))s" } ?? "–", label: "BEHIND",
+                     tint: (f.lastLag ?? 0) > 90 ? .orange : .white)
+            }
+            if store.ecoPolling {
+                Pill(icon: "leaf.fill",
+                     text: store.ecoActive ? "Eco: every 5 min while steady" : "Eco on: every minute while it moves",
+                     color: .green)
+            }
+            Footnote(openFooter(f))
+        }
     }
 
     private func openFooter(_ f: FetchRecord) -> String {
@@ -79,29 +139,33 @@ struct DiagnosticsView: View {
         if let state = ConnectionHealth.state, let next = ConnectionHealth.nextAttempt(state), next > .now {
             parts.append("Waiting until \(next.formatted(date: .omitted, time: .shortened)) (\(state.problem.title.lowercased())) before asking again")
         }
-        parts.append("Asks just after each new reading is due, about once a minute. Behind = how old the newest reading was when it arrived.")
+        parts.append("Asks just after each new reading is due. Behind = how old the newest reading was when it arrived.")
         return parts.joined(separator: " · ")
     }
 
-    private func summary(_ t: BackgroundTiming) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Background checks · 24 h")
-                .scaledFont(size: 12, weight: .bold, design: .rounded)
-            HStack(spacing: 6) {
-                tile("RUNS", "\(t.runs)")
-                tile("TYPICAL GAP", t.medianGap.map(minutes) ?? "–")
-                tile("LONGEST", t.longestGap.map(minutes) ?? "–",
+    // MARK: Background
+
+    private func backgroundCard(_ t: BackgroundTiming, now: Date) -> some View {
+        Card(title: "Background · 24 h", icon: "moon.zzz.fill", color: .indigo) {
+            HStack(spacing: 4) {
+                Tile(value: "\(t.runs)", label: "RUNS")
+                Tile(value: t.medianGap.map(minutes) ?? "–", label: "TYPICAL GAP")
+                Tile(value: t.longestGap.map(minutes) ?? "–", label: "LONGEST",
                      tint: (t.longestGap ?? 0) > 45 * 60 ? GlucoseRange.high.color : .white)
             }
-            Text(footer(t))
-                .scaledFont(size: 9)
-                .foregroundStyle(.secondary)
+            RunStrip(runs: entries.filter { $0.kind == .backgroundStart }.flatMap(runDates), now: now)
+            Footnote(backgroundFooter(t))
         }
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
     }
 
-    private func footer(_ t: BackgroundTiming) -> String {
+    /// A collapsed entry stands for `count` runs; spread them between first and last.
+    private func runDates(_ e: DiagnosticEntry) -> [Date] {
+        guard e.count > 1 else { return [e.date] }
+        let step = e.last.timeIntervalSince(e.date) / Double(e.count - 1)
+        return (0..<e.count).map { e.date.addingTimeInterval(Double($0) * step) }
+    }
+
+    private func backgroundFooter(_ t: BackgroundTiming) -> String {
         var parts: [String] = []
         if let last = t.lastRun {
             parts.append("Last \(last.formatted(.relative(presentation: .named)))")
@@ -115,47 +179,98 @@ struct DiagnosticsView: View {
         return parts.joined(separator: " · ")
     }
 
-    private func tile(_ title: String, _ value: String, tint: Color = .white) -> some View {
-        VStack(spacing: 0) {
-            Text(value)
-                .scaledFont(size: 14, weight: .bold, design: .rounded)
-                .foregroundStyle(tint)
-                .minimumScaleFactor(0.6)
-                .lineLimit(1)
-            Text(title)
-                .scaledFont(size: 7, weight: .semibold)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+    // MARK: App health
+
+    private func healthCard(_ s: HealthSummary) -> some View {
+        Card(title: "App health · 7 days", icon: "heart.text.square.fill", color: .pink) {
+            HStack(spacing: 4) {
+                Tile(value: "\(s.crashes)", label: "CRASHES", tint: s.crashes > 0 ? GlucoseRange.low.color : .white)
+                Tile(value: "\(s.exits)", label: "KILLED", tint: s.exits > 0 ? .orange : .white)
+                Tile(value: "\(s.hangs)", label: "FREEZES", tint: s.hangs > 0 ? .yellow : .white)
+            }
+            let recent = Array(health.suffix(5).reversed())
+            if recent.isEmpty {
+                Footnote("No crashes, unexpected closes or freezes recorded.")
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(recent) { e in
+                        LogRow(symbol: e.symbol, color: healthColor(e.kind), message: e.title,
+                               detail: "\(when(e.date)) · build \(e.build)")
+                    }
+                }
+            }
+            Footnote("Noticed by the app itself and kept on the watch. Killed = watchOS closed it while open (memory or a watchdog).")
         }
-        .frame(maxWidth: .infinity)
     }
 
-    private func row(_ e: DiagnosticEntry) -> some View {
-        HStack(alignment: .top, spacing: 6) {
-            Image(systemName: e.kind.symbol)
-                .scaledFont(size: 11)
-                .foregroundStyle(color(e.kind))
-                .frame(width: 14)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(e.message)
-                    .scaledFont(size: 11)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(when(e))
-                    .scaledFont(size: 9)
+    private func healthColor(_ kind: HealthEvent.Kind) -> Color {
+        switch kind {
+        case .crash: GlucoseRange.low.color
+        case .unexpectedExit: .orange
+        case .hang: .yellow
+        }
+    }
+
+    // MARK: Log
+
+    @ViewBuilder private func logSection(now: Date) -> some View {
+        let days = Dictionary(grouping: entries) { Calendar.current.startOfDay(for: $0.last) }
+        let order = days.keys.sorted(by: >)
+        HStack(spacing: 6) {
+            Image(systemName: "list.bullet.rectangle.fill")
+                .scaledFont(size: 10, weight: .bold)
+                .foregroundStyle(.white)
+                .frame(width: 20, height: 20)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.gray.gradient))
+            Text("Log")
+                .scaledFont(size: 12, weight: .bold, design: .rounded)
+        }
+        .padding(.top, 4)
+        if entries.isEmpty {
+            Footnote("Nothing logged yet. Background checks, errors and alert decisions show up here.")
+        } else {
+            ForEach(order, id: \.self) { day in
+                Text(dayTitle(day, now: now).uppercased())
+                    .scaledFont(size: 9, weight: .semibold)
                     .foregroundStyle(.secondary)
+                    .padding(.top, 2)
+                    .padding(.leading, 2)
+                VStack(spacing: 7) {
+                    ForEach((days[day] ?? []).sorted { $0.last > $1.last }) { e in
+                        LogRow(symbol: e.kind.symbol, color: color(e.kind), message: e.message, detail: when(e))
+                    }
+                }
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.06)))
             }
         }
-        .accessibilityElement(children: .combine)
+        if !entries.isEmpty || !health.isEmpty {
+            Button(role: .destructive) { confirmClear = true } label: {
+                Label("Clear log", systemImage: "trash")
+                    .frame(maxWidth: .infinity)
+            }
+            .tint(.red)
+            .padding(.top, 4)
+        }
+    }
+
+    private func dayTitle(_ day: Date, now: Date) -> String {
+        let cal = Calendar.current
+        if cal.isDate(day, inSameDayAs: now) { return "Today" }
+        if let y = cal.date(byAdding: .day, value: -1, to: now), cal.isDate(day, inSameDayAs: y) { return "Yesterday" }
+        return day.formatted(.dateTime.weekday(.wide))
+    }
+
+    private func when(_ d: Date) -> String {
+        Calendar.current.isDateInToday(d)
+            ? d.formatted(date: .omitted, time: .shortened)
+            : d.formatted(.dateTime.weekday(.abbreviated).hour().minute())
     }
 
     private func when(_ e: DiagnosticEntry) -> String {
-        let format = { (d: Date) in
-            Calendar.current.isDateInToday(d)
-                ? d.formatted(date: .omitted, time: .shortened)
-                : d.formatted(.dateTime.weekday(.abbreviated).hour().minute())
-        }
-        guard e.count > 1 else { return format(e.date) }
-        return "\(format(e.date))–\(format(e.last)) · ×\(e.count)"
+        let time = { (d: Date) in d.formatted(date: .omitted, time: .shortened) }
+        guard e.count > 1 else { return time(e.date) }
+        return "\(time(e.date))–\(time(e.last)) · ×\(e.count)"
     }
 
     private func minutes(_ seconds: TimeInterval) -> String {
@@ -173,5 +288,164 @@ struct DiagnosticsView: View {
         case .alertSkipped: return .secondary
         case .info: return .teal
         }
+    }
+
+    #if DEBUG
+    /// DIAG_DEMO=1: sample app-health events, for screenshots.
+    private static var demoHealth: [HealthEvent] {
+        let now = Date.now
+        return [
+            HealthEvent(date: now.addingTimeInterval(-3 * 86_400), kind: .unexpectedExit, build: "15"),
+            HealthEvent(date: now.addingTimeInterval(-26 * 3600), kind: .hang, build: "16", seconds: 2.6),
+        ]
+    }
+    #endif
+}
+
+// MARK: - Pieces
+
+/// A section: coloured icon, title, then its content on a soft card.
+private struct Card<Content: View>: View {
+    let title: String
+    let icon: String
+    let color: Color
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                    .scaledFont(size: 10, weight: .bold)
+                    .foregroundStyle(.white)
+                    .frame(width: 20, height: 20)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(color.gradient))
+                Text(title)
+                    .scaledFont(size: 12, weight: .bold, design: .rounded)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            content
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 16).fill(.white.opacity(0.08)))
+    }
+}
+
+/// A number with a small caption under it, on its own dim cell.
+private struct Tile: View {
+    let value: String
+    let label: String
+    var tint: Color = .white
+
+    var body: some View {
+        VStack(spacing: 1) {
+            Text(value)
+                .scaledFont(size: 15, weight: .bold, design: .rounded)
+                .monospacedDigit()
+                .foregroundStyle(tint)
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+            Text(label)
+                .scaledFont(size: 7, weight: .semibold)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.07)))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct Pill: View {
+    let icon: String
+    let text: String
+    let color: Color
+
+    var body: some View {
+        Label(text, systemImage: icon)
+            .scaledFont(size: 10, weight: .semibold)
+            .foregroundStyle(color)
+            .lineLimit(2)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Capsule().fill(color.opacity(0.15)))
+    }
+}
+
+private struct Footnote: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .scaledFont(size: 9)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct LogRow: View {
+    let symbol: String
+    let color: Color
+    let message: String
+    let detail: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 7) {
+            Image(systemName: symbol)
+                .scaledFont(size: 9, weight: .bold)
+                .foregroundStyle(color)
+                .frame(width: 18, height: 18)
+                .background(Circle().fill(color.opacity(0.18)))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(message)
+                    .scaledFont(size: 11)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(detail)
+                    .scaledFont(size: 9)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The last 24 hours as a line, with a tick for each background run, so
+/// long gaps stand out at a glance.
+private struct RunStrip: View {
+    let runs: [Date]
+    let now: Date
+
+    var body: some View {
+        let start = now.addingTimeInterval(-86_400)
+        let shown = runs.filter { $0 >= start && $0 <= now }
+        VStack(spacing: 2) {
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.1)).frame(height: 4)
+                    ForEach(Array(shown.enumerated()), id: \.offset) { _, d in
+                        Capsule()
+                            .fill(Color.indigo.gradient)
+                            .frame(width: 3, height: 12)
+                            .offset(x: geo.size.width * (d.timeIntervalSince(start) / 86_400) - 1.5)
+                    }
+                }
+                .frame(maxHeight: .infinity)
+            }
+            .frame(height: 14)
+            HStack {
+                Text("24 h ago")
+                Spacer()
+                Text("now")
+            }
+            .scaledFont(size: 8)
+            .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(shown.count) background checks in the last 24 hours")
     }
 }

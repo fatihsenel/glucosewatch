@@ -14,11 +14,21 @@ struct RootView: View {
         return night && store.nightRed
     }
     @AppStorage(RangePatterns.key) private var patterns = false
+    /// DIAG_DEMO=1 (debug builds): open straight on Diagnostics, for screenshots.
+    private static var diagnosticsDemo: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["DIAG_DEMO"] == "1"
+        #else
+        false
+        #endif
+    }
 
     var body: some View {
         Group {
             NavigationStack {
-                if store.isSignedIn {
+                if store.isSignedIn && Self.diagnosticsDemo {
+                    DiagnosticsView()
+                } else if store.isSignedIn {
                     DashboardView()
                 } else {
                     SignInView()
@@ -300,6 +310,15 @@ struct SettingsView: View {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
+                }
+
+                SettingsCard(title: "Battery") {
+                    Toggle(isOn: $store.ecoPolling) {
+                        SettingsLabel(icon: "leaf.fill", color: .green, title: "Eco checking")
+                    }
+                    Text("While glucose is steady and well inside your range, check every 5 minutes instead of every minute. Goes back to every minute as soon as it moves, nears a limit or a low is being treated. Alerts in the background are not affected.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
 
                 SettingsCard(title: "Summaries") {

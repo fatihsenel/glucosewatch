@@ -87,6 +87,15 @@ struct LiveGlucoseService: GlucoseProviding {
 
 /// Generated data so the UI and complication can be tried without a sensor.
 struct MockGlucoseService: GlucoseProviding {
+    /// A debug launch switch (SIMCTL_CHILD_<name>); nil in release builds.
+    static func demoSwitch(_ name: String) -> String? {
+        #if DEBUG
+        ProcessInfo.processInfo.environment[name]
+        #else
+        nil
+        #endif
+    }
+
     func fetchSnapshot() async throws -> GlucoseSnapshot {
         try? await Task.sleep(nanoseconds: 300_000_000)
         let now = Date.now
@@ -94,27 +103,20 @@ struct MockGlucoseService: GlucoseProviding {
             let t = date.timeIntervalSince1970 / 3600
             return 130 + 55 * sin(t / 1.7) + 15 * sin(t * 1.3) + offset
         }
-        #if DEBUG
+        // Launch switches for trying states in the simulator; always off in
+        // release builds (see `demoSwitch`).
         // Shifts the sample curve, e.g. DEMO_OFFSET=-80 to see an urgent low.
-        var offset = Double(ProcessInfo.processInfo.environment["DEMO_OFFSET"] ?? "") ?? 0
+        var offset = Double(Self.demoSwitch("DEMO_OFFSET") ?? "") ?? 0
         // WARMUP_DEMO=1: a sensor started 18 minutes ago, last reading from the old one.
-        let warmup = ProcessInfo.processInfo.environment["WARMUP_DEMO"] == "1"
+        let warmup = Self.demoSwitch("WARMUP_DEMO") == "1"
         // GAP_DEMO=1: no readings from 2 h to 70 min ago, as after a sensor dropout.
-        let gap = ProcessInfo.processInfo.environment["GAP_DEMO"] == "1"
+        let gap = Self.demoSwitch("GAP_DEMO") == "1"
         // READY_DEMO=1: a sensor whose warm-up ended 5 minutes ago.
-        let ready = ProcessInfo.processInfo.environment["READY_DEMO"] == "1"
+        let ready = Self.demoSwitch("READY_DEMO") == "1"
         // SIGNAL_DEMO=12: the newest reading is 12 minutes old while the server still answers.
-        let signalLoss = Double(ProcessInfo.processInfo.environment["SIGNAL_DEMO"] ?? "") ?? 0
+        let signalLoss = Double(Self.demoSwitch("SIGNAL_DEMO") ?? "") ?? 0
         // DEMO_VALUE=62: the curve is shifted so the current reading is exactly 62.
-        let pinned = Double(ProcessInfo.processInfo.environment["DEMO_VALUE"] ?? "")
-        #else
-        var offset = 0.0
-        let warmup = false
-        let gap = false
-        let ready = false
-        let signalLoss = 0.0
-        let pinned: Double? = nil
-        #endif
+        let pinned = Double(Self.demoSwitch("DEMO_VALUE") ?? "")
         let currentDate = now.addingTimeInterval(signalLoss > 0 ? -signalLoss * 60 : warmup ? -25 * 60 : -40)
         if let pinned { offset += pinned - value(at: currentDate) }
         let step: TimeInterval = 5 * 60

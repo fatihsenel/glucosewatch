@@ -65,7 +65,12 @@ Screenshots are from the demo account on a 46 mm simulator. Regenerate with
 - "Watch closely" mode: keeps checking every 2 minutes for up to an hour in
   the background.
 - VoiceOver throughout, with Audio Graphs for the charts; Dynamic Type.
-- Diagnostics page: connection health, fetch timing and failures.
+- Diagnostics page: an "all good" status at the top, fetch timing and
+  failures, background checks over the last 24 hours, and app health:
+  crashes, unexpected closes and freezes the app noticed itself (MetricKit
+  isn't available on watchOS).
+- Eco checking (Settings → Battery): while glucose is steady and well inside
+  the range, the open app checks every 5 minutes instead of every minute.
 
 ## Setup
 
@@ -101,6 +106,8 @@ required header. Compare with a maintained client such as
 - `Tools/layout-shots` – screenshots every main state on every watch size, with
   the rounded corners masked, plus every complication at each size, into
   `Tools/.build/shots/index.html`.
+- `Tools/changelog` – writes `CHANGELOG.md`, one section per TestFlight build
+  (`build-N` tags); `Tools/release` runs it after each upload.
 - `Tools/release` – bumps the build number, archives and uploads to TestFlight,
   then commits and tags `build-N`. With `ASC_KEY_ID`, `ASC_ISSUER_ID` and
   `ASC_KEY_PATH` set (an App Store Connect API key kept outside the repo), it
