@@ -1304,9 +1304,20 @@ private struct SensorBarRow: View {
         .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.07)))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Sensor started \(bar.start.formatted(date: .abbreviated, time: .omitted))")
-        .accessibilityValue(String(format: "%.1f days", bar.days) + (bar.isCurrent ? ", in use" : "")
-                            + (shares.map { ", \(Int((($0[.inRange] ?? 0) * 100).rounded())) percent in range" } ?? "")
-                            + (detail.isEmpty ? "" : ". " + detail))
+        .accessibilityValue(spokenValue)
+    }
+
+    /// Split out of the modifier: as one expression it was too slow for
+    /// some compilers to type-check.
+    private var spokenValue: String {
+        var text = String(format: "%.1f days", bar.days)
+        if bar.isCurrent { text += ", in use" }
+        if let shares {
+            let inRange: Double = shares[.inRange] ?? 0
+            text += ", \(Int((inRange * 100).rounded())) percent in range"
+        }
+        if !detail.isEmpty { text += ". " + detail }
+        return text
     }
 
     private var detail: String {

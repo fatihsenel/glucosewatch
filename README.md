@@ -1,9 +1,24 @@
 # GlucoseWatch
 
-Watch-only SwiftUI app + WidgetKit complication that reads a FreeStyle Libre
+[![Tests](https://github.com/fatihsenel/glucosewatch/actions/workflows/tests.yml/badge.svg)](https://github.com/fatihsenel/glucosewatch/actions/workflows/tests.yml)
+
+Watch-only SwiftUI app + WidgetKit complications that read a FreeStyle Libre
 sensor through a LibreLinkUp follower account (unofficial API).
 
 Not a medical device. Readings can be delayed or wrong.
+
+![Main screen: in range, low, treating a low, wrist down](docs/screens.png)
+
+![History, stats, daily pattern and the red-only night look](docs/screens-more.png)
+
+### Complications
+
+![Rectangular complications: glucose, chart, overview, time in range](docs/complications-rect.png)
+
+![Circular complications: glucose, gauge, forecast, today, sensor, in range](docs/complications-circ.png)
+
+Screenshots are from the demo account on a 46 mm simulator. Regenerate with
+`Tools/layout-shots 46`, which writes them to `Tools/.build/shots/`.
 
 ## Setup
 
@@ -24,6 +39,7 @@ Not a medical device. Readings can be delayed or wrong.
 - `Shared/Storage.swift` – App Group cache + Keychain.
 - `App/` – UI, foreground polling timed to each new reading, 15 min background refresh.
 - `Complication/` – circular, rectangular, inline, corner.
+- `docs/` – README screenshots.
 
 ## When it breaks
 
@@ -33,7 +49,12 @@ required header. Compare with a maintained client such as
 
 ## Tools
 
-- `Tools/test` – runs the unit tests on a watch simulator.
+- `Tools/test` – runs the unit tests on a watch simulator (also run by GitHub
+  Actions on every push).
 - `Tools/layout-shots` – screenshots every main state on every watch size, with
-  the rounded corners masked, into `Tools/.build/shots/index.html`.
-- `Tools/release` – bumps the build number, archives and uploads to TestFlight.
+  the rounded corners masked, plus every complication at each size, into
+  `Tools/.build/shots/index.html`.
+- `Tools/release` – bumps the build number, archives and uploads to TestFlight,
+  then commits and tags `build-N`. With `ASC_KEY_ID`, `ASC_ISSUER_ID` and
+  `ASC_KEY_PATH` set (an App Store Connect API key kept outside the repo), it
+  also fills in TestFlight's "What to test" from the commits since the last build.
