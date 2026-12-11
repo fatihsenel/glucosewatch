@@ -242,7 +242,7 @@ struct NightComplication: ViewModifier {
     }
 
     /// The next time the night look switches on or off within `window`, if any.
-    static func nextSwitch(after now: Date, within window: TimeInterval, calendar: Calendar = .current) -> Date? {
+    nonisolated static func nextSwitch(after now: Date, within window: TimeInterval, calendar: Calendar = .current) -> Date? {
         let (start, end) = NightSummary.hours
         guard start != end else { return nil }
         return [start, end].compactMap { hour in
