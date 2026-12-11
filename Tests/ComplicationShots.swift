@@ -53,6 +53,8 @@ final class ComplicationShots: XCTestCase {
                     ("sparkline-circular", circle, AnyView(SparklineView(entry: entry))),
                     ("forecast-circular", circle, AnyView(ForecastRingView(entry: entry))),
                     ("today-clock-circular", circle, AnyView(TodayClockView(entry: entry))),
+                    ("big-number-rectangular", size.rect, AnyView(BigNumberView(familyOverride: .accessoryRectangular, entry: entry))),
+                    ("big-number-circular", circle, AnyView(BigNumberView(familyOverride: .accessoryCircular, entry: entry))),
                 ]
                 if #available(watchOS 26.0, *) {
                     let treating = label == "low"

@@ -16,6 +16,7 @@ struct GlucoseWidgets: WidgetBundle {
         SparklineWidget()
         SensorLifeWidget()
         TodayClockWidget()
+        BigNumberWidget()
         if #available(watchOS 26.0, *) {
             GlucoseMomentWidget()
         }

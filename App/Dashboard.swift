@@ -246,6 +246,9 @@ struct HeroPage: View {
     @State private var dialSide: CGFloat = 200
     @Environment(\.nightRedOnly) private var nightRedOnly
     @State private var backFrom: GlucoseRange = .high
+    /// Bumped on each new reading: the plain styles (no dial marker to ripple) pulse the number.
+    @State private var readingPulse = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var dimmed: Bool {
         #if DEBUG
         // AMBIENT_DEMO=1 shows the wrist-down layout in the simulator.
@@ -368,6 +371,12 @@ struct HeroPage: View {
                                         weight: .heavy, design: .rounded)
                             .monospacedDigit()
                             .contentTransition(.numericText(value: snapshot.current.mgdl))
+                            .keyframeAnimator(initialValue: 1.0, trigger: readingPulse) { view, scale in
+                                view.scaleEffect(scale)
+                            } keyframes: { _ in
+                                SpringKeyframe(1.06, duration: 0.2)
+                                SpringKeyframe(1.0, duration: 0.5)
+                            }
                             .foregroundStyle(glance ? AnyShapeStyle(.black) : stale ? AnyShapeStyle(.gray) : AnyShapeStyle(tint.gradient))
                             .strikethrough(stale, color: glance ? .black : .gray)
                             .minimumScaleFactor(0.3)
@@ -516,9 +525,10 @@ struct HeroPage: View {
             checkSensorReady()
             checkBackInRange()
         }
-        .onChange(of: snapshot.current.date) { _, _ in
+        .onChange(of: snapshot.current.date) { old, new in
             checkSensorReady()
             checkBackInRange()
+            if new > old, !dimmed, !reduceMotion, dialStyle == .number || dialStyle == .glance { readingPulse += 1 }
         }
     }
 
@@ -1523,8 +1533,12 @@ struct ChartPage: View {
                         }
                     }
                     .scaledFont(size: 8, weight: .medium)
-                    .foregroundStyle(.white.opacity(0.5))
-                    .padding(.leading, 4)
+                    .foregroundStyle(.white.opacity(0.6))
+                    // Backed, so it reads over the curves and limit lines beneath it.
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(.black.opacity(0.6)))
+                    .padding(.leading, 2)
                     .padding(legendUp ? .top : .bottom, legendUp ? 24 : 18)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)

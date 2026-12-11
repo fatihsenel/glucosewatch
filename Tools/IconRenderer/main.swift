@@ -5,69 +5,72 @@ import AppKit
 //   xcrun swiftc -parse-as-library Tools/IconRenderer/main.swift -o /tmp/icon && /tmp/icon <out.png>
 
 let green = Color(red: 0.20, green: 0.88, blue: 0.52)
-let mint = Color(red: 0.45, green: 1.0, blue: 0.80)
+let mint = Color(red: 0.55, green: 1.0, blue: 0.82)
+let lowRed = Color(red: 1.0, green: 0.30, blue: 0.36)
+let highYellow = Color(red: 1.0, green: 0.80, blue: 0.25)
 
+/// The app's dial in miniature: a track with the low, in-range and high bands
+/// (as the dial draws its target band), the marker in range, and the drop.
 struct IconView: View {
     let size: CGFloat = 1024
-    let value = 0.56 // where the marker sits on the dial
+    let value = 0.52 // where the marker sits on the dial
+    /// Target band on the dial, as fractions of the 270° sweep.
+    let low = 0.22, high = 0.72
 
     var body: some View {
-        let ring: CGFloat = 690
-        let line: CGFloat = 74
+        let ring: CGFloat = 700
+        let line: CGFloat = 84
         let radius = (ring - line) / 2
         let angle = Angle.degrees(135 + value * 270)
 
         ZStack {
-            // Background
+            // Background: fills the whole circle (the watch masks the icon round).
             RadialGradient(
-                colors: [Color(red: 0.07, green: 0.30, blue: 0.20), Color(red: 0.02, green: 0.09, blue: 0.06), .black],
-                center: UnitPoint(x: 0.5, y: 0.38),
+                colors: [Color(red: 0.06, green: 0.27, blue: 0.18), Color(red: 0.02, green: 0.08, blue: 0.05), .black],
+                center: UnitPoint(x: 0.5, y: 0.46),
                 startRadius: 0,
-                endRadius: 620
+                endRadius: 600
             )
 
-            // Dial
             ZStack {
-                Circle()
-                    .trim(from: 0, to: 0.75)
-                    .stroke(.white.opacity(0.10), style: StrokeStyle(lineWidth: line, lineCap: .round))
-                Circle()
-                    .trim(from: 0, to: value * 0.75)
-                    .stroke(
-                        AngularGradient(colors: [green.opacity(0.15), green, mint], center: .center,
-                                        startAngle: .degrees(0), endAngle: .degrees(value * 270)),
-                        style: StrokeStyle(lineWidth: line, lineCap: .round)
-                    )
-            }
-            .rotationEffect(.degrees(135))
-            .frame(width: ring, height: ring)
-
-            // Marker
-            Circle()
-                .fill(.white)
-                .frame(width: line + 34, height: line + 34)
-                .shadow(color: mint.opacity(0.9), radius: 30)
-                .offset(x: radius * cos(angle.radians), y: radius * sin(angle.radians))
-
-            // Drop
-            Image(systemName: "drop.fill")
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .frame(height: 300)
-                .foregroundStyle(LinearGradient(colors: [mint, green], startPoint: .top, endPoint: .bottom))
-                .shadow(color: green.opacity(0.6), radius: 40)
-                .overlay(alignment: .center) {
-                    // Highlight
-                    Capsule()
-                        .fill(.white.opacity(0.55))
-                        .frame(width: 26, height: 80)
-                        .rotationEffect(.degrees(20))
-                        .offset(x: -48, y: 20)
-                        .blur(radius: 2)
+                // Dial: low and high dim, in range bright.
+                ZStack {
+                    Circle()
+                        .trim(from: 0, to: low * 0.75)
+                        .stroke(lowRed.opacity(0.55), style: StrokeStyle(lineWidth: line, lineCap: .round))
+                    Circle()
+                        .trim(from: high * 0.75, to: 0.75)
+                        .stroke(highYellow.opacity(0.45), style: StrokeStyle(lineWidth: line, lineCap: .round))
+                    Circle()
+                        .trim(from: low * 0.75 + 0.012, to: high * 0.75 - 0.012)
+                        .stroke(
+                            AngularGradient(colors: [green, mint, green], center: .center,
+                                            startAngle: .degrees(low * 270), endAngle: .degrees(high * 270)),
+                            style: StrokeStyle(lineWidth: line, lineCap: .butt)
+                        )
                 }
-                .offset(y: 18)
+                .rotationEffect(.degrees(135))
+                .frame(width: ring, height: ring)
+
+                // Marker
+                Circle()
+                    .fill(.white)
+                    .frame(width: line + 40, height: line + 40)
+                    .overlay(Circle().stroke(Color(red: 0.02, green: 0.08, blue: 0.05), lineWidth: 14))
+                    .shadow(color: mint.opacity(0.8), radius: 28)
+                    .offset(x: radius * cos(angle.radians), y: radius * sin(angle.radians))
+
+                // Drop: bold and flat, readable at the smallest icon size.
+                Image(systemName: "drop.fill")
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(height: 330)
+                    .foregroundStyle(LinearGradient(colors: [mint, green], startPoint: .top, endPoint: .bottom))
+                    .shadow(color: green.opacity(0.5), radius: 36)
+                    .offset(y: 22)
+            }
+            .offset(y: 34) // the dial is open at the bottom; this centres it visually
         }
-        .offset(y: 40) // the dial is open at the bottom; this centres it visually
         .frame(width: size, height: size)
         .background(.black)
     }
@@ -80,9 +83,14 @@ struct Render {
         let renderer = ImageRenderer(content: IconView())
         renderer.scale = 1
         guard let cg = renderer.cgImage else { fatalError("render failed") }
-        let rep = NSBitmapImageRep(cgImage: cg)
-        // App icons must be opaque.
-        rep.hasAlpha = false
+        // App icons must be opaque: redraw into a context with no alpha channel
+        // (setting hasAlpha on the rep doesn't drop it).
+        guard let ctx = CGContext(data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8,
+                                  bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { fatalError("context failed") }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        guard let opaque = ctx.makeImage() else { fatalError("flatten failed") }
+        let rep = NSBitmapImageRep(cgImage: opaque)
         guard let png = rep.representation(using: .png, properties: [:]) else { fatalError("png failed") }
         try! png.write(to: URL(fileURLWithPath: out))
         print("Wrote \(out) \(cg.width)x\(cg.height)")

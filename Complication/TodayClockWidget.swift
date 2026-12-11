@@ -185,3 +185,86 @@ struct TodayClockView: View {
         return "\(Int((inRange / total * 100).rounded())) percent in range today"
     }
 }
+
+// MARK: - Big number (Modular faces)
+
+/// The reading as large as the slot allows, for Modular and other faces with
+/// big rectangular slots: readable at a glance from arm's length.
+struct BigNumberWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "GlucoseBigNumber", provider: GlucoseProvider()) { entry in
+            BigNumberView(entry: entry)
+                .nightFace(entry.date)
+                .widgetURL(DeepLink.hero)
+                .containerBackground(for: .widget) { Color.clear }
+        }
+        .configurationDisplayName("Glucose Big Number")
+        .description("Just the reading and its trend, as large as the face allows.")
+        .supportedFamilies([.accessoryRectangular, .accessoryCircular])
+    }
+}
+
+struct BigNumberView: View {
+    @Environment(\.widgetFamily) private var envFamily
+    /// Set only by the complication screenshots.
+    var familyOverride: WidgetFamily? = nil
+    private var family: WidgetFamily { familyOverride ?? envFamily }
+    let entry: GlucoseEntry
+
+    var body: some View {
+        if let s = entry.snapshot {
+            let stale = s.isStale(at: entry.date)
+            let signal = SignalCheck.state(s, now: entry.date)
+            let tint: Color = stale ? .gray : s.widgetColor
+            let value = entry.unit.format(s.current.mgdl)
+            Group {
+                if family == .accessoryCircular {
+                    VStack(spacing: -4) {
+                        number(value, size: 30, stale: stale, tint: tint)
+                        TrendOrSignal(snapshot: s, signal: signal, size: 12)
+                            .foregroundStyle(tint)
+                    }
+                    .padding(.horizontal, 3)
+                } else {
+                    HStack(alignment: .center, spacing: 8) {
+                        number(value, size: 58, stale: stale, tint: tint)
+                            .layoutPriority(1)
+                        VStack(alignment: .leading, spacing: 1) {
+                            TrendOrSignal(snapshot: s, signal: signal, size: 22)
+                                .foregroundStyle(tint)
+                            Text(entry.unit.label)
+                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .foregroundStyle(.secondary)
+                            if signal.isOK {
+                                Text(s.current.date, style: .time)
+                                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .lineLimit(1)
+                        // Never truncate the side: the number shrinks instead.
+                        .fixedSize()
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Glucose \(value)")
+            .accessibilityValue(signal.spoken)
+        } else {
+            Text("--")
+                .font(.system(size: family == .accessoryCircular ? 26 : 44, weight: .bold, design: .rounded))
+        }
+    }
+
+    private func number(_ value: String, size: CGFloat, stale: Bool, tint: Color) -> some View {
+        Text(value)
+            .font(.system(size: size, weight: .bold, design: .rounded))
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .strikethrough(stale)
+            .foregroundStyle(tint)
+            .widgetAccentable()
+    }
+}
