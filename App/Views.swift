@@ -25,6 +25,8 @@ struct RootView: View {
         #endif
     }
 
+    init() { CrashWatch.sceneCreating() }
+
     var body: some View {
         Group {
             NavigationStack {

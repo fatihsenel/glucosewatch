@@ -4,12 +4,16 @@ import WidgetKit
 
 @MainActor
 final class GlucoseStore: ObservableObject {
-    @Published private(set) var snapshot: GlucoseSnapshot? = ReadingCache.load()?.applyingUserTargets()
+    @Published private(set) var snapshot: GlucoseSnapshot? = ReadingCache.load()?.applyingUserTargets() {
+        didSet { timelineCache = nil }
+    }
     /// Up to 14 days of readings collected across refreshes (see HistoryStore).
     @Published private(set) var history: [GlucoseReading] = {
         if let cached = ReadingCache.load() { return HistoryStore.merge(cached) }
         return HistoryStore.load()
-    }()
+    }() {
+        didSet { timelineCache = nil }
+    }
     /// Meals, insulin, exercise and notes logged on the watch.
     @Published private(set) var events: [LoggedEvent] = EventStore.load()
     @Published private(set) var errorMessage: String?
@@ -443,7 +447,19 @@ final class GlucoseStore: ObservableObject {
     }
 
     /// Stored history plus the latest snapshot, oldest first, one reading per minute.
+    /// Built once per change of history or snapshot: with 14 days of history it
+    /// merges ~20,000 readings, and views read it many times per redraw. Rebuilding
+    /// it on every read made the first screen take over 10 s on a watch, which
+    /// watchOS kills as a hang.
     var timeline: [GlucoseReading] {
+        if let timelineCache { return timelineCache }
+        let built = Self.merged(history: history, snapshot: snapshot)
+        timelineCache = built
+        return built
+    }
+    private var timelineCache: [GlucoseReading]?
+
+    static func merged(history: [GlucoseReading], snapshot: GlucoseSnapshot?) -> [GlucoseReading] {
         guard let snapshot else { return history }
         var byMinute: [Int: GlucoseReading] = [:]
         for r in history + snapshot.allReadings { byMinute[Int(r.date.timeIntervalSince1970 / 60)] = r }

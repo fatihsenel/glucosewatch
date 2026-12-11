@@ -38,7 +38,8 @@ model() {
 SIZES="${*:-40 46}"
 STYLES="$(echo "${STYLES:-ring,bold,thin,number,glance}" | tr ',' ' ')"
 # Glucose states: the number's width and the dial's markers change with them.
-STATES="main|DEMO_VALUE=120 low|DEMO_VALUE=62 high|DEMO_VALUE=245"
+# Also the real-life states that add rings, badges and banners around the dial.
+STATES="${STATES:-main|DEMO_VALUE=120 low|DEMO_VALUE=62 high|DEMO_VALUE=245 treatment|DEMO_VALUE=62,TREATMENT_DEMO=1 stale|SIGNAL_DEMO=25 warmup|WARMUP_DEMO=1 ready|READY_DEMO=1 gap|GAP_DEMO=1}"
 
 if [ -z "${NO_BUILD:-}" ]; then
   echo "Building..."
@@ -74,7 +75,7 @@ for size in $SIZES; do
       state="${entry%%|*}"; vars="${entry#*|}"
       env=(SIMCTL_CHILD_LLU_EMAIL=demo SIMCTL_CHILD_LLU_PASSWORD=demo SIMCTL_CHILD_NO_PROMPT=1
            SIMCTL_CHILD_TREATMENT_DEMO=0 "SIMCTL_CHILD_DIAL_STYLE=$style")
-      for v in $vars; do env+=("SIMCTL_CHILD_$v"); done
+      for v in ${vars//,/ }; do env+=("SIMCTL_CHILD_$v"); done
       env "${env[@]}" xcrun simctl launch --terminate-running-process "$udid" "$BUNDLE_ID" >/dev/null
       sleep "$SETTLE"
       total=0; readings=""; gone=0

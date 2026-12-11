@@ -49,6 +49,17 @@ enum CrashWatch {
         defaults.set(false, forKey: openKey)
     }
 
+    private static var sceneMarked = false
+
+    /// Call when the first screen starts being built. watchOS kills an app whose
+    /// first screen takes over 10 s to draw, before the scene ever turns active,
+    /// so without this a launch that hangs would never count towards safe mode.
+    static func sceneCreating() {
+        guard !sceneMarked else { return }
+        sceneMarked = true
+        UserDefaults.standard.set(true, forKey: openKey)
+    }
+
     /// Open (active or wrist-down) vs. in the background.
     static func setOpen(_ open: Bool) {
         UserDefaults.standard.set(open, forKey: openKey)
