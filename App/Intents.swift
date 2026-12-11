@@ -40,7 +40,7 @@ struct GlucoseNowIntent: AppIntent {
 /// Starts the 15/15 flow: logs fast carbs and schedules the recheck.
 struct TreatLowIntent: AppIntent {
     static let title: LocalizedStringResource = "Treat Low"
-    static let description = IntentDescription("Logs your fast carbs and reminds you to recheck. On Apple Watch Ultra, assign it to the Action button.")
+    static let description = IntentDescription("Logs your fast carbs and reminds you to recheck. Works from the Action button too.")
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         guard ReadingCache.load() != nil else {

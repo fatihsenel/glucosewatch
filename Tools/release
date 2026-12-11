@@ -47,6 +47,15 @@ if [ "$UPLOAD" = 1 ] && [ "$GIT" = 1 ] && [ "$DIRTY_OK" = 0 ] \
   git status --short -- . ':!project.yml' ':!CHANGELOG.md'
   exit 1
 fi
+# App Store Connect rejects Siri / App Intent text that names Apple, Siri's
+# own name or the platform (ITMS-90626, build 25). Catch it before uploading.
+BAD_INTENT_TEXT="$(grep -nE '(IntentDescription|LocalizedStringResource|title:|phrases:|"[^"]*\\\(\.applicationName\)[^"]*")' App/Intents.swift Complication/*.swift 2>/dev/null \
+  | grep -iE '"[^"]*\b(apple|siri|watchos|iphone)\b[^"]*"' || true)"
+if [ -n "$BAD_INTENT_TEXT" ]; then
+  echo "App Intent text can't name Apple, Siri, watchOS or iPhone (ITMS-90626):"
+  echo "$BAD_INTENT_TEXT"
+  exit 1
+fi
 if [ "$UPLOAD" = 1 ] && [ "$STYLE_CHECK" = 1 ]; then
   echo "Checking every dial style..."
   xcodegen generate --quiet
