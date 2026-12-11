@@ -42,6 +42,7 @@ struct RootView: View {
             .environment(\.nightRedOnly, redOnly)
             .environment(\.rangePatterns, patterns)
         }
+        .modifier(DebugTypeSize())
         // Red only: every colour becomes a shade of dim red, which keeps the eyes
         // used to the dark. The LOW/HIGH label still says the range.
         .grayscale(redOnly ? 1 : 0)
@@ -68,6 +69,26 @@ struct RootView: View {
             // Covers people who signed in before alerts existed; no-op once answered.
             if store.isSignedIn, store.alertsEnabled { await AlertManager.requestAuthorization() }
         }
+    }
+}
+
+/// TYPE_SIZE=xxLarge (debug builds): the simulator can't change the watch's
+/// text size, so this stands in for it in checks like Tools/style-check.
+private struct DebugTypeSize: ViewModifier {
+    func body(content: Content) -> some View {
+        #if DEBUG
+        if let size = Self.size(ProcessInfo.processInfo.environment["TYPE_SIZE"]) {
+            content.dynamicTypeSize(size)
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+
+    static func size(_ name: String?) -> DynamicTypeSize? {
+        DynamicTypeSize.allCases.first { "\($0)" == name }
     }
 }
 

@@ -74,7 +74,7 @@ for size in $SIZES; do
     for entry in $STATES; do
       state="${entry%%|*}"; vars="${entry#*|}"
       env=(SIMCTL_CHILD_LLU_EMAIL=demo SIMCTL_CHILD_LLU_PASSWORD=demo SIMCTL_CHILD_NO_PROMPT=1
-           SIMCTL_CHILD_TREATMENT_DEMO=0 "SIMCTL_CHILD_DIAL_STYLE=$style")
+           SIMCTL_CHILD_TREATMENT_DEMO=0 "SIMCTL_CHILD_DIAL_STYLE=$style" "SIMCTL_CHILD_TYPE_SIZE=${TYPE_SIZE:-}")
       for v in ${vars//,/ }; do env+=("SIMCTL_CHILD_$v"); done
       env "${env[@]}" xcrun simctl launch --terminate-running-process "$udid" "$BUNDLE_ID" >/dev/null
       sleep "$SETTLE"

@@ -142,7 +142,8 @@ struct MockGlucoseService: GlucoseProviding {
             history: history,
             targetLow: 70,
             targetHigh: 180,
-            patientName: "Demo",
+            // DEMO_NAME="…": a real-length name instead of "Demo".
+            patientName: Self.demoSwitch("DEMO_NAME") ?? "Demo",
             fetchedAt: now,
             accountTargetLow: 70,
             accountTargetHigh: 180,

@@ -307,7 +307,7 @@ struct HeroPage: View {
                 // The recheck countdown lives on the dial (not for the plain number style).
                 let plain = dialStyle == .number || glance
                 let ringTreatment = plain ? nil : store.treatment
-                ZStack {
+                DialBox(fixed: !plain) { ZStack {
                     if !plain {
                         GlucoseDial(snapshot: snapshot, tint: tint, style: dialStyle, stale: stale,
                                     recent: snapshot.history.filter {
@@ -363,7 +363,7 @@ struct HeroPage: View {
                     .padding(.horizontal, inset)
                     .offset(y: dialSide >= 88 ? 4 : 0)
                     .animation(.snappy, value: snapshot.current.mgdl)
-                }
+                } }
                 // The recheck ring sits 9 pt outside the dial, and the forecast arc
                 // up to line/2 + 5 pt: keep them off the header and the trend line.
                 .padding(.horizontal, plain ? 0 : ringTreatment != nil ? 11 : 4)
@@ -593,7 +593,7 @@ struct AmbientHero: View {
         let ink = stale ? Color.gray : tint
         let numberSize = min(46, max(24, dialSide * 0.36))
         VStack(spacing: 3) {
-            ZStack {
+            DialBox(fixed: true) { ZStack {
                 AmbientDial(snapshot: snapshot, tint: ink, stale: stale)
                 VStack(spacing: 0) {
                     Text(stale ? "NO SIGNAL" : snapshot.range.label)
@@ -626,9 +626,11 @@ struct AmbientHero: View {
                     }
                 }
                 .padding(.horizontal, 14)
-            }
+            } }
             .aspectRatio(1, contentMode: .fit)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { dialSide = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { side in
+                if abs(side - dialSide) >= 1 { dialSide = side }
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, 30)
 
@@ -2036,5 +2038,24 @@ struct EventDropView: View {
     private func bounce(_ t: TimeInterval) -> Double {
         guard t > 0, t < 0.25 else { return 0 }
         return sin(t / 0.25 * .pi) * 5
+    }
+}
+
+/// Holds a dial's contents without letting them change its size. The number
+/// inside is sized from the measured dial, so if the number could also push the
+/// dial bigger or smaller, the two would keep re-measuring each other; on a
+/// watch that hung the first screen until watchOS killed the app.
+struct DialBox<Content: View>: View {
+    /// Fill the space offered and size from that alone; otherwise hug the contents
+    /// (the plain number styles, whose number isn't sized from the dial).
+    let fixed: Bool
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if fixed {
+            Color.clear.overlay { content }
+        } else {
+            content
+        }
     }
 }
