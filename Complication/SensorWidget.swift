@@ -47,6 +47,7 @@ struct SensorLifeWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "GlucoseSensorLife", provider: SensorProvider()) { entry in
             SensorLifeView(entry: entry)
+                .nightFace(entry.date)
                 .widgetURL(DeepLink.hero)
                 .containerBackground(for: .widget) { Color.clear }
         }

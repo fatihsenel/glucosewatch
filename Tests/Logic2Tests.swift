@@ -32,6 +32,26 @@ final class Logic2Tests: XCTestCase {
         check("stale title, last low", StaleAlert.title(minutes: 25, snapshot: snap(r(62, 25))) == "No data for 25 min · last reading low")
         check("stale title, last high", StaleAlert.title(minutes: 25, snapshot: snap(r(240, 25))) == "No data for 25 min · last reading high")
         check("stale title, at the low limit is in range", StaleAlert.title(minutes: 25, snapshot: snap(r(70, 25))) == "No glucose data for 25 min")
+        // Repeat once when the last reading was low
+        let lowOld = r(62, 45)
+        let lowStamp = lowOld.date.timeIntervalSince1970
+        check("repeat: low, 45 min, first sent", StaleAlert.isRepeatDue(snap(lowOld), now: now, alreadySentFor: lowStamp, repeatedFor: nil))
+        check("repeat: only once", !StaleAlert.isRepeatDue(snap(lowOld), now: now, alreadySentFor: lowStamp, repeatedFor: lowStamp))
+        check("repeat: not before 40 min", !StaleAlert.isRepeatDue(snap(r(62, 35)), now: now, alreadySentFor: r(62, 35).date.timeIntervalSince1970, repeatedFor: nil))
+        check("repeat: not when in range", !StaleAlert.isRepeatDue(snap(r(120, 45)), now: now, alreadySentFor: r(120, 45).date.timeIntervalSince1970, repeatedFor: nil))
+        check("repeat: not without the first", !StaleAlert.isRepeatDue(snap(lowOld), now: now, alreadySentFor: nil, repeatedFor: nil))
+        check("repeat: not while warming up", !StaleAlert.isRepeatDue(snap(lowOld, sensor: warm), now: now, alreadySentFor: lowStamp, repeatedFor: nil))
+        // Readings back after the alert
+        let sentAt = old.date.timeIntervalSince1970
+        check("back in range", StaleAlert.recovery(snap(r(120, 1)), now: now, alreadySentFor: sentAt) == .backInRange)
+        check("back low: just clear", StaleAlert.recovery(snap(r(60, 1)), now: now, alreadySentFor: sentAt) == .clear)
+        check("back high: just clear", StaleAlert.recovery(snap(r(250, 1)), now: now, alreadySentFor: sentAt) == .clear)
+        check("no alert sent: nothing to recover", StaleAlert.recovery(snap(r(120, 1)), now: now, alreadySentFor: nil) == nil)
+        check("same reading still: no recovery", StaleAlert.recovery(snap(old), now: now, alreadySentFor: sentAt) == nil)
+        // Outage age on complications
+        check("outage 25m", ReadingAge.outage(25 * 60 + 30) == "25m")
+        check("outage 1h05", ReadingAge.outage(65 * 60) == "1h05")
+        check("outage 2d", ReadingAge.outage(50 * 3600) == "2d")
 
         // Bucketing: one hour of 1-min lows + 6 h of 15-min in-range
         var mixed: [GlucoseReading] = []

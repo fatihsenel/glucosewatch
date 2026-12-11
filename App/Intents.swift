@@ -1,5 +1,6 @@
 import AppIntents
 import WidgetKit
+import WatchKit
 
 // Siri and the Shortcuts app. Everything here works from the cached reading
 // and the shared stores, so it behaves the same whether or not the app is open.
@@ -39,7 +40,7 @@ struct GlucoseNowIntent: AppIntent {
 /// Starts the 15/15 flow: logs fast carbs and schedules the recheck.
 struct TreatLowIntent: AppIntent {
     static let title: LocalizedStringResource = "Treat Low"
-    static let description = IntentDescription("Logs your fast carbs and reminds you to recheck in 15 minutes.")
+    static let description = IntentDescription("Logs your fast carbs and reminds you to recheck. On Apple Watch Ultra, assign it to the Action button.")
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         guard ReadingCache.load() != nil else {
@@ -57,6 +58,8 @@ struct TreatLowIntent: AppIntent {
             return true
         }
         if !shown { await HealthSync.save(event) }
+        // Felt on the wrist: run from the Action button there's often no screen to read.
+        await MainActor.run { WKInterfaceDevice.current().play(.success) }
         return .result(dialog: IntentDialog(stringLiteral:
             "Logged \(Int(UserSettings.treatmentCarbs)) grams. I'll remind you to recheck in \(UserSettings.recheckMinutes) minutes."))
     }

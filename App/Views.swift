@@ -325,6 +325,9 @@ struct SettingsView: View {
                     Text("While low, \"Treated\" on the main page or on a low alert logs the carbs, quiets low alerts until the recheck (never urgent low) and reminds you to recheck. Tap the countdown to undo.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                    Label("Apple Watch Ultra: in the Settings app, set Action Button to Shortcut › Treat Low. One press then logs the carbs and starts the recheck.", systemImage: "button.angledtop.vertical.left")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
 
                 if store.alertsEnabled {

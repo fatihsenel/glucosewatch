@@ -83,6 +83,7 @@ struct WeekMosaicWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "GlucoseWeekMosaic", provider: MosaicProvider()) { entry in
             WeekMosaicWidgetView(entry: entry)
+                .nightFace(entry.date)
                 .widgetURL(DeepLink.stats)
                 .containerBackground(for: .widget) {
                     LinearGradient(colors: [Color(red: 0.08, green: 0.12, blue: 0.20), .black],

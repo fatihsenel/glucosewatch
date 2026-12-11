@@ -81,6 +81,7 @@ struct GlucoseMomentWidget: Widget {
     var body: some WidgetConfiguration {
         RelevanceConfiguration(kind: "GlucoseMoment", provider: MomentProvider()) { entry in
             MomentView(entry: entry)
+                .nightFace(entry.date)
                 .widgetURL(DeepLink.history)
                 .containerBackground(for: .widget) {
                     LinearGradient(colors: [(entry.snapshot?.widgetColor ?? .gray).opacity(0.35), .black],

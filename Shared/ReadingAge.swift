@@ -9,4 +9,12 @@ enum ReadingAge {
         if s < 3600 { return "\(s / 60)m ago" }
         return "\(s / 3600)h ago"
     }
+
+    /// How long readings have been missing, for complications: "25m", "1h05", "2d".
+    static func outage(_ seconds: TimeInterval) -> String {
+        let m = max(0, Int(seconds) / 60)
+        if m < 60 { return "\(m)m" }
+        if m < 24 * 60 { return "\(m / 60)h" + String(format: "%02d", m % 60) }
+        return "\(m / (24 * 60))d"
+    }
 }

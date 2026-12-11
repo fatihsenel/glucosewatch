@@ -478,7 +478,10 @@ enum AlertManager {
 /// hours too, since a gap overnight is when it matters most.
 enum StaleAlert {
     static let after: TimeInterval = 20 * 60
+    /// One more alert when the last reading was low and nothing has come since.
+    static let repeatAfter: TimeInterval = 40 * 60
     private static let sentKey = "staleAlert.sentFor"
+    private static let repeatedKey = "staleAlert.repeatedFor"
     private static let notificationId = "glucose-stale"
 
     /// Whether an alert should go out for this reading at `now`.
@@ -498,6 +501,32 @@ enum StaleAlert {
         return alreadySentFor != snapshot.current.date.timeIntervalSince1970
     }
 
+    /// The second alert: only after the first went out for this same reading,
+    /// only if that reading was low, and only once.
+    static func isRepeatDue(_ snapshot: GlucoseSnapshot, now: Date, alreadySentFor: Double?, repeatedFor: Double?) -> Bool {
+        let stamp = snapshot.current.date.timeIntervalSince1970
+        guard alreadySentFor == stamp, repeatedFor != stamp,
+              snapshot.current.mgdl < snapshot.targetLow,
+              now.timeIntervalSince(snapshot.current.date) > repeatAfter else { return false }
+        return isDue(snapshot, now: now, alreadySentFor: nil)
+    }
+
+    /// What to do with the no-data alert once readings arrive again.
+    enum Recovery: Equatable {
+        /// Back in range: swap the alert for a quiet note.
+        case backInRange
+        /// Back out of range: just clear it; the low or high alert takes over.
+        case clear
+    }
+
+    /// Nil while there's nothing to recover from or readings are still missing.
+    static func recovery(_ snapshot: GlucoseSnapshot, now: Date, alreadySentFor: Double?) -> Recovery? {
+        guard let sent = alreadySentFor, snapshot.current.date.timeIntervalSince1970 > sent,
+              !snapshot.isStale(at: now) else { return nil }
+        let range = GlucoseRange(snapshot.current.mgdl, low: snapshot.targetLow, high: snapshot.targetHigh)
+        return range == .inRange ? .backInRange : .clear
+    }
+
     /// The alert title. A last reading out of range is named up front: going
     /// quiet while low is the case that matters most.
     static func title(minutes: Int, snapshot: GlucoseSnapshot) -> String {
@@ -510,16 +539,39 @@ enum StaleAlert {
     static func check(_ snapshot: GlucoseSnapshot?, watchOffline: Bool, now: Date = .now) async {
         guard let snapshot, UserSettings.alertsEnabled, UserSettings.staleAlertEnabled else { return }
         let defaults = AppGroup.defaults
-        guard isDue(snapshot, now: now, alreadySentFor: defaults.object(forKey: sentKey) as? Double) else { return }
-        defaults.set(snapshot.current.date.timeIntervalSince1970, forKey: sentKey)
-        Diagnostics.log(.alert, "No-data alert sent · last reading \(snapshot.current.date.formatted(date: .omitted, time: .shortened))" + (watchOffline ? " · watch offline" : ""))
-
+        let sentFor = defaults.object(forKey: sentKey) as? Double
+        let center = UNUserNotificationCenter.current()
         let unit = AppGroup.unit
+
+        if let recovery = recovery(snapshot, now: now, alreadySentFor: sentFor) {
+            defaults.removeObject(forKey: sentKey)
+            defaults.removeObject(forKey: repeatedKey)
+            center.removeDeliveredNotifications(withIdentifiers: [notificationId])
+            Diagnostics.log(.alert, "Readings back after no-data alert")
+            guard recovery == .backInRange else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "Readings are back"
+            content.body = "\(unit.format(snapshot.current.mgdl)) \(unit.label) \(snapshot.current.trend.arrow)"
+            content.interruptionLevel = .passive
+            content.threadIdentifier = "glucose"
+            try? await center.add(UNNotificationRequest(identifier: notificationId, content: content, trigger: nil))
+            return
+        }
+
+        let first = isDue(snapshot, now: now, alreadySentFor: sentFor)
+        let again = !first && isRepeatDue(snapshot, now: now, alreadySentFor: sentFor,
+                                          repeatedFor: defaults.object(forKey: repeatedKey) as? Double)
+        guard first || again else { return }
+        defaults.set(snapshot.current.date.timeIntervalSince1970, forKey: again ? repeatedKey : sentKey)
+        Diagnostics.log(.alert, (again ? "No-data alert repeated" : "No-data alert sent") + " · last reading \(snapshot.current.date.formatted(date: .omitted, time: .shortened))" + (watchOffline ? " · watch offline" : ""))
+
         let minutes = Int(now.timeIntervalSince(snapshot.current.date) / 60)
         let last = "Last: \(unit.format(snapshot.current.mgdl)) \(unit.label) at \(snapshot.current.date.formatted(date: .omitted, time: .shortened))."
         let content = UNMutableNotificationContent()
         content.title = title(minutes: minutes, snapshot: snapshot)
-        if let problem = ConnectionHealth.problem, problem != .network {
+        if again {
+            content.body = "Still no readings since a low. Check with a fingerstick if you can. \(last)"
+        } else if let problem = ConnectionHealth.problem, problem != .network {
             content.body = "\(problem.title). \(problem.message) \(last)"
         } else {
             content.body = watchOffline
@@ -529,6 +581,6 @@ enum StaleAlert {
         content.sound = .default
         content.threadIdentifier = "glucose"
         let request = UNNotificationRequest(identifier: notificationId, content: content, trigger: nil)
-        try? await UNUserNotificationCenter.current().add(request)
+        try? await center.add(request)
     }
 }

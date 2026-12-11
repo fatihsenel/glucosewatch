@@ -51,6 +51,17 @@ struct GlucoseProvider: TimelineProvider {
                 if late > now { moments.append(late) }
             }
             if let closeWatch { moments.append(closeWatch.addingTimeInterval(1)) }
+            // While readings are missing, one entry a minute until the next
+            // reload, so the outage age on the face keeps counting up.
+            if let snapshot {
+                var t = max(now, snapshot.current.date.addingTimeInterval(GlucoseSnapshot.staleAfter + 1))
+                    .addingTimeInterval(60)
+                while t < now.addingTimeInterval(reloadInterval) {
+                    moments.append(t)
+                    t.addTimeInterval(60)
+                }
+            }
+            if let flip = NightComplication.nextSwitch(after: now, within: reloadInterval) { moments.append(flip) }
             let entries = moments.sorted().map { moment in
                 entry(at: moment, snapshot: snapshot, closeWatchEndsAt: closeWatch.flatMap { $0 > moment ? $0 : nil })
             }
@@ -165,7 +176,11 @@ struct GlucoseComplicationView: View {
                 .accessibilityValue(signal.spoken)
 
         case .accessoryInline:
-            Text("\(value) \(s.current.trend.arrow) · \(s.current.date, style: .time)")
+            if case .lost(let minutes, _) = signal {
+                Text("\(value) · no data \(ReadingAge.outage(Double(minutes * 60)))")
+            } else {
+                Text("\(value) \(s.current.trend.arrow) · \(s.current.date, style: .time)")
+            }
 
         default: // .accessoryRectangular
             VStack(alignment: .leading, spacing: 0) {
@@ -203,6 +218,41 @@ private struct ReadingAgeText: View {
     }
 }
 
+/// Night look on the watch face, matching the app: during the night hours with
+/// Night look on, full-colour complications turn dim, or dim red with the
+/// red-only option. Tinted faces keep their own colours.
+struct NightComplication: ViewModifier {
+    let date: Date
+    /// Set by the complication screenshots: draw the red look regardless.
+    var forcedRed = false
+    @Environment(\.widgetRenderingMode) private var mode
+
+    func body(content: Content) -> some View {
+        let night = forcedRed || (mode == .fullColor && UserSettings.nightLook && AlertLimits.isNight(date))
+        let red = night && (forcedRed || UserSettings.nightRed)
+        content
+            .grayscale(red ? 1 : 0)
+            .colorMultiply(red ? Color(red: 1, green: 0.22, blue: 0.12) : .white)
+            .opacity(night ? 0.8 : 1)
+    }
+
+    /// The next time the night look switches on or off within `window`, if any.
+    static func nextSwitch(after now: Date, within window: TimeInterval, calendar: Calendar = .current) -> Date? {
+        let (start, end) = NightSummary.hours
+        guard start != end else { return nil }
+        return [start, end].compactMap { hour in
+            calendar.nextDate(after: now, matching: DateComponents(hour: hour, minute: 0, second: 5),
+                              matchingPolicy: .nextTime)
+        }
+        .filter { $0.timeIntervalSince(now) < window }
+        .min()
+    }
+}
+
+extension View {
+    func nightFace(_ date: Date) -> some View { modifier(NightComplication(date: date)) }
+}
+
 extension GlucoseSnapshot {
     var widgetColor: Color {
         ColorTheme.current.color(GlucoseRange(current.mgdl, low: targetLow, high: targetHigh))
@@ -213,6 +263,7 @@ struct GlucoseComplication: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "GlucoseComplication", provider: GlucoseProvider()) { entry in
             GlucoseComplicationView(entry: entry)
+                .nightFace(entry.date)
                 .widgetURL(DeepLink.hero)
                 .containerBackground(for: .widget) { Color.clear }
         }
@@ -230,6 +281,7 @@ struct GlucoseGaugeWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "GlucoseGauge", provider: GlucoseProvider()) { entry in
             GlucoseGaugeView(entry: entry)
+                .nightFace(entry.date)
                 .widgetURL(DeepLink.hero)
                 .containerBackground(for: .widget) { Color.clear }
         }
@@ -368,6 +420,7 @@ struct GlucoseChartWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "GlucoseChart", provider: GlucoseProvider()) { entry in
             GlucoseChartView(entry: entry)
+                .nightFace(entry.date)
                 .widgetURL(DeepLink.history)
                 .containerBackground(for: .widget) {
                     LinearGradient(colors: [Color(red: 0.08, green: 0.12, blue: 0.20), .black],
@@ -458,6 +511,7 @@ struct GlucoseOverviewWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "GlucoseOverview", provider: GlucoseProvider()) { entry in
             GlucoseOverviewView(entry: entry)
+                .nightFace(entry.date)
                 .widgetURL(DeepLink.history)
                 .containerBackground(for: .widget) {
                     LinearGradient(colors: [Color(red: 0.08, green: 0.12, blue: 0.20), .black],
@@ -599,6 +653,7 @@ struct GlucoseStatusWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "GlucoseStatus", provider: GlucoseProvider()) { entry in
             GlucoseStatusView(entry: entry)
+                .nightFace(entry.date)
                 .widgetURL(DeepLink.hero)
                 .containerBackground(for: .widget) {
                     LinearGradient(colors: [(entry.snapshot?.widgetColor ?? .gray).opacity(0.35), .black],
@@ -655,8 +710,12 @@ struct GlucoseStatusView: View {
             }
             .foregroundStyle(.cyan)
         } else if stale {
-            Label("No new readings", systemImage: "antenna.radiowaves.left.and.right.slash")
-                .foregroundStyle(.orange)
+            let age = ReadingAge.outage(entry.date.timeIntervalSince(s.current.date))
+            ViewThatFits(in: .horizontal) {
+                Label("No new readings · \(age)", systemImage: "antenna.radiowaves.left.and.right.slash")
+                Label("No data · \(age)", systemImage: "antenna.radiowaves.left.and.right.slash")
+            }
+            .foregroundStyle(.orange)
         } else if let minutes = entry.minutesToLow {
             Label("Low in ~\(minutes) min", systemImage: "arrow.down.right.circle.fill")
                 .foregroundStyle(ColorTheme.current.low)
@@ -755,6 +814,7 @@ struct RangeWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "GlucoseTimeInRange", provider: RangeProvider()) { entry in
             RangeWidgetView(entry: entry)
+                .nightFace(entry.date)
                 .widgetURL(DeepLink.stats)
                 .containerBackground(for: .widget) { Color.clear }
         }
@@ -866,6 +926,7 @@ struct SparklineWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "GlucoseSparkline", provider: GlucoseProvider()) { entry in
             SparklineView(entry: entry)
+                .nightFace(entry.date)
                 .widgetURL(DeepLink.history)
                 .containerBackground(for: .widget) { Color.clear }
         }
@@ -934,6 +995,7 @@ struct ForecastRingWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "GlucoseForecastRing", provider: GlucoseProvider()) { entry in
             ForecastRingView(entry: entry)
+                .nightFace(entry.date)
                 .widgetURL(DeepLink.history)
                 .containerBackground(for: .widget) { Color.clear }
         }

@@ -32,8 +32,11 @@ final class ComplicationShots: XCTestCase {
         let sensor = SensorEntry(date: .now, sensor: base.sensor)
         let mosaic = MosaicEntry(date: .now, days: sampleWeek(), low: 70, high: 180)
 
-        for (label, value) in [("normal", 120.0), ("low", 62.0), ("high", 245.0)] {
-            let entry = provider.entry(at: .now, snapshot: pinned(base, to: value), closeWatchEndsAt: nil)
+        // stale: no reading for 25 min (the outage age counts up); night: the red look.
+        for (label, value, age) in [("normal", 120.0, 0.0), ("low", 62.0, 0), ("high", 245.0, 0),
+                                    ("stale", 120.0, 25 * 60), ("night", 120.0, 0)] {
+            let entry = provider.entry(at: .now.addingTimeInterval(age), snapshot: pinned(base, to: value), closeWatchEndsAt: nil)
+            let night = label == "night"
             for size in sizes {
                 let out = URL(fileURLWithPath: dir).appendingPathComponent("complications/\(size.mm)")
                 try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
@@ -61,6 +64,7 @@ final class ComplicationShots: XCTestCase {
                     ]
                 }
                 for (name, frame, view) in views {
+                    let view = night ? AnyView(view.modifier(NightComplication(date: .now, forcedRed: true))) : view
                     try write(view, frame: frame, to: out.appendingPathComponent("\(name)-\(label).png"))
                 }
             }

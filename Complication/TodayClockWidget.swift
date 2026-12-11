@@ -45,6 +45,18 @@ struct TrendOrSignal: View {
         if signal.isOK {
             Image(systemName: snapshot.current.trend.symbolName)
                 .font(.system(size: size, weight: .heavy))
+        } else if case .lost(let minutes, _) = signal {
+            // How long readings have been missing, counting up between reloads.
+            HStack(spacing: 1) {
+                Image(systemName: SignalCheck.State.icon)
+                    .font(.system(size: size * 0.8, weight: .bold))
+                Text(ReadingAge.outage(Double(minutes * 60)))
+                    .font(.system(size: size, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .foregroundStyle(signal.color)
         } else {
             Image(systemName: SignalCheck.State.icon)
                 .font(.system(size: size, weight: .bold))
@@ -66,6 +78,7 @@ struct TodayClockWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "GlucoseTodayClock", provider: GlucoseProvider()) { entry in
             TodayClockView(entry: entry)
+                .nightFace(entry.date)
                 .widgetURL(DeepLink.stats)
                 .containerBackground(for: .widget) { Color.clear }
         }
