@@ -40,7 +40,7 @@ SIZES="${*:-40 46}"
 STYLES="$(echo "${STYLES:-ring,bold,thin,number,glance}" | tr ',' ' ')"
 # Glucose states: the number's width and the dial's markers change with them.
 # Also the real-life states that add rings, badges and banners around the dial.
-STATES="${STATES:-main|DEMO_VALUE=120 low|DEMO_VALUE=62 high|DEMO_VALUE=245 treatment|DEMO_VALUE=62,TREATMENT_DEMO=1 stale|SIGNAL_DEMO=25 warmup|WARMUP_DEMO=1 ready|READY_DEMO=1 gap|GAP_DEMO=1}"
+STATES="${STATES:-main|DEMO_VALUE=120 low|DEMO_VALUE=62 high|DEMO_VALUE=245 treatment|DEMO_VALUE=62,TREATMENT_DEMO=1 stale|SIGNAL_DEMO=25 warmup|WARMUP_DEMO=1 ready|READY_DEMO=1 gap|GAP_DEMO=1 nonew|SIGNAL_DEMO=25,FETCH_AGE=25 night|DEMO_VALUE=120,NIGHT_DEMO=red nightlow|DEMO_VALUE=62,NIGHT_DEMO=red}"
 
 if [ -z "${NO_BUILD:-}" ]; then
   echo "Building..."

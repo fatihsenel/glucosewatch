@@ -454,6 +454,9 @@ struct HeroPage: View {
                         }
                         if share { OnBoardPill(insulin: insulin, carbs: carbs, compact: true).glanceBacked(glance) }
                     }
+                    // At the bottom edge: measured inside the rounded corners, so a
+                    // long notice switches to its short form instead of being cut.
+                    .padding(.horizontal, 14)
                 } else if let endsAt = closeWatch.endsAt, endsAt > context.date {
                     HStack(spacing: 4) {
                         CloseWatchPill(endsAt: endsAt).glanceBacked(glance)

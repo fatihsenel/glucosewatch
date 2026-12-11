@@ -28,6 +28,10 @@ final class Logic2Tests: XCTestCase {
         // Readings past the assumed end mean the sensor outlived it, so a gap is real.
         let outlived = SensorInfo(serial: nil, activated: now.addingTimeInterval(-15 * 86_400))
         check("readings past the sensor's end: alert", StaleAlert.isDue(snap(old, sensor: outlived), now: now, alreadySentFor: nil))
+        check("stale title, in range", StaleAlert.title(minutes: 25, snapshot: snap(old)) == "No glucose data for 25 min")
+        check("stale title, last low", StaleAlert.title(minutes: 25, snapshot: snap(r(62, 25))) == "No data for 25 min · last reading low")
+        check("stale title, last high", StaleAlert.title(minutes: 25, snapshot: snap(r(240, 25))) == "No data for 25 min · last reading high")
+        check("stale title, at the low limit is in range", StaleAlert.title(minutes: 25, snapshot: snap(r(70, 25))) == "No glucose data for 25 min")
 
         // Bucketing: one hour of 1-min lows + 6 h of 15-min in-range
         var mixed: [GlucoseReading] = []

@@ -144,7 +144,8 @@ struct MockGlucoseService: GlucoseProviding {
             targetHigh: 180,
             // DEMO_NAME="…": a real-length name instead of "Demo".
             patientName: Self.demoSwitch("DEMO_NAME") ?? "Demo",
-            fetchedAt: now,
+            // FETCH_AGE=20: the server was last reached 20 minutes ago ("No new readings").
+            fetchedAt: now.addingTimeInterval(-60 * (Double(Self.demoSwitch("FETCH_AGE") ?? "") ?? 0)),
             accountTargetLow: 70,
             accountTargetHigh: 180,
             sensor: SensorInfo(serial: warmup ? "DEMO000001" : ready ? "DEMO000002" : "DEMO000000",

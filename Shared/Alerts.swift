@@ -498,6 +498,15 @@ enum StaleAlert {
         return alreadySentFor != snapshot.current.date.timeIntervalSince1970
     }
 
+    /// The alert title. A last reading out of range is named up front: going
+    /// quiet while low is the case that matters most.
+    static func title(minutes: Int, snapshot: GlucoseSnapshot) -> String {
+        let mgdl = snapshot.current.mgdl
+        if mgdl < snapshot.targetLow { return "No data for \(minutes) min · last reading low" }
+        if mgdl > snapshot.targetHigh { return "No data for \(minutes) min · last reading high" }
+        return "No glucose data for \(minutes) min"
+    }
+
     static func check(_ snapshot: GlucoseSnapshot?, watchOffline: Bool, now: Date = .now) async {
         guard let snapshot, UserSettings.alertsEnabled, UserSettings.staleAlertEnabled else { return }
         let defaults = AppGroup.defaults
@@ -509,7 +518,7 @@ enum StaleAlert {
         let minutes = Int(now.timeIntervalSince(snapshot.current.date) / 60)
         let last = "Last: \(unit.format(snapshot.current.mgdl)) \(unit.label) at \(snapshot.current.date.formatted(date: .omitted, time: .shortened))."
         let content = UNMutableNotificationContent()
-        content.title = "No glucose data for \(minutes) min"
+        content.title = title(minutes: minutes, snapshot: snapshot)
         if let problem = ConnectionHealth.problem, problem != .network {
             content.body = "\(problem.title). \(problem.message) \(last)"
         } else {

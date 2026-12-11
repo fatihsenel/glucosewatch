@@ -113,8 +113,8 @@ required header. Compare with a maintained client such as
 - `Tools/layout-shots` – screenshots every main state on every watch size, with
   the rounded corners masked, plus every complication at each size, into
   `Tools/.build/shots/index.html`.
-- `Tools/style-check` – launches every dial style in eight states (normal,
-  low, high, treatment, no signal, warm-up…) on the 40 and 46 mm simulators,
+- `Tools/style-check` – launches every dial style in eleven states (normal,
+  low, high, treatment, no signal, red night look, warm-up…) on the 40 and 46 mm simulators,
   or the sizes given, and fails if one keeps the CPU busy or quits (build 18
   froze on two styles). Sizes run side by side, each split across two
   simulators. `Tools/release` runs it on 46 and 49 mm first.
