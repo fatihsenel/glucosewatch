@@ -1190,6 +1190,8 @@ struct BadgesCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var earned: [Badge: Date] = [:]
     @State private var shown = false
+    /// Bumped whenever the medals pop in: a streak of light crosses each earned one.
+    @State private var gleam = 0
 
     // Always drawn (locked until the history loads), so the load task runs.
     var body: some View {
@@ -1213,6 +1215,7 @@ struct BadgesCard: View {
                     ForEach(Array(Badge.allCases.enumerated()), id: \.element) { i, badge in
                         let has = earned[badge] != nil
                         Medal(badge: badge, earned: has)
+                            .shimmerSweep(trigger: has ? gleam : 0, delay: 0.35 + Double(i) * 0.08, duration: 0.7)
                             .frame(width: 34, height: 40)
                             .scaleEffect(has && !shown ? 0.3 : 1)
                             .opacity(has && !shown ? 0 : 1)
@@ -1240,6 +1243,7 @@ struct BadgesCard: View {
                 shown = false
                 if reduceMotion { shown = true } else {
                     withAnimation { shown = true }
+                    gleam += 1
                 }
             }
         }
@@ -1265,6 +1269,7 @@ struct BadgesCard: View {
         earned = result
         if reduceMotion { shown = true } else {
             withAnimation { shown = true }
+            gleam += 1
         }
     }
 }

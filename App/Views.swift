@@ -86,6 +86,8 @@ struct RootView: View {
                 var now = store.nightLook && AlertLimits.isNight(.now)
                 #if DEBUG
                 if ["1", "red"].contains(ProcessInfo.processInfo.environment["NIGHT_DEMO"]) { now = true }
+                // NIGHT_DEMO=0: the day look even during the night hours.
+                if ProcessInfo.processInfo.environment["NIGHT_DEMO"] == "0" { now = false }
                 #endif
                 if now != night { night = now }
                 try? await Task.sleep(for: .seconds(60))

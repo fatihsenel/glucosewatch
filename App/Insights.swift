@@ -85,17 +85,19 @@ struct StatsPage: View {
                 }
 
                 if let stats {
-                    HStack(alignment: .firstTextBaseline) {
-                        CountUpPercent(value: Int((stats.share(.inRange) * 100).rounded()))
-                            .scaledFont(size: 34, weight: .heavy, design: .rounded)
-                            .foregroundStyle(GlucoseRange.inRange.color.gradient)
-                        Text("in range")
-                            .scaledFont(size: 13, weight: .semibold)
-                            .foregroundStyle(.secondary)
+                    // Side by side when the band names fit; otherwise the legend goes below.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) {
+                            RangeDonut(stats: stats)
+                                .frame(width: 70, height: 70)
+                            DonutLegend(stats: stats)
+                        }
+                        VStack(spacing: 6) {
+                            RangeDonut(stats: stats)
+                                .frame(width: 80, height: 80)
+                            BandLegend(stats: stats)
+                        }
                     }
-
-                    BandBar(stats: stats).frame(height: 10)
-                    BandLegend(stats: stats)
 
                     HStack(spacing: 6) {
                         StatTile(title: "AVG", value: unit.format(stats.mean),
@@ -522,9 +524,10 @@ struct CardTops: PreferenceKey {
 }
 
 extension View {
-    /// Reports this card's top edge, so a scroll can settle on it.
+    /// Reports this card's top edge, so a scroll can settle on it, and gives it
+    /// a little depth as it moves past the screen edges.
     func cardTop() -> some View {
-        background(GeometryReader { geo in
+        modifier(CardDepth()).background(GeometryReader { geo in
             Color.clear.preference(key: CardTops.self, value: [geo.frame(in: .named(CardSnap.space)).minY])
         })
     }

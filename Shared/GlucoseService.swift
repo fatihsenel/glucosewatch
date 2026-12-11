@@ -130,13 +130,16 @@ struct MockGlucoseService: GlucoseProviding {
         .filter { signalLoss <= 0 || $0.date <= now.addingTimeInterval(-signalLoss * 60) }
         let v = value(at: currentDate)
         let slope = (v - value(at: currentDate.addingTimeInterval(-900))) / 15 // mg/dL per min
-        let trend: Trend = switch slope {
+        // DEMO_TREND=5: force the sensor's arrow (1 falling fast … 5 rising fast).
+        let forced = Int(Self.demoSwitch("DEMO_TREND") ?? "").flatMap(Trend.init(rawValue:))
+        let measured: Trend = switch slope {
         case ..<(-2): .fallingFast
         case ..<(-1): .falling
         case ...1: .stable
         case ...2: .rising
         default: .risingFast
         }
+        let trend = forced ?? measured
         return GlucoseSnapshot(
             current: GlucoseReading(mgdl: v.rounded(), trend: trend, date: currentDate, isHigh: v > 180, isLow: v < 70),
             history: history,

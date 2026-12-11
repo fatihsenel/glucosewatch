@@ -380,6 +380,11 @@ struct HeroPage: View {
                 let ringTreatment = plain ? nil : store.treatment
                 DialBox(fixed: !plain) { ZStack {
                     if !plain {
+                        // Under the dial, so the markers stay on top of the stream.
+                        if !stale {
+                            DialFlow(mgdl: snapshot.current.mgdl, trend: snapshot.current.trend,
+                                     lineWidth: dialStyle == .bold ? 15 : dialStyle == .thin ? 4 : 9)
+                        }
                         GlucoseDial(snapshot: snapshot, tint: tint, style: dialStyle, stale: stale,
                                     recent: snapshot.history.filter {
                                         $0.date >= snapshot.current.date.addingTimeInterval(-GlucoseDial.tailWindow)
@@ -388,6 +393,8 @@ struct HeroPage: View {
                                                          now: context.date)?.last?.mgdl)
                             // Old news while readings are missing: faded, so the gap reads first.
                             .opacity(stale ? 0.35 : 1)
+                            // A streak of light across the dial on getting back into range.
+                            .shimmerSweep(trigger: backPulse, delay: 0.3, duration: 1.1, width: 0.22)
                     }
                     if !plain && ringTreatment == nil && !stale {
                         NextReadingTick(snapshot: snapshot, style: dialStyle, now: context.date)
@@ -1313,6 +1320,26 @@ struct ChartPage: View {
                     .interpolationMethod(.catmullRom)
                     .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round))
                     .foregroundStyle(.white.opacity(0.28))
+                }
+
+                // The last hour glows softly, brightening toward now, so the
+                // latest stretch stands out from the rest of the day.
+                if isLive, let last = segments.last?.last {
+                    let glowColor = snapshot.range(of: last).color
+                    let lit = segments.last!.filter { $0.date >= last.date.addingTimeInterval(-3600) }
+                    if lit.count > 1 {
+                        ForEach([(14.0, 0.18), (7.0, 0.35)], id: \.0) { width, strength in
+                            ForEach(lit, id: \.date) { reading in
+                                LineMark(x: .value("Time", reading.date),
+                                         y: .value("Glucose", unit.convert(reading.mgdl)),
+                                         series: .value("Series", "glow \(width)"))
+                                    .interpolationMethod(.catmullRom)
+                                    .lineStyle(StrokeStyle(lineWidth: width, lineCap: .round))
+                                    .foregroundStyle(LinearGradient(colors: [glowColor.opacity(0), glowColor.opacity(strength)],
+                                                                    startPoint: .leading, endPoint: .trailing))
+                            }
+                        }
+                    }
                 }
 
                 ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in

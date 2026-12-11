@@ -887,6 +887,7 @@ struct HeroBackground: ViewModifier {
             content.containerBackground(for: .tabView) {
                 ZStack {
                     AppBackground()
+                    HeroMesh(tint: tint)
                     LinearGradient(stops: [.init(color: tint.opacity(0.38), location: 0),
                                            .init(color: tint.opacity(0.1), location: 0.45),
                                            .init(color: sky.color.opacity(sky.strength), location: 0.78),
