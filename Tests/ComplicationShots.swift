@@ -54,6 +54,19 @@ final class ComplicationShots: XCTestCase {
                     ("forecast-circular", circle, AnyView(ForecastRingView(entry: entry))),
                     ("today-clock-circular", circle, AnyView(TodayClockView(entry: entry))),
                 ]
+                if #available(watchOS 26.0, *) {
+                    let treating = label == "low"
+                        ? LowTreatment.Active(startedAt: .now.addingTimeInterval(-300),
+                                              recheckAt: .now.addingTimeInterval(600), eventId: nil)
+                        : nil
+                    let moment = MomentEntry(date: entry.date, moment: treating != nil ? .treatment : nil,
+                                             snapshot: entry.snapshot, unit: entry.unit, minutesToLow: nil,
+                                             treatment: treating, meal: nil)
+                    views.append(("moment-stack", CGSize(width: size.rect.width, height: size.rect.height + 8),
+                                  AnyView(MomentView(entry: moment).padding(6)
+                                    .background(LinearGradient(colors: [(entry.snapshot?.widgetColor ?? .gray).opacity(0.35), .black],
+                                                               startPoint: .top, endPoint: .bottom)))))
+                }
                 // The reading doesn't change these; draw them once.
                 if label == "normal" {
                     views += [

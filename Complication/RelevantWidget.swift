@@ -84,7 +84,9 @@ struct GlucoseMomentWidget: Widget {
                 .nightFace(entry.date)
                 .widgetURL(DeepLink.history)
                 .containerBackground(for: .widget) {
-                    LinearGradient(colors: [(entry.snapshot?.widgetColor ?? .gray).opacity(0.35), .black],
+                    // Grey while readings are missing: the colour would be old news.
+                    let stale = entry.snapshot?.isStale(at: entry.date) ?? true
+                    LinearGradient(colors: [(stale ? .gray : entry.snapshot?.widgetColor ?? .gray).opacity(0.35), .black],
                                    startPoint: .top, endPoint: .bottom)
                 }
         }
@@ -107,10 +109,15 @@ struct MomentView: View {
             let floor = min(values.min() ?? 0, entry.unit.convert(s.targetLow)) - entry.unit.convert(10)
             let ceiling = max(values.max() ?? 0, entry.unit.convert(s.targetHigh)) + entry.unit.convert(10)
 
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 3) {
+                // The moment as a chip: what this card is about, at a glance.
                 header(s, stale: stale)
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(.white.opacity(0.12)))
                 HStack(alignment: .center, spacing: 6) {
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(alignment: .firstTextBaseline, spacing: 2) {
@@ -120,9 +127,10 @@ struct MomentView: View {
                             Image(systemName: s.current.trend.symbolName)
                                 .font(.system(size: 12, weight: .black))
                         }
-                        Text(s.current.date, style: .time)
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(stale ? .orange : .secondary)
+                        Text(stale ? "Last \(s.current.date.formatted(date: .omitted, time: .shortened))"
+                                   : ReadingAge.short(entry.date.timeIntervalSince(s.current.date)))
+                            .font(.system(size: 10, weight: .medium, design: .rounded))
+                            .foregroundStyle(.secondary)
                     }
                     .foregroundStyle(tint)
                     .fixedSize()
@@ -132,6 +140,13 @@ struct MomentView: View {
                                       yEnd: .value("High", entry.unit.convert(s.targetHigh)))
                             .foregroundStyle(ColorTheme.current.inRange.opacity(0.18))
                         GapLine(points: points, width: 2, tint: tint) { entry.unit.convert($0) }
+                        // Where it is now: the end of the line, ringed.
+                        PointMark(x: .value("Time", s.current.date), y: .value("Glucose", entry.unit.convert(s.current.mgdl)))
+                            .symbolSize(40)
+                            .foregroundStyle(tint)
+                        PointMark(x: .value("Time", s.current.date), y: .value("Glucose", entry.unit.convert(s.current.mgdl)))
+                            .symbolSize(12)
+                            .foregroundStyle(.black)
                         if let meal = entry.meal, meal.date >= since {
                             RuleMark(x: .value("Meal", meal.date))
                                 .foregroundStyle(.orange.opacity(0.7))
@@ -156,7 +171,8 @@ struct MomentView: View {
     private func header(_ s: GlucoseSnapshot, stale: Bool) -> some View {
         let theme = ColorTheme.current
         if stale {
-            Label("No new readings", systemImage: "antenna.radiowaves.left.and.right.slash").foregroundStyle(.orange)
+            Label("No data · \(ReadingAge.outage(entry.date.timeIntervalSince(s.current.date)))",
+                  systemImage: "antenna.radiowaves.left.and.right.slash").foregroundStyle(.orange)
         } else if let t = entry.treatment, entry.moment == .treatment || entry.moment == .low {
             HStack(spacing: 3) {
                 Image(systemName: "timer")

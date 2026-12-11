@@ -315,6 +315,8 @@ struct HeroPage: View {
                                     },
                                     ahead: Forecast.path(current: snapshot.current, recent: Array(store.timeline.suffix(60)),
                                                          now: context.date)?.last?.mgdl)
+                            // Old news while readings are missing: faded, so the gap reads first.
+                            .opacity(stale ? 0.35 : 1)
                     }
                     if !plain && ringTreatment == nil && !stale {
                         NextReadingTick(snapshot: snapshot, style: dialStyle, now: context.date)
@@ -332,11 +334,37 @@ struct HeroPage: View {
                     let outer: CGFloat = plain ? 0 : ringTreatment != nil ? 11 : 4
                     let designed: CGFloat = glance ? 76 : dialStyle == .number ? 64 : dialStyle == .bold ? 31
                         : (RingsCard.narrow && ringTreatment != nil) ? 27 : 38
+                    let room = DialNumber.room(plain: plain, dialSide: dialSide, outer: outer, inset: inset)
                     VStack(spacing: 0) {
+                        if stale {
+                            // The gap is the news: how long without data, large; the
+                            // last value small and struck through above it.
+                            let gap = ReadingAge.outage(context.date.timeIntervalSince(snapshot.current.date))
+                            Text(numberText)
+                                .scaledFont(size: DialNumber.size(designed: designed * 0.5, text: numberText, width: room),
+                                            weight: .bold, design: .rounded)
+                                .monospacedDigit()
+                                .foregroundStyle(glance ? AnyShapeStyle(.black.opacity(0.55)) : AnyShapeStyle(.gray))
+                                .strikethrough(true, color: glance ? .black.opacity(0.55) : .gray)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.5)
+                            Text(gap)
+                                .scaledFont(size: DialNumber.size(designed: designed * 0.8, text: gap, width: room),
+                                            weight: .heavy, design: .rounded)
+                                .monospacedDigit()
+                                .foregroundStyle(glance ? AnyShapeStyle(.black) : AnyShapeStyle(Color.orange.gradient))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.4)
+                            if dialSide >= 88 || plain {
+                                Text("without data")
+                                    .scaledFont(size: 10, weight: .semibold, design: .rounded)
+                                    .foregroundStyle(glance ? AnyShapeStyle(.black.opacity(0.6)) : AnyShapeStyle(Color.orange.opacity(0.8)))
+                                    .lineLimit(1)
+                                    .fixedSize()
+                            }
+                        } else {
                         Text(numberText)
-                            .scaledFont(size: DialNumber.size(designed: designed, text: numberText,
-                                                                 width: DialNumber.room(plain: plain, dialSide: dialSide,
-                                                                                            outer: outer, inset: inset)),
+                            .scaledFont(size: DialNumber.size(designed: designed, text: numberText, width: room),
                                         weight: .heavy, design: .rounded)
                             .monospacedDigit()
                             .contentTransition(.numericText(value: snapshot.current.mgdl))
@@ -345,9 +373,10 @@ struct HeroPage: View {
                             .minimumScaleFactor(0.3)
                             .lineLimit(1)
 
+                        }
                         if let ringTreatment {
                             RecheckBadge(recheckAt: ringTreatment.recheckAt, now: context.date)
-                        } else if !glance && dialSide >= 88 && snapshot.current.mgdl >= 75 {
+                        } else if !stale && !glance && dialSide >= 88 && snapshot.current.mgdl >= 75 {
                             // Left out on small dials (40 mm, or squeezed by a banner), and
                             // for lows, whose marker sits just left of where it would be.
                             Text(unit.label)
@@ -410,63 +439,66 @@ struct HeroPage: View {
                 let onBoard = insulin >= 0.05 || carbs >= 1
                 // One row only, so the dial keeps its size. On board stays visible next
                 // to a banner, since insulin on board matters most when a low is coming.
-                if let treatment = store.treatment {
-                    // The climb back: actual readings against a rough expected path.
-                    // Without the dial ring, the countdown (tap to undo) sits in its corner.
-                    HStack(spacing: 4) {
-                        RecoveryChart(treatment: treatment, readings: store.timeline,
-                                      carbs: treatmentCarbs(treatment), low: snapshot.targetLow,
-                                      now: context.date)
-                            .overlay(alignment: .topTrailing) {
-                                if ringTreatment == nil {
-                                    RecheckBadge(recheckAt: treatment.recheckAt, now: context.date)
-                                        .padding(.horizontal, 5)
-                                        .background(Capsule().fill(.black.opacity(0.7)))
-                                        .padding(2)
+                // The bottom row, whichever it is: kept inside the screen's rounded
+                // corners, so a long notice switches to its short form instead of
+                // being cut, and pills line up with the status row above.
+                Group {
+                    if let treatment = store.treatment {
+                        // The climb back: actual readings against a rough expected path.
+                        // Without the dial ring, the countdown (tap to undo) sits in its corner.
+                        HStack(spacing: 4) {
+                            RecoveryChart(treatment: treatment, readings: store.timeline,
+                                          carbs: treatmentCarbs(treatment), low: snapshot.targetLow,
+                                          now: context.date)
+                                .overlay(alignment: .topTrailing) {
+                                    if ringTreatment == nil {
+                                        RecheckBadge(recheckAt: treatment.recheckAt, now: context.date)
+                                            .padding(.horizontal, 5)
+                                            .background(Capsule().fill(.black.opacity(0.7)))
+                                            .padding(2)
+                                    }
                                 }
-                            }
-                        if onBoard { OnBoardPill(insulin: insulin, carbs: carbs, compact: true).glanceBacked(glance) }
-                    }
-                    .frame(height: RingsCard.narrow ? 24 : 28) // short, so the dial keeps its size
-                } else if store.treatment == nil, !stale, snapshot.current.mgdl < snapshot.targetLow {
-                    TreatButton(inverted: glance)
-                        .padding(.horizontal, 16)
-                } else if let notice = StatusNotice.current(snapshot: snapshot, error: error, offline: offline,
-                                                        minutesToLow: minutesToLow, problem: store.connectionProblem,
-                                                        now: context.date) {
-                    // Free-form errors have no short form: they keep the row to themselves.
-                    let share = onBoard && notice.shortText != nil
-                    HStack(spacing: 4) {
-                        if let problem = notice.problem {
-                            NavigationLink(destination: ConnectionProblemView(problem: problem)) {
-                                StatusBanner(notice: notice, compact: share).glanceBacked(glance)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityHint("Shows what to do")
-                        } else if notice.signal {
-                            NavigationLink(destination: SignalHelpView()) {
-                                StatusBanner(notice: notice, compact: share).glanceBacked(glance)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityHint("Shows what to check")
-                        } else {
-                            StatusBanner(notice: notice, compact: share).glanceBacked(glance)
+                            if onBoard { OnBoardPill(insulin: insulin, carbs: carbs, compact: true).glanceBacked(glance) }
                         }
-                        if share { OnBoardPill(insulin: insulin, carbs: carbs, compact: true).glanceBacked(glance) }
+                        .frame(height: RingsCard.narrow ? 24 : 28) // short, so the dial keeps its size
+                    } else if store.treatment == nil, !stale, snapshot.current.mgdl < snapshot.targetLow {
+                        TreatButton(inverted: glance)
+                            .padding(.horizontal, 2)
+                    } else if let notice = StatusNotice.current(snapshot: snapshot, error: error, offline: offline,
+                                                            minutesToLow: minutesToLow, problem: store.connectionProblem,
+                                                            now: context.date) {
+                        // Free-form errors have no short form: they keep the row to themselves.
+                        let share = onBoard && notice.shortText != nil
+                        HStack(spacing: 4) {
+                            if let problem = notice.problem {
+                                NavigationLink(destination: ConnectionProblemView(problem: problem)) {
+                                    StatusBanner(notice: notice, compact: share).glanceBacked(glance)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("Shows what to do")
+                            } else if notice.signal {
+                                NavigationLink(destination: SignalHelpView()) {
+                                    StatusBanner(notice: notice, compact: share).glanceBacked(glance)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("Shows what to check")
+                            } else {
+                                StatusBanner(notice: notice, compact: share).glanceBacked(glance)
+                            }
+                            if share { OnBoardPill(insulin: insulin, carbs: carbs, compact: true).glanceBacked(glance) }
+                        }
+                    } else if let endsAt = closeWatch.endsAt, endsAt > context.date {
+                        HStack(spacing: 4) {
+                            CloseWatchPill(endsAt: endsAt).glanceBacked(glance)
+                            if onBoard { OnBoardPill(insulin: insulin, carbs: carbs, compact: true).glanceBacked(glance) }
+                        }
+                    } else if onBoard {
+                        OnBoardBars(insulin: insulin, carbs: carbs, now: context.date)
+                            .padding(glance ? 5 : 0)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(.black.opacity(glance ? 0.8 : 0)))
                     }
-                    // At the bottom edge: measured inside the rounded corners, so a
-                    // long notice switches to its short form instead of being cut.
-                    .padding(.horizontal, 14)
-                } else if let endsAt = closeWatch.endsAt, endsAt > context.date {
-                    HStack(spacing: 4) {
-                        CloseWatchPill(endsAt: endsAt).glanceBacked(glance)
-                        if onBoard { OnBoardPill(insulin: insulin, carbs: carbs, compact: true).glanceBacked(glance) }
-                    }
-                } else if onBoard {
-                    OnBoardBars(insulin: insulin, carbs: carbs, now: context.date)
-                        .padding(glance ? 5 : 0)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(.black.opacity(glance ? 0.8 : 0)))
                 }
+                .padding(.horizontal, 14)
             }
             // The bottom safe area is mostly empty on the hero; let the dial grow into it.
             .padding(.bottom, 6)
@@ -621,12 +653,14 @@ struct AmbientHero: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, 30)
 
-            if !stale && recent.count >= 3 {
+            // While readings are missing too, greyed: where it was heading before the gap.
+            if recent.count >= 3 {
                 HStack(spacing: 4) {
                     Text("1h")
                         .scaledFont(size: 9, weight: .semibold, design: .rounded)
                         .foregroundStyle(.white.opacity(0.35))
-                    AmbientSparkline(points: recent, snapshot: snapshot, tint: tint)
+                    AmbientSparkline(points: recent, snapshot: snapshot, tint: stale ? .gray : tint)
+                        .opacity(stale ? 0.6 : 1)
                 }
                 .frame(height: 22)
                 .padding(.horizontal, 20)
@@ -636,6 +670,8 @@ struct AmbientHero: View {
                 .scaledFont(size: 13, weight: .medium, design: .rounded)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+                // Inside the rounded corners, so a long line shrinks instead of touching the edge.
+                .padding(.horizontal, 14)
 
             if let share = todayShares {
                 AmbientRangeBar(shares: share)
@@ -1732,6 +1768,27 @@ struct StatusNotice: Equatable {
 }
 
 /// Close watch countdown on the main page, while nothing more urgent is showing.
+/// The hero's pills (status, close watch, on board): one size, padding and
+/// shape, tinted by what they're about.
+struct HeroPill: ViewModifier {
+    let color: Color
+    var fill: Double = 0.15
+
+    func body(content: Content) -> some View {
+        content
+            .scaledFont(size: 10, weight: .semibold, design: .rounded)
+            .lineLimit(1)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .frame(minHeight: 20)
+            .background(Capsule().fill(color.opacity(fill)))
+    }
+}
+
+extension View {
+    func heroPill(_ color: Color, fill: Double = 0.15) -> some View { modifier(HeroPill(color: color, fill: fill)) }
+}
+
 struct CloseWatchPill: View {
     let endsAt: Date
 
@@ -1743,11 +1800,8 @@ struct CloseWatchPill: View {
                 .monospacedDigit()
                 .frame(maxWidth: 44)
         }
-        .scaledFont(size: 10, weight: .semibold, design: .rounded)
         .foregroundStyle(.cyan)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Capsule().fill(Color.cyan.opacity(0.15)))
+        .heroPill(.cyan)
     }
 }
 
@@ -1776,12 +1830,8 @@ struct OnBoardPill: View {
             }
             if !compact { Text("on board").foregroundStyle(.secondary) }
         }
-        .lineLimit(1)
         .fixedSize()
-        .scaledFont(size: 10, weight: .semibold, design: .rounded)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Capsule().fill(.white.opacity(0.1)))
+        .heroPill(.white, fill: 0.1)
         .accessibilityElement(children: .combine)
     }
 }
@@ -1809,11 +1859,8 @@ struct StatusBanner: View {
         } icon: {
             Image(systemName: notice.icon)
         }
-        .scaledFont(size: 10, weight: .semibold, design: .rounded)
         .foregroundStyle(notice.color)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Capsule().fill(notice.color.opacity(0.15)))
+        .heroPill(notice.color)
     }
 }
 
@@ -2088,8 +2135,9 @@ struct HeroStatusRow: View {
                         .rotationEffect(snapshot.current.trend.angle)
                         .foregroundStyle(.gray)
                 }
-                Text("Signal lost").foregroundStyle(.orange)
-                Text("·").foregroundStyle(.orange.opacity(0.7))
+                // The dial already says how long; here, when the last one was.
+                Text("Last at \(snapshot.current.date.formatted(date: .omitted, time: .shortened))")
+                    .foregroundStyle(quiet)
             } else {
                 if showArrow {
                     TrendArrow(trend: snapshot.current.trend, rate: rate)
@@ -2105,12 +2153,14 @@ struct HeroStatusRow: View {
                     Text("·").foregroundStyle(quiet)
                 }
             }
-            let late = SignalCheck.state(snapshot, now: .now) != .ok
-            // Short form so it fits past a minute; ticks each second (the system slows it wrist-down).
-            TimelineView(.periodic(from: snapshot.current.date, by: 1)) { tick in
-                Text(ReadingAge.short(tick.date.timeIntervalSince(snapshot.current.date)))
+            if !stale {
+                let late = SignalCheck.state(snapshot, now: .now) != .ok
+                // Short form so it fits past a minute; ticks each second (the system slows it wrist-down).
+                TimelineView(.periodic(from: snapshot.current.date, by: 1)) { tick in
+                    Text(ReadingAge.short(tick.date.timeIntervalSince(snapshot.current.date)))
+                }
+                .foregroundStyle(late ? AnyShapeStyle(.orange) : quiet)
             }
-            .foregroundStyle(late ? AnyShapeStyle(.orange) : quiet)
         }
         .scaledFont(size: size, weight: .medium, design: .rounded)
         .lineLimit(1)
