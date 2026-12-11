@@ -515,8 +515,9 @@ enum StaleAlert {
     enum Recovery: Equatable {
         /// Back in range: swap the alert for a quiet note.
         case backInRange
-        /// Back out of range: just clear it; the low or high alert takes over.
-        case clear
+        /// Back low or high. If that alert didn't go out this time (cooldown,
+        /// snooze, quiet hours), a note with sound says so instead.
+        case backLow, backHigh
     }
 
     /// Nil while there's nothing to recover from or readings are still missing.
@@ -524,7 +525,11 @@ enum StaleAlert {
         guard let sent = alreadySentFor, snapshot.current.date.timeIntervalSince1970 > sent,
               !snapshot.isStale(at: now) else { return nil }
         let range = GlucoseRange(snapshot.current.mgdl, low: snapshot.targetLow, high: snapshot.targetHigh)
-        return range == .inRange ? .backInRange : .clear
+        switch range {
+        case .inRange: return .backInRange
+        case .low: return .backLow
+        case .high: return .backHigh
+        }
     }
 
     /// The alert title. A last reading out of range is named up front: going
@@ -536,7 +541,8 @@ enum StaleAlert {
         return "No glucose data for \(minutes) min"
     }
 
-    static func check(_ snapshot: GlucoseSnapshot?, watchOffline: Bool, now: Date = .now) async {
+    /// `alertSent`: a low or high alert just went out for this reading.
+    static func check(_ snapshot: GlucoseSnapshot?, watchOffline: Bool, alertSent: Bool = false, now: Date = .now) async {
         guard let snapshot, UserSettings.alertsEnabled, UserSettings.staleAlertEnabled else { return }
         let defaults = AppGroup.defaults
         let sentFor = defaults.object(forKey: sentKey) as? Double
@@ -548,11 +554,16 @@ enum StaleAlert {
             defaults.removeObject(forKey: repeatedKey)
             center.removeDeliveredNotifications(withIdentifiers: [notificationId])
             Diagnostics.log(.alert, "Readings back after no-data alert")
-            guard recovery == .backInRange else { return }
+            // The low or high alert itself says it better.
+            if recovery != .backInRange && alertSent { return }
             let content = UNMutableNotificationContent()
-            content.title = "Readings are back"
+            content.title = switch recovery {
+            case .backInRange: "Readings are back"
+            case .backLow: "Readings are back · still low"
+            case .backHigh: "Readings are back · still high"
+            }
             content.body = "\(unit.format(snapshot.current.mgdl)) \(unit.label) \(snapshot.current.trend.arrow)"
-            content.interruptionLevel = .passive
+            if recovery == .backInRange { content.interruptionLevel = .passive } else { content.sound = .default }
             content.threadIdentifier = "glucose"
             try? await center.add(UNNotificationRequest(identifier: notificationId, content: content, trigger: nil))
             return

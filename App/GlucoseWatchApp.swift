@@ -74,6 +74,7 @@ enum BackgroundRefresh {
         schedule()
         let previous = ReadingCache.load()?.current.date
         var offline = false
+        var alertSent = false
         var outcome: String
         do {
             let snapshot = try await GlucoseService.refreshCache(timeout: 15)
@@ -84,7 +85,7 @@ enum BackgroundRefresh {
                 ? "New reading \(AppGroup.unit.format(snapshot.current.mgdl)) from \(snapshot.current.date.formatted(date: .omitted, time: .shortened))"
                 : "No new reading"
             await importWorkouts()
-            await AlertManager.evaluate(snapshot)
+            alertSent = await AlertManager.evaluate(snapshot) != nil
             await LowTreatment.check(snapshot)
             RelevanceUpdate.refresh(snapshot)
             await MealReminder.sync()
@@ -97,7 +98,7 @@ enum BackgroundRefresh {
             outcome = "Failed: \(Diagnostics.describe(error))"
             Diagnostics.log(.refreshError, "Background: \(Diagnostics.describe(error))")
         }
-        await StaleAlert.check(ReadingCache.load(), watchOffline: offline)
+        await StaleAlert.check(ReadingCache.load(), watchOffline: offline, alertSent: alertSent)
         await DailySummary.postIfDue()
         await NightSummary.postIfDue()
         await WeeklyReport.postIfDue()

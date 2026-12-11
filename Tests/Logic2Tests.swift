@@ -44,8 +44,8 @@ final class Logic2Tests: XCTestCase {
         // Readings back after the alert
         let sentAt = old.date.timeIntervalSince1970
         check("back in range", StaleAlert.recovery(snap(r(120, 1)), now: now, alreadySentFor: sentAt) == .backInRange)
-        check("back low: just clear", StaleAlert.recovery(snap(r(60, 1)), now: now, alreadySentFor: sentAt) == .clear)
-        check("back high: just clear", StaleAlert.recovery(snap(r(250, 1)), now: now, alreadySentFor: sentAt) == .clear)
+        check("back low", StaleAlert.recovery(snap(r(60, 1)), now: now, alreadySentFor: sentAt) == .backLow)
+        check("back high", StaleAlert.recovery(snap(r(250, 1)), now: now, alreadySentFor: sentAt) == .backHigh)
         check("no alert sent: nothing to recover", StaleAlert.recovery(snap(r(120, 1)), now: now, alreadySentFor: nil) == nil)
         check("same reading still: no recovery", StaleAlert.recovery(snap(old), now: now, alreadySentFor: sentAt) == nil)
         // Outage age on complications

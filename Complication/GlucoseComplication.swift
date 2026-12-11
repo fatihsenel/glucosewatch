@@ -62,8 +62,10 @@ struct GlucoseProvider: TimelineProvider {
                 }
             }
             if let flip = NightComplication.nextSwitch(after: now, within: reloadInterval) { moments.append(flip) }
+            let history = HistoryStore.load()
             let entries = moments.sorted().map { moment in
-                entry(at: moment, snapshot: snapshot, closeWatchEndsAt: closeWatch.flatMap { $0 > moment ? $0 : nil })
+                entry(at: moment, snapshot: snapshot, closeWatchEndsAt: closeWatch.flatMap { $0 > moment ? $0 : nil },
+                      history: history)
             }
             // While close watch runs, reload when it ends rather than in 15 minutes.
             let next = min(now.addingTimeInterval(reloadInterval), closeWatch?.addingTimeInterval(2) ?? .distantFuture)
@@ -71,20 +73,23 @@ struct GlucoseProvider: TimelineProvider {
         }
     }
 
-    func entry(at date: Date, snapshot: GlucoseSnapshot?, closeWatchEndsAt: Date?) -> GlucoseEntry {
+    /// `history`: pass it when making many entries, so it's read once.
+    func entry(at date: Date, snapshot: GlucoseSnapshot?, closeWatchEndsAt: Date?,
+               history: [GlucoseReading]? = nil) -> GlucoseEntry {
+        let history = history ?? HistoryStore.load()
         var minutesToLow: Int?
         var forecast: [Forecast.Point] = []
         var rings: DailyRings?
         var today: [GlucoseReading] = []
         if let snapshot {
-            let stored = HistoryStore.load() + [snapshot.current]
+            let stored = history + [snapshot.current]
             rings = DailyRings.today(stored, low: snapshot.targetLow,
                                      high: snapshot.targetHigh, goal: UserSettings.rangeGoal, now: date)
             let midnight = Calendar.current.startOfDay(for: date)
             today = GlucoseStats.bucketed(stored.filter { $0.date >= midnight && $0.date <= date })
         }
         if let snapshot, !snapshot.isStale(at: date) {
-            let recent = HistoryStore.load()
+            let recent = history
             minutesToLow = LowPrediction.minutesToLow(current: snapshot.current, recent: recent,
                                                       low: AlertLimits.limits(snapshot, at: snapshot.current.date).low,
                                                       exercise: LowRisk.at(snapshot.current.date).sensitive)

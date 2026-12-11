@@ -350,6 +350,7 @@ final class GlucoseStore: ObservableObject {
         let started = Date.now
         var record = FetchRecord.load()
         defer { lastFetchAt = .now }
+        var alertSent = false
         do {
             let previous = snapshot?.current.date
             let fresh = try await GlucoseService.refreshCache(force: force)
@@ -363,6 +364,7 @@ final class GlucoseStore: ObservableObject {
                 WidgetCenter.shared.reloadAllTimelines()
             }
             if let alert = await AlertManager.evaluate(fresh) {
+                alertSent = true
                 Haptics.play(alert)
             }
             await LowTreatment.check(fresh)
@@ -402,7 +404,7 @@ final class GlucoseStore: ObservableObject {
             errorMessage = error.localizedDescription
         }
         // Runs after failures too: no data because the watch is offline still counts.
-        await StaleAlert.check(snapshot, watchOffline: isOffline)
+        await StaleAlert.check(snapshot, watchOffline: isOffline, alertSent: alertSent)
     }
 
     // MARK: Account
