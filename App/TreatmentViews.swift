@@ -19,8 +19,9 @@ struct TreatButton: View {
                 Image(systemName: "cube.fill")
                 Text("Treated · \(Int(store.treatmentCarbs)) g")
             }
-            .scaledFont(size: 12, weight: .bold, design: .rounded)
-            .frame(maxWidth: .infinity, minHeight: 26)
+            // Slimmer on small watches, where every point of height goes to the dial.
+            .scaledFont(size: RingsCard.narrow ? 11 : 12, weight: .bold, design: .rounded)
+            .frame(maxWidth: .infinity, minHeight: RingsCard.narrow ? 21 : 26)
             .background(Capsule().fill(inverted ? Color.black.opacity(0.85) : GlucoseRange.low.color))
             .foregroundStyle(inverted ? GlucoseRange.low.color : .black)
         }
@@ -81,8 +82,10 @@ struct RecheckRing: View {
                 .trim(from: 0, to: left)
                 .stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                // Runs down smoothly between the page's 15-second updates.
-                .animation(.linear(duration: 15), value: left)
+                // A short step at each of the page's 15-second updates. A 15-second
+                // linear animation looked smoother but kept the watch redrawing the
+                // ring 60 times a second for the whole recheck wait.
+                .animation(.easeInOut(duration: 0.6), value: left)
         }
         .padding(-9)
         .accessibilityHidden(true)

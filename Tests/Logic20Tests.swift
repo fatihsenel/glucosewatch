@@ -87,6 +87,17 @@ final class Logic20Tests: XCTestCase {
         // What the previous run left behind.
         XCTAssertEqual(AppHealth.previousRun(wasOpen: true, at: t, build: "16")?.kind, .unexpectedExit)
         XCTAssertNil(AppHealth.previousRun(wasOpen: false, at: t, build: "16"))
+        // A launch killed before it finished opening says where it was.
+        let opening = AppHealth.previousRun(wasOpen: true, step: .building, at: t, build: "22")
+        XCTAssertEqual(opening?.title, "Closed while opening, building the screen")
+        XCTAssertEqual(AppHealth.previousRun(wasOpen: true, step: .drawn, at: t, build: "22")?.title,
+                       "Closed while opening, showing the first screen")
+        XCTAssertEqual(AppHealth.previousRun(wasOpen: true, step: .open, at: t, build: "22")?.title,
+                       "Closed unexpectedly while open")
+        // Steps only move forward: a late onAppear doesn't undo "open".
+        XCTAssertTrue(LaunchStep.advances(from: nil, to: .building))
+        XCTAssertTrue(LaunchStep.advances(from: .building, to: .open))
+        XCTAssertFalse(LaunchStep.advances(from: .open, to: .drawn))
 
         // The log keeps the newest `keep` events, oldest first.
         var events: [HealthEvent] = []

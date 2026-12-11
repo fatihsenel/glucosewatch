@@ -70,9 +70,10 @@ Screenshots are from the demo account on a 46 mm simulator. Regenerate with
   unexpected closes (crashes included) and freezes the app noticed itself.
   MetricKit isn't available on watchOS, and watchOS stops apps that install
   crash-signal handlers, so it can't tell a crash from a system kill.
-- Safe mode: if the app closes unexpectedly twice in a row while open, the
-  next launch sets the dial style back to Ring and says so once, so a display
-  setting can't keep the app from starting.
+- Safe mode: if the app closes unexpectedly twice in a row while open or
+  opening, the next launch sets the dial style back to Ring and says so once,
+  so a display setting can't keep the app from starting. A launch that watchOS
+  kills says how far it got ("Closed while opening, building the screen").
 - Eco checking (Settings → Battery): while glucose is steady and well inside
   the range, the open app checks every 5 minutes instead of every minute.
   Diagnostics shows how many fetches it saved today.
@@ -112,9 +113,14 @@ required header. Compare with a maintained client such as
 - `Tools/layout-shots` – screenshots every main state on every watch size, with
   the rounded corners masked, plus every complication at each size, into
   `Tools/.build/shots/index.html`.
-- `Tools/style-check` – launches every dial style in normal, low and high
-  states on the 40 and 46 mm simulators and fails if one keeps the CPU busy
-  or quits (build 18 froze on two styles). `Tools/release` runs it first.
+- `Tools/style-check` – launches every dial style in eight states (normal,
+  low, high, treatment, no signal, warm-up…) on the 40 and 46 mm simulators,
+  or the sizes given, and fails if one keeps the CPU busy or quits (build 18
+  froze on two styles). Sizes run side by side, each split across two
+  simulators. `Tools/release` runs it on 46 and 49 mm first.
+- `Tools/crash-logs` – pulls the watch's crash reports from the connected
+  iPhone and counts them per build and kind (hang while opening, hang while
+  open, crash). `Tools/crash-logs 21` shows build 21 and later.
 - `Tools/changelog` – writes `CHANGELOG.md`, one section per TestFlight build
   (`build-N` tags); `Tools/release` runs it after each upload.
 - `Tools/release` – checks every dial style, bumps the build number, archives and uploads to TestFlight,

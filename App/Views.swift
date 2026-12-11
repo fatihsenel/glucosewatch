@@ -25,7 +25,13 @@ struct RootView: View {
         #endif
     }
 
-    init() { CrashWatch.sceneCreating() }
+    init() {
+        CrashWatch.sceneCreating()
+        #if DEBUG
+        // LAUNCH_HANG=8: stall opening for 8 s, to check what App health records.
+        if let s = Double(ProcessInfo.processInfo.environment["LAUNCH_HANG"] ?? "") { Thread.sleep(forTimeInterval: s) }
+        #endif
+    }
 
     var body: some View {
         Group {
@@ -43,6 +49,7 @@ struct RootView: View {
             .environment(\.rangePatterns, patterns)
         }
         .modifier(DebugTypeSize())
+        .onAppear { CrashWatch.reached(.drawn) }
         // Red only: every colour becomes a shade of dim red, which keeps the eyes
         // used to the dark. The LOW/HIGH label still says the range.
         .grayscale(redOnly ? 1 : 0)

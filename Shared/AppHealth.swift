@@ -27,7 +27,7 @@ struct HealthEvent: Codable, Equatable, Identifiable, Sendable {
 
     var title: String {
         switch kind {
-        case .unexpectedExit: "Closed unexpectedly while open"
+        case .unexpectedExit: detail.map { "Closed while opening, \($0)" } ?? "Closed unexpectedly while open"
         case .hang: String(format: "Froze for %.1f s", seconds ?? 0)
         case .safeMode: "Dial reset to Ring" + (detail.map { " (was \($0))" } ?? "")
         }
@@ -38,6 +38,32 @@ struct HealthEvent: Codable, Equatable, Identifiable, Sendable {
         case .unexpectedExit: "exclamationmark.octagon.fill"
         case .hang: "hourglass"
         case .safeMode: "lifepreserver.fill"
+        }
+    }
+}
+
+/// How far a launch got, saved as it goes, so a launch that watchOS kills
+/// (it allows 10 s to draw the first screen) says where it was stuck.
+enum LaunchStep: String, Codable, Sendable {
+    /// Building the first screen.
+    case building
+    /// First screen built; waiting for it to become active.
+    case drawn
+    /// Fully open.
+    case open
+
+    static func advances(from current: LaunchStep?, to next: LaunchStep) -> Bool {
+        let order: [LaunchStep] = [.building, .drawn, .open]
+        guard let current else { return true }
+        return order.firstIndex(of: next)! > order.firstIndex(of: current)!
+    }
+
+    /// What the app was in the middle of; nil once open.
+    var doing: String? {
+        switch self {
+        case .building: "building the screen"
+        case .drawn: "showing the first screen"
+        case .open: nil
         }
     }
 }
@@ -93,9 +119,11 @@ enum AppHealth {
     }
 
     /// What the previous run left behind, read at launch: a run that was
-    /// still open ended without reaching the background.
-    static func previousRun(wasOpen: Bool, at date: Date, build: String) -> HealthEvent? {
-        wasOpen ? HealthEvent(date: date, kind: .unexpectedExit, build: build) : nil
+    /// still open ended without reaching the background. `step` is how far it
+    /// got: a run killed before it finished opening says what it was doing.
+    static func previousRun(wasOpen: Bool, step: LaunchStep? = nil, at date: Date, build: String) -> HealthEvent? {
+        guard wasOpen else { return nil }
+        return HealthEvent(date: date, kind: .unexpectedExit, build: build, detail: step?.doing)
     }
 
     // MARK: Safe mode

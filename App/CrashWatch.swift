@@ -17,6 +17,7 @@ import Foundation
 ///   user out of the Settings that would change it.
 enum CrashWatch {
     private static let openKey = "appHealth.open"
+    private static let stepKey = "appHealth.launchStep"
     private static let streakKey = "appHealth.exitStreak"
     /// Set when safe mode reset the dial; RootView explains it once.
     static let safeModeNoticeKey = "appHealth.safeModeNotice"
@@ -32,7 +33,9 @@ enum CrashWatch {
     static func start() {
         let defaults = UserDefaults.standard
         let wasOpen = defaults.bool(forKey: openKey)
-        if let event = AppHealth.previousRun(wasOpen: wasOpen, at: .now, build: build) {
+        let step = defaults.string(forKey: stepKey).flatMap(LaunchStep.init(rawValue:))
+        defaults.removeObject(forKey: stepKey)
+        if let event = AppHealth.previousRun(wasOpen: wasOpen, step: step, at: .now, build: build) {
             AppHealth.record(event)
             Diagnostics.log(.info, "Previous run: \(event.title.lowercased())")
         }
@@ -58,12 +61,23 @@ enum CrashWatch {
         guard !sceneMarked else { return }
         sceneMarked = true
         UserDefaults.standard.set(true, forKey: openKey)
+        reached(.building)
+    }
+
+    private static var step: LaunchStep?
+
+    /// Saves how far this launch got (see LaunchStep). Only moves forward: the
+    /// screen's onAppear can come after the scene has already turned active.
+    static func reached(_ next: LaunchStep) {
+        guard LaunchStep.advances(from: step, to: next) else { return }
+        step = next
+        UserDefaults.standard.set(next.rawValue, forKey: stepKey)
     }
 
     /// Open (active or wrist-down) vs. in the background.
     static func setOpen(_ open: Bool) {
         UserDefaults.standard.set(open, forKey: openKey)
-        if open { startWatchdog() } else { stopWatchdog() }
+        if open { reached(.open); startWatchdog() } else { stopWatchdog() }
     }
 
     // MARK: Hangs

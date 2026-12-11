@@ -1,0 +1,103 @@
+#!/bin/bash
+# Pulls the watch's Glucose crash reports from the paired iPhone (they sync
+# there from the watch) and lists them per build: how many, and what kind.
+#   Tools/crash-logs            every report on the phone
+#   Tools/crash-logs 21         only build 21 and later
+#   DEVICE=<udid> Tools/crash-logs   pick the iPhone when several are connected
+# Reports are kept in Tools/.build/crash-logs/ (open one in Xcode or Console
+# for the full stack).
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="$ROOT/Tools/.build/crash-logs"
+SINCE="${1:-0}"
+mkdir -p "$OUT"
+
+DEVICE="${DEVICE:-}"
+if [ -z "$DEVICE" ]; then
+  json="$(mktemp)"
+  xcrun devicectl list devices --json-output "$json" >/dev/null 2>&1 || true
+  DEVICE="$(python3 -I - "$json" <<'EOF'
+import json, sys
+try:
+    devices = json.load(open(sys.argv[1]))["result"]["devices"]
+except Exception:
+    devices = []
+for d in devices:
+    hw, props = d.get("hardwareProperties", {}), d.get("connectionProperties", {})
+    if hw.get("platform") == "iOS" and hw.get("reality") == "physical" \
+            and props.get("tunnelState") != "unavailable":
+        print(hw.get("udid", "")); break
+EOF
+)"
+  rm -f "$json"
+fi
+if [ -z "$DEVICE" ]; then
+  echo "No iPhone connected. Plug it in or join the same Wi-Fi, unlock it, and try again."
+  exit 1
+fi
+
+echo "Reading crash reports from the iPhone..."
+list="$(xcrun devicectl device info files --device "$DEVICE" --domain-type systemCrashLogs 2>&1 || true)"
+files="$(echo "$list" | grep -oE '[^ ]*GlucoseWatch-[0-9-]+\.ips' | sort -u || true)"
+if [ -z "$files" ]; then
+  echo "No Glucose crash reports on the phone."
+  exit 0
+fi
+
+new=0
+while IFS= read -r f; do
+  name="$(basename "$f")"
+  [ -s "$OUT/$name" ] && continue
+  if xcrun devicectl device copy from --device "$DEVICE" --domain-type systemCrashLogs \
+       --source "$f" --destination "$OUT/$name" >/dev/null 2>&1; then
+    new=$((new + 1))
+  fi
+done <<< "$files"
+echo "$new new report(s), kept in Tools/.build/crash-logs/"
+echo
+
+python3 -I - "$OUT" "$SINCE" <<'EOF'
+import json, os, re, sys
+folder, since = sys.argv[1], int(sys.argv[2])
+
+def kind(body):
+    exc = body.get("exception") or {}
+    reasons = " ".join((body.get("termination") or {}).get("reasons") or [])
+    m = re.search(r"([a-z-]+) watchdog transgression", reasons)
+    if m:
+        return {"scene-create": "Hang while opening (took over 10 s)",
+                "scene-update": "Hang while open"}.get(m.group(1), f"Hang ({m.group(1)})")
+    if "0xdead10cc" in reasons.lower():
+        return "Killed holding a file lock in the background"
+    if "jetsam" in reasons.lower() or "memory" in reasons.lower():
+        return "Out of memory"
+    sig = exc.get("signal") or exc.get("type") or "unknown"
+    return f"Crash ({sig})"
+
+rows = []
+for name in sorted(os.listdir(folder)):
+    if not name.endswith(".ips"):
+        continue
+    try:
+        head, body = open(os.path.join(folder, name)).read().split("\n", 1)
+        head, body = json.loads(head), json.loads(body)
+    except Exception:
+        continue
+    build = int(head.get("build_version") or 0)
+    if build < since:
+        continue
+    rows.append((build, head.get("timestamp", "")[:16], kind(body), name))
+
+if not rows:
+    print("No reports" + (f" from build {since} on." if since else "."))
+    sys.exit(0)
+
+for build in sorted({r[0] for r in rows}, reverse=True):
+    group = [r for r in rows if r[0] == build]
+    print(f"Build {build}: {len(group)} report(s), latest {max(r[1] for r in group)}")
+    counts = {}
+    for r in group:
+        counts[r[2]] = counts.get(r[2], 0) + 1
+    for k, n in sorted(counts.items(), key=lambda kv: -kv[1]):
+        print(f"  {n:3d} × {k}")
+EOF

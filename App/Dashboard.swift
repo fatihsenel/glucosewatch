@@ -384,41 +384,24 @@ struct HeroPage: View {
                 .accessibilityValue(stale ? "" : deltaText)
                 .accessibilityAddTraits(.updatesFrequently)
 
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(stale ? Color.orange : ink)
-                        .frame(width: 6, height: 6)
-                        .phaseAnimator([0.35, 1.0]) { dot, phase in
-                            dot.opacity(stale ? 1 : phase)
-                        } animation: { _ in .easeInOut(duration: 1.1) }
-                    if stale {
-                        Text("Signal lost").foregroundStyle(.orange)
-                        Text("·").foregroundStyle(.orange.opacity(0.7))
-                    } else {
-                        TrendArrow(trend: snapshot.current.trend,
-                                   rate: RateCheck.rate(current: snapshot.current, recent: Array(store.timeline.suffix(30))))
-                            .scaledFont(size: 10, weight: .black)
-                            .foregroundStyle(ink)
-                        Text(deltaText)
-                            .monospacedDigit()
-                            .foregroundStyle(ink)
-                        Text("·").foregroundStyle(glance ? AnyShapeStyle(.black.opacity(0.6)) : AnyShapeStyle(.secondary))
-                    }
-                    if glance && !stale {
-                        Text(unit.label).foregroundStyle(.black.opacity(0.6))
-                        Text("·").foregroundStyle(.black.opacity(0.6))
-                    }
-                    let late = SignalCheck.state(snapshot, now: context.date) != .ok
-                    // Short form so it fits past a minute; ticks each second (the system slows it wrist-down).
-                    TimelineView(.periodic(from: snapshot.current.date, by: 1)) { tick in
-                        Text(ReadingAge.short(tick.date.timeIntervalSince(snapshot.current.date)))
-                    }
-                    .foregroundStyle(late ? AnyShapeStyle(.orange)
-                                     : glance ? AnyShapeStyle(.black.opacity(0.6)) : AnyShapeStyle(.secondary))
+                // The fullest version that fits whole, dropping "mg/dL" and then the
+                // arrow, rather than cutting words off with "…". Kept clear of the
+                // screen's rounded corners: with no banner below, this row sits at
+                // the bottom edge, where the corners cut its ends off.
+                let rate = stale ? nil : RateCheck.rate(current: snapshot.current, recent: Array(store.timeline.suffix(30)))
+                let row = { (showUnit: Bool, showArrow: Bool, size: CGFloat) in
+                    HeroStatusRow(snapshot: snapshot, stale: stale, glance: glance, ink: ink, deltaText: deltaText,
+                                  unitLabel: unit.label, rate: rate, showUnit: showUnit, showArrow: showArrow, size: size)
                 }
-                .scaledFont(size: 12, weight: .medium, design: .rounded)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                ViewThatFits(in: .horizontal) {
+                    row(glance, true, 12).fixedSize()
+                    row(false, true, 12).fixedSize()
+                    // The trend arrow matters more than the text size.
+                    row(false, true, 10).fixedSize()
+                    row(false, false, 10).fixedSize()
+                    row(false, false, 10).minimumScaleFactor(0.7)
+                }
+                .padding(.horizontal, 14)
                 // Read as part of the reading above.
                 .accessibilityHidden(true)
 
@@ -2069,5 +2052,64 @@ struct DialBox<Content: View>: View {
         } else {
             content
         }
+    }
+}
+
+/// The line under the dial: trend, change and reading age, or "Signal lost".
+struct HeroStatusRow: View {
+    let snapshot: GlucoseSnapshot
+    let stale: Bool
+    let glance: Bool
+    let ink: Color
+    let deltaText: String
+    let unitLabel: String
+    let rate: Double?
+    var showUnit = false
+    var showArrow = true
+    var size: CGFloat = 12
+
+    var body: some View {
+        let quiet = glance ? AnyShapeStyle(.black.opacity(0.6)) : AnyShapeStyle(.secondary)
+        HStack(spacing: 5) {
+            Circle()
+                .fill(stale ? Color.orange : ink)
+                .frame(width: 6, height: 6)
+                .phaseAnimator([0.35, 1.0]) { dot, phase in
+                    dot.opacity(stale ? 1 : phase)
+                } animation: { _ in .easeInOut(duration: 1.1) }
+            if stale {
+                // Which way it was heading when the signal went, greyed: it's old news.
+                if showArrow && snapshot.current.trend != .unknown {
+                    Image(systemName: "arrow.right")
+                        .scaledFont(size: 10, weight: .black)
+                        .rotationEffect(snapshot.current.trend.angle)
+                        .foregroundStyle(.gray)
+                }
+                Text("Signal lost").foregroundStyle(.orange)
+                Text("·").foregroundStyle(.orange.opacity(0.7))
+            } else {
+                if showArrow {
+                    TrendArrow(trend: snapshot.current.trend, rate: rate)
+                        .scaledFont(size: 10, weight: .black)
+                        .foregroundStyle(ink)
+                }
+                Text(deltaText)
+                    .monospacedDigit()
+                    .foregroundStyle(ink)
+                Text("·").foregroundStyle(quiet)
+                if showUnit {
+                    Text(unitLabel).foregroundStyle(quiet)
+                    Text("·").foregroundStyle(quiet)
+                }
+            }
+            let late = SignalCheck.state(snapshot, now: .now) != .ok
+            // Short form so it fits past a minute; ticks each second (the system slows it wrist-down).
+            TimelineView(.periodic(from: snapshot.current.date, by: 1)) { tick in
+                Text(ReadingAge.short(tick.date.timeIntervalSince(snapshot.current.date)))
+            }
+            .foregroundStyle(late ? AnyShapeStyle(.orange) : quiet)
+        }
+        .scaledFont(size: size, weight: .medium, design: .rounded)
+        .lineLimit(1)
     }
 }

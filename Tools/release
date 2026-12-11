@@ -50,7 +50,7 @@ fi
 if [ "$UPLOAD" = 1 ] && [ "$STYLE_CHECK" = 1 ]; then
   echo "Checking every dial style..."
   xcodegen generate --quiet
-  if ! "$ROOT/Tools/style-check" 46 > "$ROOT/Tools/.build/style-check.log" 2>&1; then
+  if ! "$ROOT/Tools/style-check" 46 49 > "$ROOT/Tools/.build/style-check.log" 2>&1; then
     grep -E "FAIL|error" "$ROOT/Tools/.build/style-check.log" || tail -5 "$ROOT/Tools/.build/style-check.log"
     echo "Style check failed (full log: Tools/.build/style-check.log). Not uploading."
     exit 1

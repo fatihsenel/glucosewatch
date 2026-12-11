@@ -6,6 +6,7 @@
 #
 #   Tools/style-check            40 and 46 mm
 #   Tools/style-check 49         only these sizes (mm)
+#   SHARDS=3 Tools/style-check   split each size across 3 simulators (default 2)
 #   STYLES=number,glance Tools/style-check
 #   NO_BUILD=1 Tools/style-check  reuse the last Debug build
 #
@@ -21,8 +22,8 @@ APP="$DD/Build/Products/Debug-watchsimulator/GlucoseWatch.app"
 # Average CPU (%) over the samples above which a run counts as stuck. A calm
 # Debug build sits around 5–15%; the build 18 loop held 100%.
 LIMIT="${LIMIT:-60}"
-SETTLE=6   # seconds after launch before measuring (first layout, animations)
-SAMPLES=5  # one per second
+SETTLE=4   # seconds after launch before measuring (first layout, animations)
+SAMPLES=3  # one per second; a layout loop holds ~100% from the start
 
 model() {
   case "$1" in
@@ -48,30 +49,44 @@ if [ -z "${NO_BUILD:-}" ]; then
     CODE_SIGN_IDENTITY=- build -quiet 2>&1 | grep -E "error:" && exit 1 || true
 fi
 
-rm -rf "$OUT"; mkdir -p "$OUT"
-failures=0
+rm -rf "$OUT"; mkdir -p "$OUT/logs"
 
-app_cpu() {  # CPU % of the running app, empty when it isn't running
-  ps -Ao %cpu=,command= | grep -F "GlucoseWatch.app/GlucoseWatch" | grep -v grep | awk '{print $1; exit}'
+# Each size runs on its own simulator, and each size's runs are split across
+# SHARDS copies of it (clones named "… check 2" etc., made once and kept), all
+# at the same time. CPU is read per simulator, so runs don't mix.
+SHARDS="${SHARDS:-2}"
+
+udid_for() {  # $1 model name, $2 shard number: prints the simulator's UDID
+  local name="$1" shard="$2" want="$1"
+  [ "$shard" -gt 1 ] && want="$name check $shard"
+  local u
+  u="$(xcrun simctl list devices available | grep -F "$want (" | head -1 | grep -oE '[0-9A-F-]{36}' || true)"
+  if [ -z "$u" ] && [ "$shard" -gt 1 ]; then
+    local base
+    base="$(udid_for "$name" 1)"
+    [ -n "$base" ] || return 0
+    xcrun simctl shutdown "$base" >/dev/null 2>&1 || true   # clone needs it shut down
+    u="$(xcrun simctl clone "$base" "$want")"
+  fi
+  echo "$u"
 }
 
-for size in $SIZES; do
-  name="$(model "$size")"
-  udid="$(xcrun simctl list devices available | grep -F "$name (" | head -1 | grep -oE '[0-9A-F-]{36}' || true)"
-  if [ -z "$udid" ]; then echo "$size mm: no simulator named \"$name\", skipped"; continue; fi
-  booted_here=0
+app_cpu() {  # $1 UDID: CPU % of the app on that simulator, empty when it isn't running
+  ps -Ao %cpu=,command= | grep -F "$1" | grep -F "GlucoseWatch.app/GlucoseWatch" | grep -v grep | awk '{print $1; exit}'
+}
+
+worker() {  # $1 size, $2 UDID, $3 shard, $4 log; runs every SHARDS-th style/state pair
+  local size="$1" udid="$2" shard="$3" log="$4" i=0
   if ! xcrun simctl list devices booted | grep -q "$udid"; then
-    xcrun simctl boot "$udid"; booted_here=1
+    xcrun simctl boot "$udid" >/dev/null 2>&1 || true
     xcrun simctl bootstatus "$udid" >/dev/null 2>&1 || true
+    echo "$udid" >> "$OUT/logs/booted"
   fi
-  # Only one watch simulator may run the app at a time, or the CPU readings mix.
-  for other in $(xcrun simctl list devices booted | grep -oE '[0-9A-F-]{36}'); do
-    [ "$other" != "$udid" ] && xcrun simctl terminate "$other" "$BUNDLE_ID" >/dev/null 2>&1 || true
-  done
   xcrun simctl install "$udid" "$APP"
-  echo "$size mm ($name)"
   for style in $STYLES; do
     for entry in $STATES; do
+      i=$((i + 1))
+      [ $(( (i - 1) % SHARDS + 1 )) = "$shard" ] || continue
       state="${entry%%|*}"; vars="${entry#*|}"
       env=(SIMCTL_CHILD_LLU_EMAIL=demo SIMCTL_CHILD_LLU_PASSWORD=demo SIMCTL_CHILD_NO_PROMPT=1
            SIMCTL_CHILD_TREATMENT_DEMO=0 "SIMCTL_CHILD_DIAL_STYLE=$style" "SIMCTL_CHILD_TYPE_SIZE=${TYPE_SIZE:-}")
@@ -80,27 +95,57 @@ for size in $SIZES; do
       sleep "$SETTLE"
       total=0; readings=""; gone=0
       for _ in $(seq "$SAMPLES"); do
-        cpu="$(app_cpu)"
+        cpu="$(app_cpu "$udid")"
         if [ -z "$cpu" ]; then gone=1; break; fi
         readings="$readings ${cpu%.*}"; total=$(( total + ${cpu%.*} ))
         sleep 1
       done
       xcrun simctl io "$udid" screenshot --mask=black "$OUT/$size-$style-$state.png" >/dev/null 2>&1 || true
       if [ "$gone" = 1 ]; then
-        echo "  FAIL $style/$state: the app isn't running anymore"; failures=$((failures + 1))
+        echo "$i FAIL $style/$state: the app isn't running anymore" >> "$log"
       else
         avg=$(( total / SAMPLES ))
         if [ "$avg" -gt "$LIMIT" ]; then
-          echo "  FAIL $style/$state: CPU averaged ${avg}% (${readings# }), over ${LIMIT}%"; failures=$((failures + 1))
+          echo "$i FAIL $style/$state: CPU averaged ${avg}% (${readings# }), over ${LIMIT}%" >> "$log"
         else
-          echo "  ok   $style/$state: ${avg}% CPU"
+          echo "$i ok   $style/$state: ${avg}% CPU" >> "$log"
         fi
       fi
     done
   done
   xcrun simctl terminate "$udid" "$BUNDLE_ID" >/dev/null 2>&1 || true
-  [ "$booted_here" = 1 ] && xcrun simctl shutdown "$udid"
+}
+
+# Find (or clone) every simulator first: cloning shuts the original down.
+jobs=()
+for size in $SIZES; do
+  name="$(model "$size")"
+  if [ -z "$name" ] || [ -z "$(udid_for "$name" 1)" ]; then
+    echo "$size mm: no simulator named \"$name\", skipped"; continue
+  fi
+  for shard in $(seq "$SHARDS"); do
+    udid="$(udid_for "$name" "$shard")"
+    [ -n "$udid" ] && jobs+=("$size $udid $shard")
+  done
 done
+pids=()
+for job in "${jobs[@]}"; do
+  set -- $job
+  worker "$1" "$2" "$3" "$OUT/logs/$1" &
+  pids+=($!)
+done
+for p in "${pids[@]}"; do wait "$p" || true; done
+
+failures=0
+for size in $SIZES; do
+  [ -f "$OUT/logs/$size" ] || continue
+  echo "$size mm ($(model "$size"))"
+  sort -n "$OUT/logs/$size" | cut -d' ' -f2- | sed 's/^/  /'
+  failures=$(( failures + $(grep -c FAIL "$OUT/logs/$size" || true) ))
+done
+if [ -f "$OUT/logs/booted" ]; then
+  while read -r u; do xcrun simctl shutdown "$u" >/dev/null 2>&1 || true; done < "$OUT/logs/booted"
+fi
 
 echo "Screenshots: $OUT"
 if [ "$failures" -gt 0 ]; then
