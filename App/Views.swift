@@ -135,43 +135,45 @@ struct SignInView: View {
         return store.errorMessage
     }
 
+    @State private var showHelp = false
+
+    private let green = GlucoseRange.inRange.color
+
     var body: some View {
         ScrollView {
             VStack(spacing: 10) {
-                // Welcome: what this is, in one look.
-                VStack(spacing: 4) {
-                    ZStack {
-                        Circle().fill(GlucoseRange.inRange.color.gradient)
-                        Image(systemName: "drop.fill")
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundStyle(.black.opacity(0.8))
+                // Who we are, in one line: the app's mark and name.
+                HStack(spacing: 8) {
+                    SignInMark()
+                        .frame(width: 38, height: 38)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Glucose")
+                            .scaledFont(size: 19, weight: .heavy, design: .rounded)
+                        Text("for FreeStyle Libre")
+                            .scaledFont(size: 11, weight: .medium, design: .rounded)
+                            .foregroundStyle(.secondary)
                     }
-                    .frame(width: 44, height: 44)
-                    .accessibilityHidden(true)
-                    Text("Glucose")
-                        .scaledFont(size: 20, weight: .heavy, design: .rounded)
-                    Text("Your FreeStyle Libre readings on your wrist, through LibreLinkUp.")
-                        .scaledFont(size: 12, weight: .medium, design: .rounded)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
                 }
+                .padding(.horizontal, 2)
 
-                // How readings get here.
+                // The fields first: that's what this page is for.
                 VStack(alignment: .leading, spacing: 6) {
-                    step("sensor.tag.radiowaves.forward.fill", .teal, "Sensor sends to the Libre app on the phone")
-                    step("person.2.fill", .blue, "Invite a follower in that app and accept it in LibreLinkUp")
-                    step("applewatch", GlucoseRange.inRange.color, "Sign in here with the follower account")
+                    Text("LIBRELINKUP FOLLOWER")
+                        .scaledFont(size: 10, weight: .semibold)
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 2)
+                    VStack(spacing: 6) {
+                        TextField("Email", text: $email)
+                            .textContentType(.username)
+                            .textInputAutocapitalization(.never)
+                        SecureField("Password", text: $password)
+                            .textContentType(.password)
+                    }
+                    .padding(6)
+                    .background(RoundedRectangle(cornerRadius: 16).fill(.white.opacity(0.08)))
                 }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
-
-                TextField("Follower email", text: $email)
-                    .textContentType(.username)
-                    .textInputAutocapitalization(.never)
-                SecureField("Password", text: $password)
-                    .textContentType(.password)
 
                 if let error {
                     Label {
@@ -190,14 +192,35 @@ struct SignInView: View {
                     Task { _ = await store.signIn(email: email, password: password) }
                 } label: {
                     Group {
-                        if store.isLoading { ProgressView() } else { Text("Sign In").bold() }
+                        if store.isLoading { ProgressView().tint(.black) } else { Text("Sign In").bold() }
                     }
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: 30)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(GlucoseRange.inRange.color)
+                .tint(green)
                 .foregroundStyle(.black)
                 .disabled(email.isEmpty || store.isLoading)
+
+                // Setup lives one tap away, so the page stays short.
+                Button { showHelp = true } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "questionmark")
+                            .font(.system(size: 11, weight: .heavy))
+                            .foregroundStyle(.black.opacity(0.8))
+                            .frame(width: 22, height: 22)
+                            .background(Circle().fill(Color.blue.gradient))
+                        Text("How to connect")
+                            .scaledFont(size: 13, weight: .semibold, design: .rounded)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
+                }
+                .buttonStyle(.plain)
 
                 Text("Email \"demo\" with any password shows sample data.")
                     .font(.caption2)
@@ -206,19 +229,75 @@ struct SignInView: View {
             }
             .padding(.horizontal, 4)
         }
-        .navigationTitle("Welcome")
+        .containerBackground(
+            LinearGradient(colors: [Color(red: 0.05, green: 0.20, blue: 0.13), .black],
+                           startPoint: .top, endPoint: .bottom),
+            for: .navigation
+        )
+        .sheet(isPresented: $showHelp) { connectHelp }
     }
 
-    private func step(_ icon: String, _ color: Color, _ text: String) -> some View {
+    /// How readings get from the sensor to the watch.
+    private var connectHelp: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("How to connect")
+                    .scaledFont(size: 16, weight: .bold, design: .rounded)
+                step(1, "sensor.tag.radiowaves.forward.fill", .teal,
+                     "Your sensor sends readings to the Libre app on your phone.")
+                step(2, "person.2.fill", .blue,
+                     "In the Libre app, invite a follower by email. Accept the invite in LibreLinkUp.")
+                step(3, "applewatch", green,
+                     "Sign in here with that follower account.")
+                Text("After that you don't need the LibreLinkUp app: the watch gets readings from LibreLinkUp itself. Keep the Libre app running on the phone.")
+                    .scaledFont(size: 11, weight: .medium, design: .rounded)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 4)
+        }
+    }
+
+    private func step(_ n: Int, _ icon: String, _ color: Color, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: icon)
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(.black.opacity(0.8))
-                .frame(width: 22, height: 22)
+                .frame(width: 24, height: 24)
                 .background(Circle().fill(color.gradient))
+                .accessibilityHidden(true)
             Text(text)
                 .scaledFont(size: 12, weight: .medium, design: .rounded)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Step \(n). \(text)")
+    }
+}
+
+/// The app icon in miniature: dial with low, in-range and high bands, and the drop.
+private struct SignInMark: View {
+    var body: some View {
+        GeometryReader { geo in
+            let size = min(geo.size.width, geo.size.height)
+            let line = size * 0.12
+            ZStack {
+                Group {
+                    Circle().trim(from: 0, to: 0.16)
+                        .stroke(Color.red.opacity(0.6), style: StrokeStyle(lineWidth: line, lineCap: .round))
+                    Circle().trim(from: 0.54, to: 0.75)
+                        .stroke(Color.yellow.opacity(0.5), style: StrokeStyle(lineWidth: line, lineCap: .round))
+                    Circle().trim(from: 0.17, to: 0.53)
+                        .stroke(GlucoseRange.inRange.color, style: StrokeStyle(lineWidth: line))
+                }
+                .rotationEffect(.degrees(135))
+                .padding(line / 2)
+                Image(systemName: "drop.fill")
+                    .font(.system(size: size * 0.36, weight: .bold))
+                    .foregroundStyle(GlucoseRange.inRange.color.gradient)
+                    .offset(y: size * 0.04)
+            }
+            .frame(width: size, height: size)
         }
     }
 }
