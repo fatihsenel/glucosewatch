@@ -280,6 +280,14 @@ struct HeroPage: View {
             let glance = dialStyle == .glance
             // On the glance style's solid colour, text goes dark.
             let ink: Color = glance ? .black : tint
+            // The bottom row shows the close-watch pill only when nothing outranks it;
+            // then the header's eye would just repeat it.
+            let closeWatchPill = closeWatch.endsAt.map { $0 > context.date } == true
+                && store.treatment == nil
+                && !(!stale && snapshot.current.mgdl < snapshot.targetLow)
+                && StatusNotice.current(snapshot: snapshot, error: error, offline: offline,
+                                        minutesToLow: minutesToLow, problem: store.connectionProblem,
+                                        now: context.date) == nil
             VStack(spacing: 4) {
                 HStack(spacing: 6) {
                     Text(snapshot.patientName.isEmpty ? "Glucose" : snapshot.patientName)
@@ -289,6 +297,8 @@ struct HeroPage: View {
                         .minimumScaleFactor(0.7)
                     Text(stale ? "STALE" : snapshot.range.label)
                         .scaledFont(size: 9, weight: .heavy, design: .rounded)
+                        .lineLimit(1)
+                        .fixedSize() // one line; the name gives way instead
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(Capsule().fill(glance ? .black.opacity(0.85) : tint.opacity(0.22)))
@@ -298,13 +308,16 @@ struct HeroPage: View {
                             .padding(glance ? 2 : 0)
                             .background(Circle().fill(.black.opacity(glance ? 0.85 : 0)))
                     }
-                    if closeWatch.isActive {
+                    if closeWatch.isActive && !closeWatchPill {
                         Image(systemName: "eye.fill")
                             .scaledFont(size: 10, weight: .bold)
                             .foregroundStyle(.cyan)
                             .accessibilityLabel("Close watch on")
                     }
                 }
+                // Clear of the page dots on the right edge: the name shrinks instead.
+                .padding(.leading, 12)
+                .padding(.trailing, 16)
                 .padding(.bottom, glance ? 0 : RingsCard.narrow ? 4 : 12)
 
                 // The recheck countdown lives on the dial (not for the plain number style).
@@ -1809,7 +1822,11 @@ struct CloseWatchPill: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: "eye.fill")
-            Text("Close watch")
+            // Shorter label before it would truncate ("Close…").
+            ViewThatFits(in: .horizontal) {
+                Text("Close watch")
+                Text("Watch")
+            }
             Text(timerInterval: Date.now...max(endsAt, .now), countsDown: true)
                 .monospacedDigit()
                 .frame(maxWidth: 44)

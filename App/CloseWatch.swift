@@ -24,6 +24,12 @@ final class CloseWatch: NSObject, ObservableObject {
             CloseWatchState.endsAt = nil
             WidgetCenter.shared.reloadAllTimelines()
         }
+        #if DEBUG
+        // Screenshots: CLOSE_WATCH_DEMO=1 shows close watch running (no real session).
+        if ProcessInfo.processInfo.environment["CLOSE_WATCH_DEMO"] == "1" {
+            endsAt = .now.addingTimeInterval(53 * 60 + 28)
+        }
+        #endif
     }
     private var loop: Task<Void, Never>?
     private weak var store: GlucoseStore?
