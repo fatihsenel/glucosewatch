@@ -24,6 +24,8 @@ struct StatsPage: View {
     let timeline: [GlucoseReading]
     let unit: GlucoseUnit
     @State private var period = Period.day
+    /// Where each card starts in the scroll content, for gentle snapping.
+    @State private var cardTops: [CGFloat] = []
 
     enum Period: Double, CaseIterable {
         case day = 1, week = 7, twoWeeks = 14
@@ -39,22 +41,35 @@ struct StatsPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 RingsCard()
+                    .cardTop()
                 NavigationLink(destination: RangeCalendarView()) { GoalCard() }
+                    .cardTop()
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens the time-in-range calendar")
                 LowFreeCard()
+                    .cardTop()
                 BadgesCard()
+                    .cardTop()
                 WeekMosaicCard()
+                    .cardTop()
                 RidgeCard()
+                    .cardTop()
                 EpisodesCard()
+                    .cardTop()
                 ClockCard()
+                    .cardTop()
                 TreatmentsCard()
+                    .cardTop()
                 SteadinessCard(timeline: timeline)
+                    .cardTop()
                 NavigationLink(destination: NightSkyView()) { NightCard() }
+                    .cardTop()
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens last night on a larger chart")
                 PatternsCard()
+                    .cardTop()
                 HourGridCard(timeline: timeline, low: snapshot.targetLow, high: snapshot.targetHigh)
+                    .cardTop()
 
                 HStack(spacing: 4) {
                     ForEach(Period.allCases, id: \.self) { p in
@@ -128,7 +143,10 @@ struct StatsPage: View {
                 }
             }
             .padding(.horizontal, 4)
+            .coordinateSpace(name: CardSnap.space)
+            .onPreferenceChange(CardTops.self) { cardTops = $0 }
         }
+        .scrollTargetBehavior(CardSnap(tops: cardTops))
         .pageBackground(GlucoseRange.inRange.color.opacity(0.6))
         .pageTitle("Stats", icon: "chart.bar.fill", color: GlucoseRange.inRange.color)
     }
@@ -492,5 +510,40 @@ extension GoalCard {
             withAnimation(.spring(response: 0.5, dampingFraction: 0.7)) { grew = false }
         }
         WKInterfaceDevice.current().play(.success)
+    }
+}
+
+// MARK: - Gentle card snapping
+
+/// Card top edges, in the scroll content's coordinates.
+struct CardTops: PreferenceKey {
+    static let defaultValue: [CGFloat] = []
+    static func reduce(value: inout [CGFloat], nextValue: () -> [CGFloat]) { value += nextValue() }
+}
+
+extension View {
+    /// Reports this card's top edge, so a scroll can settle on it.
+    func cardTop() -> some View {
+        background(GeometryReader { geo in
+            Color.clear.preference(key: CardTops.self, value: [geo.frame(in: .named(CardSnap.space)).minY])
+        })
+    }
+}
+
+/// Settles a scroll on a card's top edge, but only when it would stop close to
+/// one: a card taller than the screen can still be read all the way through.
+struct CardSnap: ScrollTargetBehavior {
+    static let space = "cardSnap"
+    let tops: [CGFloat]
+    /// How far from a card's edge a scroll still snaps to it.
+    var reach: CGFloat = 36
+
+    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        // The gap above a card stays visible, so it doesn't look clipped.
+        let y = target.rect.minY
+        guard let nearest = tops.map({ max(0, $0 - 6) }).min(by: { abs($0 - y) < abs($1 - y) }),
+              abs(nearest - y) <= reach,
+              nearest <= context.contentSize.height - context.containerSize.height else { return }
+        target.rect.origin.y = nearest
     }
 }

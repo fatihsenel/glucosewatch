@@ -9,6 +9,23 @@ enum DeepLink {
     static let history = page(1)
     static let stats = page(2)
 
+    /// Opens the app and starts close watch (from the Control Center button).
+    static let closeWatch = URL(string: "\(scheme)://closewatch")!
+    /// Opens the app on the meal entry (from the Control Center button).
+    static let logMeal = URL(string: "\(scheme)://log/meal")!
+
+    enum Action: Equatable { case closeWatch, logMeal }
+
+    /// The action a link asks for, or nil for page links and anything that isn't ours.
+    static func action(from url: URL) -> Action? {
+        guard url.scheme?.lowercased() == scheme else { return nil }
+        switch url.host?.lowercased() {
+        case "closewatch": return .closeWatch
+        case "log" where url.lastPathComponent.lowercased() == "meal": return .logMeal
+        default: return nil
+        }
+    }
+
     static func page(_ n: Int) -> URL {
         URL(string: "\(scheme)://page/\(n)")!
     }

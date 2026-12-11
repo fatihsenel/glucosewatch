@@ -1540,3 +1540,133 @@ struct RidgePlot: View, Animatable {
         return result
     }
 }
+
+// MARK: - First-run tour
+
+enum FirstRunTour {
+    static let key = "tour.pending"
+    /// Set after a sign-in from the sign-in page; cleared when the tour ends.
+    static var pending: Bool {
+        get { UserDefaults.standard.bool(forKey: key) }
+        set { UserDefaults.standard.set(newValue, forKey: key) }
+    }
+}
+
+/// Three short cards after the first sign-in: the dial, the forecast, the pages.
+struct TourOverlay: View {
+    let onDone: () -> Void
+    @State private var step: Int = {
+        #if DEBUG
+        // TOUR_DEMO=2 or 3 opens on that card, for screenshots.
+        if let n = Int(ProcessInfo.processInfo.environment["TOUR_DEMO"] ?? ""), (1...3).contains(n) { return n - 1 }
+        #endif
+        return 0
+    }()
+
+    private struct Card {
+        let title: String
+        let text: String
+    }
+
+    private let cards = [
+        Card(title: "Your dial", text: "The white dot is your latest reading. Green is your target range."),
+        Card(title: "Where it's heading", text: "The dotted arc shows where the next 30 minutes are heading."),
+        Card(title: "More pages", text: "Turn the Crown for History, Stats and Patterns."),
+    ]
+
+    var body: some View {
+        ScrollView {
+        VStack(spacing: 6) {
+            illustration
+                .scaleEffect(0.8)
+                .frame(height: 44)
+                .accessibilityHidden(true)
+            Text(cards[step].title)
+                .scaledFont(size: 15, weight: .heavy, design: .rounded)
+            Text(cards[step].text)
+                .scaledFont(size: 12, weight: .medium, design: .rounded)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                // Progress through the three cards.
+                ForEach(cards.indices, id: \.self) { i in
+                    Capsule()
+                        .fill(i == step ? Color.white : .white.opacity(0.25))
+                        .frame(width: i == step ? 14 : 6, height: 6)
+                }
+            }
+            .accessibilityHidden(true)
+            Button {
+                if step < cards.count - 1 {
+                    withAnimation(.snappy) { step += 1 }
+                } else {
+                    onDone()
+                }
+            } label: {
+                Text(step < cards.count - 1 ? "Next" : "Got it")
+                    .bold()
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(GlucoseRange.inRange.color)
+            .foregroundStyle(.black)
+            if step < cards.count - 1 {
+                Button("Skip", action: onDone)
+                    .buttonStyle(.plain)
+                    .scaledFont(size: 12, weight: .semibold)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 10)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(AppBackground(glow: GlucoseRange.inRange.color.opacity(0.6)).ignoresSafeArea())
+        .contentTransition(.opacity)
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private var illustration: some View {
+        switch step {
+        case 0:
+            // The app's mark with the reading's white dot in the green part.
+            AppMark()
+                .overlay {
+                    Circle().fill(.white).frame(width: 11, height: 11)
+                        .shadow(color: .black.opacity(0.5), radius: 2)
+                        .offset(x: 23.7)
+                        .rotationEffect(.degrees(135 + 0.35 * 360))
+                }
+                .frame(width: 54, height: 54)
+        case 1:
+            // A slice of the dial with the forecast's dotted arc and hollow ring.
+            ZStack {
+                Circle().trim(from: 0, to: 0.75)
+                    .stroke(.white.opacity(0.15), style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                    .rotationEffect(.degrees(135))
+                Circle().trim(from: 0.38, to: 0.55)
+                    .stroke(Color.yellow, style: StrokeStyle(lineWidth: 2, dash: [2, 3]))
+                    .rotationEffect(.degrees(135))
+                    .padding(-7)
+                Circle().fill(.white).frame(width: 10, height: 10)
+                    .offset(x: 24).rotationEffect(.degrees(135 + 0.38 * 360))
+                Circle().strokeBorder(Color.yellow, lineWidth: 2).frame(width: 10, height: 10)
+                    .offset(x: 24).rotationEffect(.degrees(135 + 0.55 * 360))
+            }
+            .frame(width: 54, height: 54)
+        default:
+            HStack(spacing: 10) {
+                VStack(spacing: 4) {
+                    ForEach(0..<4) { i in
+                        Circle().fill(.white.opacity(i == 0 ? 1 : 0.35)).frame(width: 7, height: 7)
+                    }
+                }
+                Image(systemName: "arrow.up")
+                    .scaledFont(size: 26, weight: .heavy)
+                    .foregroundStyle(GlucoseRange.inRange.color)
+                    .symbolEffect(.bounce, options: .repeat(2), value: step)
+            }
+        }
+    }
+}

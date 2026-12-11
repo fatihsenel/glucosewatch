@@ -18,7 +18,9 @@ private struct PageBackground: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .containerBackground(night ? nightGradient : pageBackground(color), for: placement)
+            .containerBackground(for: placement) {
+                if night { nightGradient } else { AppBackground(glow: color) }
+            }
             // Dimmer foreground. No colour tint: it would shift the range
             // colours (the Clear palette's yellow toward orange).
             .brightness(night ? -0.12 : 0)
@@ -884,10 +886,11 @@ struct HeroBackground: ViewModifier {
             let sky = Self.sky(SkyPhase.at(now))
             content.containerBackground(for: .tabView) {
                 ZStack {
+                    AppBackground()
                     LinearGradient(stops: [.init(color: tint.opacity(0.38), location: 0),
                                            .init(color: tint.opacity(0.1), location: 0.45),
                                            .init(color: sky.color.opacity(sky.strength), location: 0.78),
-                                           .init(color: .black, location: 1)],
+                                           .init(color: .clear, location: 1)],
                                    startPoint: .top, endPoint: .bottom)
                     // Drifts as the wrist tilts, for a touch of depth.
                     TiltGlow(tint: tint)

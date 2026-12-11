@@ -144,7 +144,7 @@ struct SignInView: View {
             VStack(spacing: 10) {
                 // Who we are, in one line: the app's mark and name.
                 HStack(spacing: 8) {
-                    SignInMark()
+                    AppMark()
                         .frame(width: 38, height: 38)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 0) {
@@ -189,7 +189,10 @@ struct SignInView: View {
                 }
 
                 Button {
-                    Task { _ = await store.signIn(email: email, password: password) }
+                    Task {
+                        // A first sign-in here (not a restore) gets the short tour.
+                        if await store.signIn(email: email, password: password) { FirstRunTour.pending = true }
+                    }
                 } label: {
                     Group {
                         if store.isLoading { ProgressView().tint(.black) } else { Text("Sign In").bold() }
@@ -229,11 +232,7 @@ struct SignInView: View {
             }
             .padding(.horizontal, 4)
         }
-        .containerBackground(
-            LinearGradient(colors: [Color(red: 0.05, green: 0.20, blue: 0.13), .black],
-                           startPoint: .top, endPoint: .bottom),
-            for: .navigation
-        )
+        .containerBackground(for: .navigation) { AppBackground(glow: green.opacity(0.7)) }
         .sheet(isPresented: $showHelp) { connectHelp }
     }
 
@@ -276,7 +275,7 @@ struct SignInView: View {
 }
 
 /// The app icon in miniature: dial with low, in-range and high bands, and the drop.
-private struct SignInMark: View {
+struct AppMark: View {
     var body: some View {
         GeometryReader { geo in
             let size = min(geo.size.width, geo.size.height)
@@ -370,11 +369,7 @@ struct SettingsView: View {
             .padding(.horizontal, 4)
         }
         .pageTitle("Settings", icon: "gearshape.fill", color: .white, back: true)
-        .containerBackground(
-            LinearGradient(colors: [Color(red: 0.10, green: 0.12, blue: 0.22), .black],
-                           startPoint: .top, endPoint: .bottom),
-            for: .navigation
-        )
+        .containerBackground(for: .navigation) { AppBackground() }
         .confirmationDialog("Sign out?", isPresented: $confirmSignOut) {
             Button("Sign Out", role: .destructive) {
                 dismiss()
@@ -850,11 +845,7 @@ private struct SettingsDetail<Content: View>: View {
                 .padding(.horizontal, 4)
         }
         .pageTitle(title, icon: icon, color: color, back: true)
-        .containerBackground(
-            LinearGradient(colors: [Color(red: 0.10, green: 0.12, blue: 0.22), .black],
-                           startPoint: .top, endPoint: .bottom),
-            for: .navigation
-        )
+        .containerBackground(for: .navigation) { AppBackground(glow: color.opacity(0.6)) }
     }
 }
 

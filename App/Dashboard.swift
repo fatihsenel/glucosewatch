@@ -66,6 +66,11 @@ extension Trend {
 
 struct DashboardView: View {
     @EnvironmentObject private var store: GlucoseStore
+    @EnvironmentObject private var closeWatch: CloseWatch
+    /// The meal entry, opened from the Log Carbs control.
+    @State private var loggingMeal = false
+    /// The first-run tour, after a sign-in from the sign-in page.
+    @AppStorage(FirstRunTour.key) private var tourPending = false
     /// Visible page, so the Stats page only celebrates while it's on screen.
     @State private var page = DashboardView.startPage
     private static var startPage: Int {
@@ -93,6 +98,20 @@ struct DashboardView: View {
     @AppStorage(DayEnd.enabledKey) private var cheerEnabled = true
     @State private var cheerReplayed = false
 
+    /// Links from complications (a page) and controls (an action).
+    private func open(_ url: URL) {
+        if let target = DeepLink.page(from: url) { withAnimation { page = target } }
+        switch DeepLink.action(from: url) {
+        case .closeWatch:
+            withAnimation { page = 0 }
+            if !closeWatch.isActive { closeWatch.start(store: store) }
+        case .logMeal:
+            loggingMeal = true
+        case nil:
+            break
+        }
+    }
+
     var body: some View {
         Group {
             if let snapshot = store.snapshot {
@@ -119,8 +138,18 @@ struct DashboardView: View {
                         if flight == start { flight = nil }
                     }
                 }
-                .onOpenURL { url in
-                    if let target = DeepLink.page(from: url) { withAnimation { page = target } }
+                .onOpenURL(perform: open)
+                #if DEBUG
+                // Screenshots: OPEN_LINK=glucosewatch://log/meal (the watch simulator can't open URLs).
+                .task {
+                    if let link = ProcessInfo.processInfo.environment["OPEN_LINK"], let url = URL(string: link) {
+                        try? await Task.sleep(for: .seconds(1))
+                        open(url)
+                    }
+                }
+                #endif
+                .sheet(isPresented: $loggingMeal) {
+                    NavigationStack { EventEntryView(kind: .meal) }
                 }
                 // Colours are read from Settings, so rebuild the pages when the theme changes.
                 .id(store.theme)
@@ -131,9 +160,21 @@ struct DashboardView: View {
                     } else if let cheer {
                         DayEndBurst(cheer: cheer) { finishCheer(cheer) }
                             .transition(.opacity)
+                    } else if tourPending {
+                        TourOverlay { withAnimation(.easeOut(duration: 0.3)) { tourPending = false } }
+                            .transition(.opacity)
                     }
                 }
-                .toolbar(morning == nil && cheer == nil ? .automatic : .hidden, for: .navigationBar)
+                .toolbar(morning == nil && cheer == nil && !tourPending ? .automatic : .hidden, for: .navigationBar)
+                #if DEBUG
+                // TOUR_DEMO=1: show the first-run tour; TOUR_DEMO=2 or 3 opens on that card.
+                // Scripted launches (LLU_EMAIL set) without it never show it: an
+                // earlier TOUR_DEMO run would otherwise leave it pending.
+                .onAppear {
+                    let env = ProcessInfo.processInfo.environment
+                    if env["TOUR_DEMO"] != nil { tourPending = true } else if env["LLU_EMAIL"] != nil { tourPending = false }
+                }
+                #endif
                 .onAppear { checkMorning(snapshot) }
                 .onChange(of: snapshot.current.date) { _, _ in checkMorning(snapshot) }
             } else if store.isLoading {
@@ -210,12 +251,26 @@ extension View {
     }
 }
 
-func pageBackground(_ color: Color) -> LinearGradient {
-    LinearGradient(
-        colors: [color.opacity(0.45), color.opacity(0.12), .black],
-        startPoint: .top,
-        endPoint: .bottom
-    )
+/// The app's one background family: a navy base, with the page's colour
+/// glowing down from the top. Every page uses it, so moving between the main
+/// screen, History, Settings and sign-in feels like one place.
+struct AppBackground: View {
+    var glow: Color? = nil
+
+    static let navy = Color(red: 0.08, green: 0.10, blue: 0.19)
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Self.navy, Color(red: 0.03, green: 0.04, blue: 0.08), .black],
+                           startPoint: .top, endPoint: .bottom)
+            if let glow {
+                LinearGradient(stops: [.init(color: glow.opacity(0.45), location: 0),
+                                       .init(color: glow.opacity(0.12), location: 0.45),
+                                       .init(color: .clear, location: 0.85)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+        }
+    }
 }
 
 // MARK: - Page 1: hero gauge
@@ -1151,8 +1206,8 @@ struct ChartPage: View {
     @State private var windowEnd: Date?
     @State private var crown = 0.0
     @FocusState private var crownFocused: Bool
-    /// Opened by tapping an episode marker.
-    @State private var openEpisode: Episodes.Episode?
+    /// The tapped episode's panel, growing out of its marker (screen point).
+    @State private var panel: (episode: Episodes.Episode, point: CGPoint, open: Bool)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -1482,7 +1537,8 @@ struct ChartPage: View {
                                     guard let p = proxy.position(for: (e.start.addingTimeInterval(e.length / 2), markerY)) else { return false }
                                     return abs(p.x - local.x) < 22 && abs(p.y - local.y) < 14
                                 }) {
-                                    openEpisode = hit
+                                    let origin = geo.frame(in: .global).origin
+                                    openGrowing(hit, at: CGPoint(x: origin.x + tap.location.x, y: origin.y + tap.location.y))
                                     return
                                 }
                                 guard let date: Date = proxy.value(atX: x) else { return }
@@ -1628,14 +1684,45 @@ struct ChartPage: View {
             let readings = timeline, today = snapshot.current.date
             usual = await Task.detached { TypicalBand.band(readings, today: today) }.value
         }
-        .navigationDestination(item: $openEpisode) { e in
-            ScrollView {
-                EpisodeRow(episode: e, readings: timeline, unit: unit,
-                           low: snapshot.targetLow, high: snapshot.targetHigh)
-            }
-            .navigationTitle(e.kind.name)
-        }
         .padding(.horizontal, 4)
+        .overlay {
+            // The episode grows out of its marker over the chart; X closes it back into it.
+            if let panel {
+                GeometryReader { geo in
+                    let frame = geo.frame(in: .global)
+                    let anchor = UnitPoint(x: (panel.point.x - frame.minX) / max(frame.width, 1),
+                                           y: (panel.point.y - frame.minY) / max(frame.height, 1))
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Button { closePanel() } label: {
+                                Image(systemName: "xmark")
+                                    .scaledFont(size: 12, weight: .heavy)
+                                    .frame(width: 28, height: 28)
+                                    .background(Circle().fill(.white.opacity(0.15)))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Close")
+                            Spacer(minLength: 0)
+                        }
+                        ScrollView {
+                            EpisodeRow(episode: panel.episode, readings: timeline, unit: unit,
+                                       low: snapshot.targetLow, high: snapshot.targetHigh)
+                        }
+                    }
+                    .padding(6)
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                    .background(
+                        RoundedRectangle(cornerRadius: 18)
+                            .fill(.black)
+                            .overlay(RoundedRectangle(cornerRadius: 18)
+                                .fill(panel.episode.kind.color.opacity(0.18)))
+                    )
+                    .scaleEffect(panel.open ? 1 : 0.06, anchor: anchor)
+                    .opacity(panel.open ? 1 : 0)
+                }
+                .accessibilityAddTraits(.isModal)
+            }
+        }
         .pageBackground(tint)
         .pageTitle("History", icon: "chart.xyaxis.line", color: tint)
     }
@@ -1665,6 +1752,18 @@ extension ChartPage {
     fileprivate func forecastColor(_ forecast: [Forecast.Point], snapshot: GlucoseSnapshot) -> Color {
         guard let last = forecast.last else { return .white }
         return GlucoseRange(last.mgdl, low: snapshot.targetLow, high: snapshot.targetHigh).color
+    }
+
+    /// Opens the episode out of its marker.
+    fileprivate func openGrowing(_ episode: Episodes.Episode, at point: CGPoint) {
+        panel = (episode, point, reduceMotion)
+        if !reduceMotion { withAnimation(.spring(duration: 0.35, bounce: 0.15)) { panel?.open = true } }
+    }
+
+    /// Shrinks the episode back into its marker.
+    fileprivate func closePanel() {
+        guard !reduceMotion else { panel = nil; return }
+        withAnimation(.easeIn(duration: 0.22)) { panel?.open = false } completion: { panel = nil }
     }
 
     fileprivate func select(_ reading: GlucoseReading) {

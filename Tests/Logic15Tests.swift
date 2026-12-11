@@ -14,6 +14,12 @@ final class Logic15Tests: XCTestCase {
         check(DeepLink.page(from: DeepLink.stats) == 2 && DeepLink.page(from: DeepLink.hero) == 0, "stats/hero")
         check(DeepLink.page(from: URL(string: "glucosewatch://page/3")!) == 3, "page 3")
         check(DeepLink.page(from: URL(string: "glucosewatch://page/9")!) == nil, "out of range")
+        check(DeepLink.action(from: DeepLink.closeWatch) == .closeWatch, "close watch link")
+        check(DeepLink.action(from: DeepLink.logMeal) == .logMeal, "log meal link")
+        check(DeepLink.action(from: DeepLink.history) == nil && DeepLink.page(from: DeepLink.closeWatch) == nil,
+              "pages and actions don't overlap")
+        check(DeepLink.action(from: URL(string: "glucosewatch://log/insulin")!) == nil, "unknown log kind")
+        check(DeepLink.action(from: URL(string: "https://closewatch")!) == nil, "other scheme")
         check(DeepLink.page(from: URL(string: "https://page/1")!) == nil, "other scheme")
         check(DeepLink.page(from: URL(string: "glucosewatch://other/1")!) == nil, "other host")
         check(DeepLink.page(from: URL(string: "glucosewatch://page/x")!) == nil, "not a number")
