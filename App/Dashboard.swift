@@ -392,7 +392,8 @@ struct HeroPage: View {
                             dot.opacity(stale ? 1 : phase)
                         } animation: { _ in .easeInOut(duration: 1.1) }
                     if stale {
-                        Text("Signal lost · ").foregroundStyle(.orange)
+                        Text("Signal lost").foregroundStyle(.orange)
+                        Text("·").foregroundStyle(.orange.opacity(0.7))
                     } else {
                         TrendArrow(trend: snapshot.current.trend,
                                    rate: RateCheck.rate(current: snapshot.current, recent: Array(store.timeline.suffix(30))))
@@ -1805,9 +1806,20 @@ struct StatusBanner: View {
 
     var body: some View {
         Label {
-            Text(compact ? notice.shortText ?? notice.text : notice.text)
-                .lineLimit(compact ? 1 : 2)
-                .minimumScaleFactor(compact ? 0.7 : 1)
+            if compact {
+                Text(notice.shortText ?? notice.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            } else if let short = notice.shortText {
+                // One line reads better in a capsule than two: the full text if it
+                // fits (big watches, normal text size), else the short form.
+                ViewThatFits(in: .horizontal) {
+                    Text(notice.text).lineLimit(1).fixedSize()
+                    Text(short).lineLimit(1).minimumScaleFactor(0.7)
+                }
+            } else {
+                Text(notice.text).lineLimit(2)
+            }
         } icon: {
             Image(systemName: notice.icon)
         }
