@@ -287,4 +287,46 @@ final class Logic20Tests: XCTestCase {
         let last = WeekSpiral.point(day: 6, fraction: 1, days: 7, center: c, radius: 50)
         XCTAssertEqual(hypot(last.x - 50, last.y - 50), 50, accuracy: 0.001)
     }
+
+    func testInRangeRun() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let midnight = cal.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000))
+        func r(_ min: Double, _ v: Double) -> GlucoseReading {
+            GlucoseReading(mgdl: v, trend: .stable, date: midnight.addingTimeInterval(min * 60), isHigh: false, isLow: false)
+        }
+        func at(_ min: Double) -> Date { midnight.addingTimeInterval(min * 60) }
+
+        // One reading out of range splits the stretch; the current one starts after it.
+        var tl = [r(0, 120), r(15, 130), r(30, 190), r(45, 150), r(60, 140), r(75, 130)]
+        XCTAssertEqual(InRangeRun.current(tl, low: 70, high: 180, now: at(76))?.start, at(45))
+        XCTAssertEqual(InRangeRun.current(tl, low: 70, high: 180, now: at(76))?.length, 30 * 60)
+        // The limits themselves count as in range.
+        XCTAssertEqual(InRangeRun.current([r(0, 70), r(15, 180)], low: 70, high: 180, now: at(15))?.length, 15 * 60)
+
+        // Missing data breaks it: no credit for the time nobody saw.
+        tl = [r(0, 120), r(15, 120), r(60, 120), r(75, 120)]
+        XCTAssertEqual(InRangeRun.current(tl, low: 70, high: 180, now: at(75))?.start, at(60))
+
+        // Stale or out of range now: no current stretch.
+        XCTAssertNil(InRangeRun.current(tl, low: 70, high: 180, now: at(75 + 16)))
+        XCTAssertNil(InRangeRun.current([r(0, 120), r(15, 60)], low: 70, high: 180, now: at(15)))
+        XCTAssertNil(InRangeRun.current([], low: 70, high: 180, now: at(0)))
+
+        // Unsorted input gives the same answer.
+        tl = [r(75, 130), r(45, 150), r(0, 120), r(60, 140), r(30, 190), r(15, 130)]
+        XCTAssertEqual(InRangeRun.current(tl, low: 70, high: 180, now: at(76))?.start, at(45))
+
+        // Across midnight: the current stretch keeps its full length, today's best only the part since midnight.
+        tl = stride(from: -120.0, through: 30, by: 15).map { r($0, 125) }
+        XCTAssertEqual(InRangeRun.current(tl, low: 70, high: 180, now: at(31))?.length, 150 * 60)
+        XCTAssertEqual(InRangeRun.bestToday(tl, low: 70, high: 180, now: at(31), calendar: cal), 30 * 60)
+
+        // Today's best picks the longest finished stretch, not the current one.
+        tl = [r(60, 120), r(75, 120), r(90, 120), r(105, 120), r(120, 200), r(135, 120), r(150, 120)]
+        XCTAssertEqual(InRangeRun.bestToday(tl, low: 70, high: 180, now: at(151), calendar: cal), 45 * 60)
+
+        XCTAssertEqual(InRangeRun.format(45 * 60), "45m")
+        XCTAssertEqual(InRangeRun.format(340 * 60), "5h 40m")
+    }
 }

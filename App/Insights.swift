@@ -46,6 +46,8 @@ struct StatsPage: View {
                     .cardTop()
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens the time-in-range calendar")
+                RangeRunCard()
+                    .cardTop()
                 LowFreeCard()
                     .cardTop()
                 BadgesCard()

@@ -638,3 +638,249 @@ struct PageCarousel: ViewModifier {
         }
     }
 }
+
+// MARK: - New-reading ripple
+
+private struct RippleFrame {
+    var scale = 0.35
+    var opacity = 0.0
+}
+
+/// One ring of light spreading from the middle of the dial out past its edge
+/// when a new reading arrives. Invisible at rest; one-shot per trigger.
+struct ReadingRipple: View {
+    let trigger: Int
+    let tint: Color
+    /// Lets the needle settle on the new value first.
+    var delay: Double = 0.45
+
+    var body: some View {
+        Circle()
+            .stroke(tint, lineWidth: 2.5)
+            .keyframeAnimator(initialValue: RippleFrame(), trigger: trigger) { ring, f in
+                ring.scaleEffect(f.scale).opacity(f.opacity)
+            } keyframes: { _ in
+                KeyframeTrack(\.opacity) {
+                    LinearKeyframe(0, duration: delay)
+                    LinearKeyframe(0.85, duration: 0.08)
+                    CubicKeyframe(0, duration: 1.1)
+                }
+                KeyframeTrack(\.scale) {
+                    LinearKeyframe(0.35, duration: delay)
+                    CubicKeyframe(1.08, duration: 1.18)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+// MARK: - In-range streak
+
+/// How long the reading has stayed in range without a break, as a ring that
+/// fills over 8 hours and glows brighter the longer it runs.
+struct RangeRunCard: View {
+    @EnvironmentObject private var store: GlucoseStore
+    @Environment(\.statsVisible) private var visible
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The ring is full at this length.
+    static let fullRing: TimeInterval = 8 * 3600
+    @State private var shown = false
+
+    var body: some View {
+        if let snapshot = store.snapshot {
+            let now = Date.now
+            let low = snapshot.targetLow, high = snapshot.targetHigh
+            let run = InRangeRun.current(store.timeline, low: low, high: high, now: now)
+            let best = InRangeRun.bestToday(store.timeline, low: low, high: high, now: now)
+            let length = run?.length ?? 0
+            let fill = min(length / Self.fullRing, 1)
+            let green = GlucoseRange.inRange.color
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle().stroke(.white.opacity(0.12), lineWidth: 6)
+                    Circle()
+                        .trim(from: 0, to: shown ? max(fill, 0.001) : 0.001)
+                        .stroke(AngularGradient(colors: [green.opacity(0.5), green], center: .center,
+                                                startAngle: .degrees(0), endAngle: .degrees(360 * max(fill, 0.05))),
+                                style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        // Brighter the longer it runs.
+                        .shadow(color: green.opacity(0.25 + 0.6 * fill), radius: 2 + 5 * fill)
+                        .opacity(run == nil ? 0 : 1)
+                    Image(systemName: run == nil ? "pause.fill" : "checkmark")
+                        .scaledFont(size: 15, weight: .heavy, design: .rounded)
+                        .foregroundStyle(run == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(green.gradient))
+                }
+                .frame(width: 46, height: 46)
+                .padding(3)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("In range, no break")
+                        .scaledFont(size: 10, weight: .semibold, design: .rounded)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    if run != nil {
+                        Text(InRangeRun.format(length))
+                            .scaledFont(size: 20, weight: .heavy, design: .rounded)
+                            .monospacedDigit()
+                            .foregroundStyle(green.gradient)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    } else {
+                        Text(snapshot.isStale(at: now) ? "Paused" : "Out of range")
+                            .scaledFont(size: 15, weight: .bold, design: .rounded)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                    Text(best > length + 60 ? "Best today \(InRangeRun.format(best))"
+                         : run != nil ? "Today's best so far" : "No stretch yet today")
+                        .scaledFont(size: 9)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(8)
+            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+            .playWhenSeen(pageVisible: visible) {
+                guard !shown else { return }
+                if reduceMotion { shown = true } else { withAnimation(.easeOut(duration: 1.1)) { shown = true } }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("In range without a break")
+            .accessibilityValue(run != nil ? InRangeRun.format(length) + (best > length + 60 ? ", best today \(InRangeRun.format(best))" : "")
+                                : "not now" + (best > 0 ? ", best today \(InRangeRun.format(best))" : ""))
+        }
+    }
+}
+
+// MARK: - Sensor life
+
+/// Colour for the sensor's remaining life: green, orange in the last day,
+/// red in the last hours.
+enum SensorLife {
+    static let lastHours: TimeInterval = 6 * 3600
+
+    static func color(_ status: SensorInfo.Status) -> Color {
+        switch status {
+        case .warmingUp: return .yellow
+        case .active(let left): return left < lastHours ? .red : left < 86_400 ? .orange : .green
+        case .expired: return .red
+        }
+    }
+
+    /// "9d", "14h", "38m": the largest unit only, for the ring's centre.
+    static func short(_ interval: TimeInterval) -> String {
+        let minutes = max(0, Int(interval / 60))
+        if minutes >= 1440 { return "\(minutes / 1440)d" }
+        if minutes >= 60 { return "\(minutes / 60)h" }
+        return "\(minutes)m"
+    }
+}
+
+/// The sensor's whole life as a ring with one segment per day: days left
+/// lit, days used dim, today's segment partly lit.
+struct SensorLifeCard: View {
+    let sensor: SensorInfo
+    let now: Date
+
+    var body: some View {
+        let status = sensor.status(at: now)
+        let color = SensorLife.color(status)
+        let total = Double(sensor.lifetimeDays) * 86_400
+        let (center, caption, line1, line2): (String, String, String, String) = {
+            switch status {
+            case .warmingUp(let left):
+                return (SensorLife.short(left), "warm-up", "Warming up",
+                        "Ready \(sensor.warmupEnds.formatted(date: .omitted, time: .shortened))")
+            case .active(let left):
+                let day = min(Int(now.timeIntervalSince(sensor.activated) / 86_400) + 1, sensor.lifetimeDays)
+                return (SensorLife.short(left), "left", "Day \(day) of \(sensor.lifetimeDays)",
+                        "Ends \(sensor.expires.formatted(.dateTime.weekday(.abbreviated).hour().minute()))")
+            case .expired:
+                return ("0", "left", "Sensor ended", "Replace it to keep readings coming")
+            }
+        }()
+        let left: Double = {
+            switch status {
+            case .warmingUp: return 1
+            case .active(let l): return l / total
+            case .expired: return 0
+            }
+        }()
+        HStack(spacing: RingsCard.narrow ? 7 : 10) {
+            ZStack {
+                SensorDays(days: sensor.lifetimeDays, left: left, color: color)
+                VStack(spacing: -2) {
+                    Text(center)
+                        .scaledFont(size: RingsCard.narrow ? 15 : 18, weight: .heavy, design: .rounded)
+                        .foregroundStyle(color.gradient)
+                        .minimumScaleFactor(0.6)
+                        .lineLimit(1)
+                    Text(caption)
+                        .scaledFont(size: 8, weight: .semibold, design: .rounded)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 10)
+            }
+            // Smaller on 40/41 mm, so "Day 10 of 14" keeps one line beside it.
+            .frame(width: RingsCard.narrow ? 50 : 64, height: RingsCard.narrow ? 50 : 64)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(line1)
+                    .scaledFont(size: 14, weight: .bold, design: .rounded)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Text(line2)
+                    .scaledFont(size: 10)
+                    .foregroundStyle(color == .green ? AnyShapeStyle(.secondary) : AnyShapeStyle(color))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(RingsCard.narrow ? 8 : 10)
+        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Sensor life")
+        .accessibilityValue("\(line1). \(line2)")
+    }
+}
+
+private struct SensorDays: View {
+    let days: Int
+    /// Share of the life still left, 0…1.
+    let left: Double
+    let color: Color
+
+    var body: some View {
+        Canvas { ctx, size in
+            let n = max(days, 1)
+            let line: CGFloat = 6
+            let r = min(size.width, size.height) / 2 - line / 2 - 1
+            let c = CGPoint(x: size.width / 2, y: size.height / 2)
+            let gap = 0.018 // of a turn between segments
+            let used = 1 - left
+            func arc(_ from: Double, _ to: Double) -> Path {
+                var p = Path()
+                p.addArc(center: c, radius: r, startAngle: .degrees(-90 + from * 360),
+                         endAngle: .degrees(-90 + to * 360), clockwise: false)
+                return p
+            }
+            let style = StrokeStyle(lineWidth: line, lineCap: .butt)
+            for i in 0..<n {
+                let a = Double(i) / Double(n) + gap / 2
+                let b = Double(i + 1) / Double(n) - gap / 2
+                ctx.stroke(arc(a, b), with: .color(.white.opacity(0.13)), style: style)
+                // Used time fills from the start; what's left stays lit.
+                let from = max(a, used)
+                if from < b {
+                    ctx.stroke(arc(from, b), with: .color(color), style: style)
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}

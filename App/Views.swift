@@ -35,6 +35,13 @@ struct RootView: View {
         nil
         #endif
     }
+    private static var alertDemo: String? {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["ALERT_DEMO"]
+        #else
+        nil
+        #endif
+    }
     private static var diagnosticsDemo: Bool {
         #if DEBUG
         ProcessInfo.processInfo.environment["DIAG_DEMO"] == "1"
@@ -60,6 +67,13 @@ struct RootView: View {
                     SettingsView(demoPage: page)
                 } else if store.isSignedIn && Self.diagnosticsDemo {
                     DiagnosticsView()
+                } else if let kind = Self.alertDemo {
+                    // ALERT_DEMO=urgentLow|low|high|… (debug builds): the alert long look, for screenshots.
+                    ScrollView {
+                        AlertChartView(title: "", message: "Sample alert text for the screenshot.",
+                                       snapshot: store.snapshot, history: store.timeline, unit: store.unit,
+                                       kind: GlucoseAlert(rawValue: kind))
+                    }
                 } else if store.isSignedIn {
                     DashboardView()
                 } else {
@@ -618,6 +632,9 @@ struct SettingsView: View {
 
     private var sensorPage: some View {
         SettingsDetail(title: "Sensor", icon: "sensor.fill", color: .yellow) {
+            if let sensor = store.snapshot?.sensor {
+                SensorLifeCard(sensor: sensor, now: .now)
+            }
             SettingsCard(title: "") {
                 if let sensor = store.snapshot?.sensor { sensorRows(sensor) }
                 Toggle(isOn: $store.sensorReminders) {
@@ -765,7 +782,7 @@ struct SettingsView: View {
         let (label, color, value): (String, Color, String) = {
             switch sensor.status() {
             case .warmingUp(let r): return ("Warming up", .yellow, SensorInfo.format(r))
-            case .active(let r): return ("Ends in", r < 86_400 ? .orange : .green, SensorInfo.format(r))
+            case .active(let r): return ("Ends in", SensorLife.color(.active(remaining: r)), SensorInfo.format(r))
             case .expired: return ("Status", .red, "Ended")
             }
         }()

@@ -8,16 +8,19 @@ import UserNotifications
 final class GlucoseNotificationController: WKUserNotificationHostingController<AlertChartView> {
     private var title = ""
     private var message = ""
+    private var kind: GlucoseAlert?
 
     override var body: AlertChartView {
         AlertChartView(title: title, message: message,
                        snapshot: ReadingCache.load()?.applyingUserTargets(),
-                       history: HistoryStore.load(), unit: AppGroup.unit)
+                       history: HistoryStore.load(), unit: AppGroup.unit, kind: kind)
     }
 
     override func didReceive(_ notification: UNNotification) {
         title = notification.request.content.title
         message = notification.request.content.body
+        // Glucose alerts carry their kind; recheck reminders don't and stay plain.
+        kind = (notification.request.content.userInfo["alert"] as? String).flatMap(GlucoseAlert.init(rawValue:))
     }
 }
 
@@ -27,16 +30,22 @@ struct AlertChartView: View {
     let snapshot: GlucoseSnapshot?
     let history: [GlucoseReading]
     let unit: GlucoseUnit
+    var kind: GlucoseAlert? = nil
     var now: Date = .now
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let window: TimeInterval = 2 * 3600
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(title)
-                .font(.system(size: 15, weight: .bold, design: .rounded))
-                .foregroundStyle(snapshot.map { GlucoseRange($0.current.mgdl, low: $0.targetLow, high: $0.targetHigh).color } ?? .white)
-                .fixedSize(horizontal: false, vertical: true)
+            if let kind, let snapshot {
+                header(kind, snapshot)
+            } else {
+                Text(title)
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(snapshot.map { GlucoseRange($0.current.mgdl, low: $0.targetLow, high: $0.targetHigh).color } ?? .white)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let snapshot {
                 chart(snapshot)
             }
@@ -47,6 +56,41 @@ struct AlertChartView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .padding(kind == nil ? 0 : 8)
+        .background {
+            if let kind {
+                AlertGlow(color: kind.color, breathing: !reduceMotion)
+            }
+        }
+    }
+
+    /// What kind of alert, then the value large, so it reads at a glance.
+    private func header(_ kind: GlucoseAlert, _ s: GlucoseSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Label(kind.name.uppercased(), systemImage: kind.symbol)
+                .font(.system(size: 12, weight: .black, design: .rounded))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(unit.format(s.current.mgdl))
+                    .font(.system(size: 44, weight: .black, design: .rounded))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 22, weight: .black))
+                    .rotationEffect(s.current.trend.angle)
+                Text(unit.label)
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.75))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .foregroundStyle(.white)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
     }
 
     @ViewBuilder
@@ -115,5 +159,46 @@ struct AlertChartView: View {
         }
         .frame(height: 90)
         .accessibilityHidden(true) // The title already says the reading and trend.
+    }
+}
+
+extension GlucoseAlert {
+    /// Lows and falls in the low colour, rises and highs in the high colour.
+    var color: Color {
+        switch self {
+        case .urgentLow: return Color(red: 1.0, green: 0.18, blue: 0.22)
+        case .low, .predictedLow, .fallingFast: return GlucoseRange.low.color
+        case .high, .risingFast: return GlucoseRange.high.color
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .urgentLow: return "exclamationmark.triangle.fill"
+        case .low: return "arrow.down.circle.fill"
+        case .predictedLow: return "clock.fill"
+        case .high: return "arrow.up.circle.fill"
+        case .fallingFast: return "arrow.down.right"
+        case .risingFast: return "arrow.up.right"
+        }
+    }
+}
+
+/// The alert's colour washing down from the top, breathing slowly.
+private struct AlertGlow: View {
+    let color: Color
+    let breathing: Bool
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 16)
+        let fill = shape.fill(LinearGradient(colors: [color.opacity(0.75), color.opacity(0.12)],
+                                             startPoint: .top, endPoint: .bottom))
+        if breathing {
+            fill.phaseAnimator([0.7, 1.0]) { view, phase in
+                view.opacity(phase)
+            } animation: { _ in .easeInOut(duration: 1.4) }
+        } else {
+            fill
+        }
     }
 }

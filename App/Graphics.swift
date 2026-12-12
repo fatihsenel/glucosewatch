@@ -609,7 +609,7 @@ struct SensorLifeRing: View {
         case .warmingUp(let left):
             return (1 - left / (Double(sensor.warmupMinutes) * 60), .yellow)
         case .active(let left):
-            return (left / (Double(sensor.lifetimeDays) * 86_400), left < 86_400 ? .orange : .green)
+            return (left / (Double(sensor.lifetimeDays) * 86_400), SensorLife.color(.active(remaining: left)))
         case .expired:
             return (0, .red)
         }

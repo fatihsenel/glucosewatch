@@ -321,6 +321,8 @@ struct HeroPage: View {
     @State private var backFrom: GlucoseRange = .high
     /// Bumped on each new reading: the plain styles (no dial marker to ripple) pulse the number.
     @State private var readingPulse = 0
+    /// Bumped on each new reading: a ring spreads out from the number, on every style.
+    @State private var rippleTick = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var dimmed: Bool {
         #if DEBUG
@@ -343,7 +345,8 @@ struct HeroPage: View {
                             deltaText: deltaText, minutesToLow: minutesToLow, recheckAt: store.treatment?.recheckAt,
                             today: GlucoseStats.bucketed(store.timeline.filter {
                                 $0.date >= Calendar.current.startOfDay(for: context.date)
-                            }))
+                            }),
+                            warmup: WarmupHero.shows(snapshot, now: context.date) ? snapshot.sensor : nil)
                     .containerBackground(Color.black.gradient, for: .tabView)
             } else if let sensor = snapshot.sensor, WarmupHero.shows(snapshot, now: context.date) {
                 WarmupHero(sensor: sensor, snapshot: snapshot, unit: unit, now: context.date)
@@ -429,6 +432,11 @@ struct HeroPage: View {
                     if !plain {
                         BackInRangeGlow(trigger: backPulse, from: backFrom.color,
                                         lineWidth: dialStyle.lineWidth)
+                    }
+                    if !stale {
+                        // On the glance style's solid colour, a dark ring.
+                        ReadingRipple(trigger: rippleTick, tint: glance ? .black.opacity(0.45) : tint,
+                                      delay: plain ? 0.1 : 0.45)
                     }
 
                     let numberText = unit.format(snapshot.current.mgdl)
@@ -625,10 +633,22 @@ struct HeroPage: View {
             checkSensorReady()
             checkBackInRange()
         }
+        #if DEBUG
+        // RIPPLE_DEMO=1 replays the new-reading ripple every 3 seconds.
+        .task {
+            guard ProcessInfo.processInfo.environment["RIPPLE_DEMO"] == "1" else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3))
+                rippleTick += 1
+            }
+        }
+        #endif
         .onChange(of: snapshot.current.date) { old, new in
             checkSensorReady()
             checkBackInRange()
-            if new > old, !dimmed, !reduceMotion, dialStyle == .number || dialStyle == .glance { readingPulse += 1 }
+            guard new > old, !dimmed, !reduceMotion else { return }
+            rippleTick += 1
+            if dialStyle == .number || dialStyle == .glance { readingPulse += 1 }
         }
     }
 
@@ -713,6 +733,8 @@ struct AmbientHero: View {
     var recheckAt: Date? = nil
     /// Today's readings, for the time-in-range bar.
     var today: [GlucoseReading] = []
+    /// A new sensor warming up: its countdown replaces the old sensor's last reading.
+    var warmup: SensorInfo? = nil
     /// Measured dial width; the number is sized from it so it never
     /// gets cut to "1…" on the smallest watches.
     @State private var dialSide: CGFloat = 150
@@ -721,14 +743,18 @@ struct AmbientHero: View {
         let minutes = max(0, Int(now.timeIntervalSince(snapshot.current.date) / 60))
         let ink = stale ? Color.gray : tint
         let numberSize = min(46, max(24, dialSide * 0.36))
+        let urgent = warmup == nil && !stale && recheckAt == nil && snapshot.current.mgdl < AlertManager.urgentLowMgdl
         VStack(spacing: 3) {
+            if let warmup {
+                warmupDial(warmup, numberSize: numberSize)
+            } else {
             DialBox(fixed: true) { ZStack {
                 AmbientDial(snapshot: snapshot, tint: ink, stale: stale)
                 VStack(spacing: 0) {
-                    Text(stale ? "NO SIGNAL" : snapshot.range.label)
-                        .scaledFont(size: 9, weight: .bold, design: .rounded)
+                    Text(stale ? "NO SIGNAL" : urgent ? "URGENT LOW" : snapshot.range.label)
+                        .scaledFont(size: 9, weight: urgent ? .black : .bold, design: .rounded)
                         .tracking(1)
-                        .foregroundStyle(stale ? Color.orange.opacity(0.6) : ink.opacity(0.6))
+                        .foregroundStyle(stale ? Color.orange.opacity(0.6) : ink.opacity(urgent ? 0.95 : 0.6))
                     HStack(alignment: .center, spacing: 3) {
                         Text(unit.format(snapshot.current.mgdl))
                             .scaledFont(size: numberSize, weight: .regular, design: .rounded)
@@ -762,9 +788,10 @@ struct AmbientHero: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, 30)
+            }
 
             // While readings are missing too, greyed: where it was heading before the gap.
-            if recent.count >= 3 {
+            if recent.count >= 3 && warmup == nil {
                 HStack(spacing: 4) {
                     Text("1h")
                         .scaledFont(size: 9, weight: .semibold, design: .rounded)
@@ -776,7 +803,7 @@ struct AmbientHero: View {
                 .padding(.horizontal, 20)
             }
 
-            statusLine(minutes: minutes)
+            statusLine(minutes: minutes, urgent: urgent)
                 .scaledFont(size: 13, weight: .medium, design: .rounded)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -791,13 +818,53 @@ struct AmbientHero: View {
         .padding(.bottom, 2)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Spoken.reading(snapshot, unit: unit, now: now))
+        .accessibilityLabel(warmup.map { "New sensor warming up, \(SensorInfo.format(max(0, $0.warmupEnds.timeIntervalSince(now)))) left" }
+                            ?? Spoken.reading(snapshot, unit: unit, now: now))
+    }
+
+    /// Warm-up, wrist down: a thin progress ring and the countdown, no old reading.
+    private func warmupDial(_ sensor: SensorInfo, numberSize: CGFloat) -> some View {
+        let progress = sensor.warmupProgress(at: now) ?? 1
+        let left = max(0, sensor.warmupEnds.timeIntervalSince(now))
+        return DialBox(fixed: true) { ZStack {
+            Circle().stroke(.white.opacity(0.14), lineWidth: 2)
+            Circle()
+                .trim(from: 0, to: progress)
+                .stroke(Color.yellow.opacity(0.6), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            VStack(spacing: 0) {
+                Text("WARMING UP")
+                    .scaledFont(size: 9, weight: .bold, design: .rounded)
+                    .tracking(1)
+                    .foregroundStyle(Color.yellow.opacity(0.6))
+                Text(SensorInfo.format(left))
+                    .scaledFont(size: numberSize * 0.75, weight: .regular, design: .rounded)
+                    .monospacedDigit()
+                    .foregroundStyle(Color.yellow.opacity(0.8))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+            }
+            .padding(.horizontal, 14)
+        }
+        .padding(3.5) }
+        .aspectRatio(1, contentMode: .fit)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { side in
+            if abs(side - dialSide) >= 1 { dialSide = side }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 30)
     }
 
     /// One line: the most pressing thing first, otherwise how old the reading is.
-    @ViewBuilder private func statusLine(minutes: Int) -> some View {
+    @ViewBuilder private func statusLine(minutes: Int, urgent: Bool) -> some View {
         let age = minutes == 0 ? "Now" : "\(minutes) min ago"
-        if let recheckAt {
+        if let warmup {
+            Text("New sensor · ready \(warmup.warmupEnds.formatted(date: .omitted, time: .shortened))")
+                .foregroundStyle(.white.opacity(0.45))
+        } else if urgent {
+            Label("Treat now", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(GlucoseRange.low.color.opacity(0.9))
+        } else if let recheckAt {
             let left = Int((recheckAt.timeIntervalSince(now) / 60).rounded(.up))
             Label(left > 0 ? "Recheck in \(left) min" : "Recheck now", systemImage: "timer")
                 .foregroundStyle(GlucoseRange.low.color.opacity(0.75))
@@ -1016,8 +1083,6 @@ struct GlucoseDial: View {
     private var lineWidth: CGFloat { style.lineWidth }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Bumped on each new reading: a ring pulses out from the marker.
-    @State private var pulse = 0
 
     private func fraction(_ mgdl: Double) -> Double {
         min(max((mgdl - minValue) / (maxValue - minValue), 0), 1)
@@ -1118,23 +1183,6 @@ struct GlucoseDial: View {
                 // Marker: rotated rather than offset, so it travels along the arc.
                 let marker = max(lineWidth + 5, 11)
                 ZStack {
-                    // Ripple once the marker has settled on a new reading.
-                    Circle()
-                        .stroke(tint, lineWidth: 2)
-                        .frame(width: marker, height: marker)
-                        .keyframeAnimator(initialValue: Ripple(), trigger: pulse) { ring, f in
-                            ring.scaleEffect(f.scale).opacity(f.opacity)
-                        } keyframes: { _ in
-                            KeyframeTrack(\.opacity) {
-                                LinearKeyframe(0, duration: 0.55)
-                                LinearKeyframe(0.95, duration: 0.01)
-                                CubicKeyframe(0, duration: 0.9)
-                            }
-                            KeyframeTrack(\.scale) {
-                                LinearKeyframe(1, duration: 0.56)
-                                CubicKeyframe(3, duration: 0.9)
-                            }
-                        }
                     if style == .gauge {
                         // A needle across the rim instead of a dot.
                         Capsule()
@@ -1198,9 +1246,6 @@ struct GlucoseDial: View {
                     .accessibilityHidden(true)
                 }
             }
-            .onChange(of: snapshot.current.date) { old, new in
-                if new > old && !stale && !reduceMotion { pulse += 1 }
-            }
             .frame(width: size, height: size)
             .position(x: geo.size.width / 2, y: geo.size.height / 2)
         }
@@ -1239,10 +1284,6 @@ private struct GaugeTicks: View {
     }
 }
 
-private struct Ripple {
-    var scale = 1.0
-    var opacity = 0.0
-}
 
 /// Red / green / yellow down one stretch of line. A LineMark gradient spans
 /// the line's own bounding box, so the colour changes sit relative to its
