@@ -1,7 +1,12 @@
 #!/bin/bash
 # Builds a TestFlight release: bumps the build number in project.yml, archives
 # the "GlucoseWatch Store" scheme (the iOS container that carries the watch-only
-# app) and uploads it to App Store Connect with your Xcode account.
+# app) and uploads it to App Store Connect.
+#
+# Sign-in: with ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH set (an App Store
+# Connect API key, App Manager role), signing and the upload use the key, so a
+# lapsed Xcode Accounts sign-in can't break the export ("Failed to Use
+# Accounts", builds 30-32). Without them, the Apple Account in Xcode is used.
 #
 #   Tools/release              bump build, archive, upload
 #   Tools/release --archive    bump build and archive only (no upload)
@@ -39,6 +44,19 @@ for arg in "$@"; do
 done
 
 cd "$ROOT"
+AUTH=()
+if [ -n "${ASC_KEY_ID:-}" ] && [ -n "${ASC_ISSUER_ID:-}" ] && [ -n "${ASC_KEY_PATH:-}" ]; then
+  if [ ! -f "$ASC_KEY_PATH" ]; then
+    echo "ASC_KEY_PATH doesn't point to a file: $ASC_KEY_PATH"; exit 1
+  fi
+  AUTH=(-authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID"
+        -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+  echo "Signing in with App Store Connect API key $ASC_KEY_ID"
+elif [ -n "${ASC_KEY_ID:-}${ASC_ISSUER_ID:-}${ASC_KEY_PATH:-}" ]; then
+  echo "Set all three of ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH, or none."; exit 1
+else
+  echo "Signing in with the Apple Account in Xcode (set ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH to use an API key)"
+fi
 GIT=0
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 && GIT=1
 if [ "$UPLOAD" = 1 ] && [ "$GIT" = 1 ] && [ "$DIRTY_OK" = 0 ] \
@@ -80,7 +98,7 @@ mkdir -p "$OUT"
 echo "Archiving..."
 xcodebuild -project GlucoseWatch.xcodeproj -scheme "GlucoseWatch Store" -configuration Release \
   -destination "generic/platform=iOS" -archivePath "$ARCHIVE" \
-  -derivedDataPath "$ROOT/Tools/.build/DerivedDataArchive" -allowProvisioningUpdates archive -quiet
+  -derivedDataPath "$ROOT/Tools/.build/DerivedDataArchive" -allowProvisioningUpdates ${AUTH[@]+"${AUTH[@]}"} archive -quiet
 
 # Every binary in the archive should have a matching dSYM, or crash reports
 # from TestFlight stay unreadable.
@@ -131,7 +149,7 @@ else
 fi
 status=0
 xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportPath "$OUT/export" \
-  -exportOptionsPlist "$OUT/options.plist" -allowProvisioningUpdates > "$OUT/export.log" 2>&1 || status=$?
+  -exportOptionsPlist "$OUT/options.plist" -allowProvisioningUpdates ${AUTH[@]+"${AUTH[@]}"} > "$OUT/export.log" 2>&1 || status=$?
 grep -E "error|warning|Upload succeeded|EXPORT" "$OUT/export.log" || true
 if [ "$status" != 0 ]; then
   echo "Export failed (full log: $OUT/export.log)"; exit "$status"

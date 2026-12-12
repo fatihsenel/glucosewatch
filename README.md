@@ -125,5 +125,6 @@ required header. Compare with a maintained client such as
   (`build-N` tags); `Tools/release` runs it after each upload.
 - `Tools/release` – checks every dial style, bumps the build number, archives and uploads to TestFlight,
   then commits and tags `build-N`. With `ASC_KEY_ID`, `ASC_ISSUER_ID` and
-  `ASC_KEY_PATH` set (an App Store Connect API key kept outside the repo), it
-  also fills in TestFlight's "What to test" from the commits since the last build.
+  `ASC_KEY_PATH` set (an App Store Connect API key kept outside the repo, App
+  Manager role), it signs in with the key instead of the Apple Account in Xcode,
+  and fills in TestFlight's "What to test" from the commits since the last build.
