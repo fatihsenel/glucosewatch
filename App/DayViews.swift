@@ -140,7 +140,7 @@ struct DayReplayView: View {
 
         VStack(spacing: 4) {
             ZStack {
-                GlucoseDial(snapshot: snapshot, tint: range.color, style: .ring, recent: tail)
+                GlucoseDial(snapshot: snapshot, tint: range.color, style: .ring, recent: tail, unit: unit)
                 VStack(spacing: -1) {
                     Text(unit.format(frame.mgdl))
                         .scaledFont(size: 30, weight: .heavy, design: .rounded)

@@ -270,3 +270,122 @@ struct CardDepth: ViewModifier {
         }
     }
 }
+
+// MARK: - Rising tide while treating a low
+
+/// Water inside the dial that rises as the reading climbs back from where it
+/// was when the low was treated, full at the low limit. A slow wave runs on
+/// its surface; still with Reduce Motion or a dimmed screen.
+struct LowTide: View {
+    /// 0 at the treated value, 1 at the low limit.
+    let level: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isLuminanceReduced) private var dimmed
+
+    static func level(_ treatment: LowTreatment.Active, timeline: [GlucoseReading], snapshot: GlucoseSnapshot) -> Double? {
+        #if DEBUG
+        // TIDE_DEMO=0.6: a fixed level, for screenshots.
+        if let demo = Double(ProcessInfo.processInfo.environment["TIDE_DEMO"] ?? "") { return demo }
+        #endif
+        return LowTreatment.recovery(startedAt: treatment.startedAt, readings: timeline,
+                                     current: snapshot.current.mgdl, low: snapshot.targetLow)
+    }
+
+    var body: some View {
+        let back = level >= 1
+        let color = back ? GlucoseRange.inRange.color : GlucoseRange.low.color
+        // Always a little water, so the tide reads as such right after treating.
+        let shown = 0.08 + min(max(level, 0), 1) * 0.84
+        TimelineView(.animation(minimumInterval: 1 / 15, paused: reduceMotion || dimmed)) { context in
+            let phase = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate * 1.6
+            ZStack {
+                TideSurface(level: shown, phase: phase + 1.4, amplitude: 2.5)
+                    .fill(color.opacity(0.14))
+                TideSurface(level: shown, phase: phase, amplitude: 3)
+                    .fill(LinearGradient(colors: [color.opacity(0.45), color.opacity(0.15)],
+                                         startPoint: .top, endPoint: .bottom))
+                // A light line on the surface, so the level reads on a page of the same colour.
+                // Only the wave shows: the shape's other edges fall outside the circle.
+                TideSurface(level: shown, phase: phase, amplitude: 3)
+                    .stroke(.white.opacity(0.4), lineWidth: 1.2)
+            }
+        }
+        .clipShape(Circle())
+        .animation(.easeInOut(duration: 1.2), value: shown)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The water: everything below a gently waving line at `level` of the height.
+private struct TideSurface: Shape {
+    var level: Double
+    let phase: Double
+    let amplitude: CGFloat
+
+    var animatableData: Double {
+        get { level }
+        set { level = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let side = min(rect.width, rect.height)
+        let box = CGRect(x: rect.midX - side / 2, y: rect.midY - side / 2, width: side, height: side)
+        let y = box.maxY - CGFloat(level) * box.height
+        var p = Path()
+        p.move(to: CGPoint(x: box.minX, y: box.maxY))
+        for i in 0...24 {
+            let x = box.minX + box.width * CGFloat(i) / 24
+            let wave = sin(Double(i) / 24 * 2 * .pi * 1.5 + phase)
+            p.addLine(to: CGPoint(x: x, y: y + amplitude * CGFloat(wave)))
+        }
+        p.addLine(to: CGPoint(x: box.maxX, y: box.maxY))
+        p.closeSubpath()
+        return p
+    }
+}
+
+// MARK: - Loading
+
+/// The main page's shape, faded, with a streak of light passing over it,
+/// until the first readings arrive.
+struct LoadingHero: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var sweep = 0
+
+    var body: some View {
+        let fill = Color.white.opacity(0.12)
+        VStack(spacing: 10) {
+            HStack(spacing: 6) {
+                Capsule().fill(fill).frame(width: 52, height: 12)
+                Capsule().fill(fill).frame(width: 40, height: 12)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            ZStack {
+                Circle()
+                    .trim(from: 0, to: 0.75)
+                    .stroke(fill, style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                    .rotationEffect(.degrees(135))
+                VStack(spacing: 6) {
+                    RoundedRectangle(cornerRadius: 8).fill(fill).frame(width: 62, height: 34)
+                    Capsule().fill(fill).frame(width: 34, height: 7)
+                }
+            }
+            .padding(.horizontal, 18)
+            .aspectRatio(1, contentMode: .fit)
+            Capsule().fill(fill).frame(width: 96, height: 9)
+        }
+        .padding(.top, 8)
+        .shimmerSweep(trigger: sweep, duration: 1.1, width: 0.25)
+        .task(id: reduceMotion) {
+            guard !reduceMotion else { return }
+            while !Task.isCancelled {
+                sweep += 1
+                try? await Task.sleep(for: .seconds(1.6))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading readings")
+    }
+}

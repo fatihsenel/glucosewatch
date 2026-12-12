@@ -98,6 +98,15 @@ struct DashboardView: View {
     @AppStorage(DayEnd.enabledKey) private var cheerEnabled = true
     @State private var cheerReplayed = false
 
+    /// LOADING_DEMO=1 (debug builds): stay on the loading placeholder, for screenshots.
+    private static var loadingDemo: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["LOADING_DEMO"] == "1"
+        #else
+        false
+        #endif
+    }
+
     /// Links from complications (a page) and controls (an action).
     private func open(_ url: URL) {
         if let target = DeepLink.page(from: url) { withAnimation { page = target } }
@@ -114,7 +123,7 @@ struct DashboardView: View {
 
     var body: some View {
         Group {
-            if let snapshot = store.snapshot {
+            if let snapshot = store.snapshot, !Self.loadingDemo {
                 TabView(selection: $page) {
                     HeroPage(snapshot: snapshot, unit: store.unit, error: store.errorMessage, offline: store.isOffline,
                              minutesToLow: store.minutesToLow, dialStyle: store.dialStyle)
@@ -177,8 +186,8 @@ struct DashboardView: View {
                 #endif
                 .onAppear { checkMorning(snapshot) }
                 .onChange(of: snapshot.current.date) { _, _ in checkMorning(snapshot) }
-            } else if store.isLoading {
-                ProgressView()
+            } else if store.isLoading || Self.loadingDemo {
+                LoadingHero()
             } else {
                 VStack(spacing: 8) {
                     Image(systemName: "drop.degreesign").font(.largeTitle).foregroundStyle(.secondary)
@@ -279,8 +288,9 @@ struct HeroPage: View {
     /// How far the number keeps from the dial's edge: half the ring, the
     /// marker dot (as sized in GlucoseDial) and a small gap.
     static func numberInset(_ style: DialStyle) -> CGFloat {
-        let line: CGFloat = style == .bold ? 15 : style == .thin ? 4 : 9
-        return line / 2 + max(line + 5, 11) / 2 + 7
+        let line = style.lineWidth
+        // The Gauge's ticks sit inside its stroke.
+        return line / 2 + max(line + 5, 11) / 2 + 7 + (style == .gauge ? 6 : 0)
     }
 
     let snapshot: GlucoseSnapshot
@@ -383,14 +393,15 @@ struct HeroPage: View {
                         // Under the dial, so the markers stay on top of the stream.
                         if !stale {
                             DialFlow(mgdl: snapshot.current.mgdl, trend: snapshot.current.trend,
-                                     lineWidth: dialStyle == .bold ? 15 : dialStyle == .thin ? 4 : 9)
+                                     lineWidth: dialStyle.lineWidth)
                         }
                         GlucoseDial(snapshot: snapshot, tint: tint, style: dialStyle, stale: stale,
                                     recent: snapshot.history.filter {
                                         $0.date >= snapshot.current.date.addingTimeInterval(-GlucoseDial.tailWindow)
                                     },
                                     ahead: Forecast.path(current: snapshot.current, recent: Array(store.timeline.suffix(60)),
-                                                         now: context.date)?.last?.mgdl)
+                                                         now: context.date)?.last?.mgdl,
+                                    unit: unit)
                             // Old news while readings are missing: faded, so the gap reads first.
                             .opacity(stale ? 0.35 : 1)
                             // A streak of light across the dial on getting back into range.
@@ -399,12 +410,17 @@ struct HeroPage: View {
                     if !plain && ringTreatment == nil && !stale {
                         NextReadingTick(snapshot: snapshot, style: dialStyle, now: context.date)
                     }
+                    if let ringTreatment, let level = LowTide.level(ringTreatment, timeline: store.timeline, snapshot: snapshot) {
+                        // Fills from the bottom as the reading climbs back toward the low limit.
+                        LowTide(level: level)
+                            .padding(dialStyle.lineWidth + 6)
+                    }
                     if let ringTreatment {
                         RecheckRing(treatment: ringTreatment, now: context.date)
                     }
                     if !plain {
                         BackInRangeGlow(trigger: backPulse, from: backFrom.color,
-                                        lineWidth: dialStyle == .bold ? 15 : dialStyle == .thin ? 4 : 9)
+                                        lineWidth: dialStyle.lineWidth)
                     }
 
                     let numberText = unit.format(snapshot.current.mgdl)
@@ -482,7 +498,7 @@ struct HeroPage: View {
                 .padding(.horizontal, plain ? 0 : ringTreatment != nil ? 11 : 4)
                 .padding(.top, plain ? 0 : ringTreatment != nil ? 11 : 4)
                 .padding(.bottom, plain ? 0 : ringTreatment != nil ? 11
-                         : (dialStyle == .bold ? 15 : dialStyle == .thin ? 4 : 9) / 2 + 6)
+                         : dialStyle.lineWidth / 2 + 6)
                 // Square, so the number is sized to the ring even when the banners
                 // below squeeze the ring smaller than the page is wide.
                 .aspectRatio(plain ? nil : 1, contentMode: .fit)
@@ -943,7 +959,7 @@ struct NextReadingTick: View {
             let age = max(0, tick.date.timeIntervalSince(snapshot.current.date))
             let progress = min(age / interval, 1)
             let late = SignalCheck.state(snapshot, now: tick.date) != .ok
-            let dialLine: CGFloat = style == .bold ? 15 : style == .thin ? 4 : 9
+            let dialLine = style.lineWidth
             // The dial's gap runs from 45° to 135° (clockwise from 3 o'clock).
             let start = 0.125 + 0.03, span = 0.25 - 0.06
             GeometryReader { geo in
@@ -979,19 +995,16 @@ struct GlucoseDial: View {
     var recent: [GlucoseReading] = []
     /// Where the forecast puts the reading in half an hour: a hollow ghost marker.
     var ahead: Double? = nil
+    /// The range limits written just inside the dial, at the band's edges.
+    var limits = true
+    var unit: GlucoseUnit = .mgdl
 
     static let tailWindow: TimeInterval = 30 * 60
 
     private let minValue = 40.0
     private let maxValue = 300.0
     private let sweep = 0.75
-    private var lineWidth: CGFloat {
-        switch style {
-        case .bold: return 15
-        case .thin: return 4
-        default: return 9
-        }
-    }
+    private var lineWidth: CGFloat { style.lineWidth }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Bumped on each new reading: a ring pulses out from the marker.
@@ -1113,10 +1126,19 @@ struct GlucoseDial: View {
                                 CubicKeyframe(3, duration: 0.9)
                             }
                         }
-                    Circle()
-                        .fill(.white)
-                        .frame(width: marker, height: marker)
-                        .shadow(color: tint, radius: 6)
+                    if style == .gauge {
+                        // A needle across the rim instead of a dot.
+                        Capsule()
+                            .fill(.white)
+                            .frame(width: 20, height: 4)
+                            .offset(x: -6)
+                            .shadow(color: tint, radius: 5)
+                    } else {
+                        Circle()
+                            .fill(.white)
+                            .frame(width: marker, height: marker)
+                            .shadow(color: tint, radius: 6)
+                    }
                 }
                 .offset(x: radius)
                 .rotationEffect(angle)
@@ -1136,6 +1158,37 @@ struct GlucoseDial: View {
                         .allowsHitTesting(false)
                 }
             }
+            .overlay {
+                if style == .gauge {
+                    GaugeTicks(radius: radius - lineWidth / 2 - 2, low: snapshot.targetLow, high: snapshot.targetHigh,
+                               fraction: fraction)
+                        .frame(width: size, height: size)
+                        .opacity(stale ? 0.5 : 1)
+                }
+            }
+            .overlay {
+                if limits && !stale {
+                    // A small pill on the stroke at each edge of the band: clear of
+                    // the number however wide it gets.
+                    ZStack {
+                        ForEach([snapshot.targetLow, snapshot.targetHigh], id: \.self) { limit in
+                            let a = (135 + fraction(limit) * 270) * Double.pi / 180
+                            Text(unit.format(limit))
+                                .scaledFont(size: 7, weight: .bold, design: .rounded)
+                                .monospacedDigit()
+                                .foregroundStyle(.white.opacity(0.8))
+                                .fixedSize()
+                                .padding(.horizontal, 3)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(.black.opacity(0.75)))
+                                .position(x: size / 2 + radius * cos(a), y: size / 2 + radius * sin(a))
+                        }
+                    }
+                    .frame(width: size, height: size)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
             .onChange(of: snapshot.current.date) { old, new in
                 if new > old && !stale && !reduceMotion { pulse += 1 }
             }
@@ -1143,6 +1196,37 @@ struct GlucoseDial: View {
             .position(x: geo.size.width / 2, y: geo.size.height / 2)
         }
         .aspectRatio(1, contentMode: .fit)
+    }
+}
+
+/// Tick marks every 10 mg/dL inside the Gauge dial, longer every 50,
+/// coloured by the range each one falls in.
+private struct GaugeTicks: View {
+    static let major: CGFloat = 7
+    /// Inner edge of the dial's stroke.
+    let radius: CGFloat
+    let low: Double
+    let high: Double
+    let fraction: (Double) -> Double
+
+    var body: some View {
+        Canvas { gc, size in
+            let c = CGPoint(x: size.width / 2, y: size.height / 2)
+            for value in stride(from: 40.0, through: 300.0, by: 10) {
+                let major = value.truncatingRemainder(dividingBy: 50) == 0
+                let length = major ? Self.major : 3.5
+                let a = (135 + fraction(value) * 270) * Double.pi / 180
+                let dx = cos(a), dy = sin(a)
+                var tick = Path()
+                tick.move(to: CGPoint(x: c.x + radius * dx, y: c.y + radius * dy))
+                tick.addLine(to: CGPoint(x: c.x + (radius - length) * dx, y: c.y + (radius - length) * dy))
+                let color = GlucoseRange(value, low: low, high: high).color
+                gc.stroke(tick, with: .color(color.opacity(major ? 0.9 : 0.45)),
+                          style: StrokeStyle(lineWidth: major ? 2 : 1.2, lineCap: .round))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -1213,6 +1297,9 @@ struct ChartPage: View {
     @State private var windowEnd: Date?
     @State private var crown = 0.0
     @FocusState private var crownFocused: Bool
+    /// The chart's lean while the Crown scrubs it, in degrees; settles back to 0.
+    @State private var tilt = 0.0
+    @State private var tiltSettle = 0
     /// The tapped episode's panel, growing out of its marker (screen point).
     @State private var panel: (episode: Episodes.Episode, point: CGPoint, open: Bool)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1604,7 +1691,10 @@ struct ChartPage: View {
                 isContinuous: false,
                 isHapticFeedbackEnabled: true
             )
-            .onChange(of: crown) { _, value in
+            // Leans a little toward where the Crown is scrubbing, then settles.
+            .rotation3DEffect(.degrees(tilt), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
+            .onChange(of: crown) { old, value in
+                if selected != nil && !reduceMotion && value != old { lean(value > old ? 1 : -1) }
                 let index = Int(value.rounded())
                 guard selected != nil, timeline.indices.contains(index), timeline[index] != selected else { return }
                 move(to: timeline[index])
@@ -1817,6 +1907,18 @@ extension ChartPage {
                 let newEnd = reading.date.addingTimeInterval(span * 0.25)
                 windowEnd = newEnd >= snapshot.current.date ? nil : newEnd
             }
+        }
+    }
+
+    /// Tips the chart toward the scrub direction; it eases back once the Crown rests.
+    private func lean(_ direction: Double) {
+        withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) { tilt = -direction * 8 }
+        tiltSettle += 1
+        let mine = tiltSettle
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(0.25))
+            guard mine == tiltSettle else { return }
+            withAnimation(.spring(response: 0.55, dampingFraction: 0.55)) { tilt = 0 }
         }
     }
 

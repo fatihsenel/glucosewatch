@@ -176,6 +176,19 @@ enum LowTreatment {
     }
 
     /// Where the expected path is at `date` (clamped to its ends).
+    /// How far the reading has climbed back from where it was when treated,
+    /// 0 at the starting value and 1 at the low limit: the tide in the dial.
+    /// nil without a reading near the start.
+    static func recovery(startedAt: Date, readings: [GlucoseReading], current: Double, low: Double) -> Double? {
+        // The reading closest to the treatment, within 10 minutes of it.
+        guard let first = readings
+            .filter({ abs($0.date.timeIntervalSince(startedAt)) <= 10 * 60 })
+            .min(by: { abs($0.date.timeIntervalSince(startedAt)) < abs($1.date.timeIntervalSince(startedAt)) })
+        else { return nil }
+        guard first.mgdl < low else { return current >= low ? 1 : 0 }
+        return min(max((current - first.mgdl) / (low - first.mgdl), 0), 1)
+    }
+
     static func expected(at date: Date, on path: [PathPoint]) -> PathPoint? {
         guard let first = path.first, let last = path.last else { return nil }
         if date <= first.date { return first }

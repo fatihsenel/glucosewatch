@@ -223,4 +223,33 @@ final class Logic20Tests: XCTestCase {
         XCTAssertEqual(DialNumber.size(designed: 38, text: "120", width: 10), 12)
         XCTAssertEqual(DialNumber.size(designed: 38, text: "120", width: -5), 38)
     }
+    /// The tide inside the dial while a low is being treated.
+    func testLowRecoveryLevel() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        func r(_ min: Double, _ v: Double) -> GlucoseReading {
+            GlucoseReading(mgdl: v, trend: .stable, date: start.addingTimeInterval(min * 60))
+        }
+        let readings = [r(-15, 75), r(-5, 60), r(1, 58), r(5, 62)]
+        // Starts from the reading nearest the treatment (58), climbs to the limit.
+        XCTAssertEqual(LowTreatment.recovery(startedAt: start, readings: readings, current: 58, low: 70), 0)
+        XCTAssertEqual(LowTreatment.recovery(startedAt: start, readings: readings, current: 64, low: 70)!, 0.5, accuracy: 0.001)
+        XCTAssertEqual(LowTreatment.recovery(startedAt: start, readings: readings, current: 85, low: 70), 1)
+        // Dropping further stays empty, not negative.
+        XCTAssertEqual(LowTreatment.recovery(startedAt: start, readings: readings, current: 50, low: 70), 0)
+        // Treated while already at or above the limit: full once at the limit.
+        let above = [r(0, 72)]
+        XCTAssertEqual(LowTreatment.recovery(startedAt: start, readings: above, current: 72, low: 70), 1)
+        XCTAssertEqual(LowTreatment.recovery(startedAt: start, readings: above, current: 66, low: 70), 0)
+        // No reading near the start: no tide.
+        XCTAssertNil(LowTreatment.recovery(startedAt: start, readings: [r(-30, 60), r(20, 65)], current: 65, low: 70))
+    }
+
+    func testDialLineWidths() {
+        XCTAssertEqual(DialStyle.bold.lineWidth, 15)
+        XCTAssertEqual(DialStyle.gauge.lineWidth, 4)
+        XCTAssertEqual(DialStyle.ring.lineWidth, 9)
+        // Gauge sits with the dial styles, before the plain ones.
+        XCTAssertEqual(DialStyle.allCases.firstIndex(of: .gauge), 3)
+        XCTAssertFalse(AppHealth.needsSafeMode(streak: 1, style: .gauge))
+    }
 }

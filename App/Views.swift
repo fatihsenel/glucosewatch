@@ -1161,7 +1161,7 @@ struct ThemePreview: View {
             if !plain {
                 // The dial's strokes and marker are sized for the main page,
                 // so draw it at that size and shrink the whole thing.
-                GlucoseDial(snapshot: snapshot, tint: tint, style: style)
+                GlucoseDial(snapshot: snapshot, tint: tint, style: style, limits: false)
                     .frame(width: 170, height: 170)
                     .scaleEffect(84 / 170)
                     .frame(width: 84, height: 84)

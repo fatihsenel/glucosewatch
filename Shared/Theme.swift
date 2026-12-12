@@ -73,15 +73,25 @@ enum ColorTheme: String, CaseIterable, Sendable {
 
 /// How the reading is drawn on the main page.
 enum DialStyle: String, CaseIterable, Sendable {
-    case ring, bold, thin, number, glance
+    case ring, bold, thin, gauge, number, glance
 
     var name: String {
         switch self {
         case .ring: return "Ring"
         case .bold: return "Bold"
         case .thin: return "Thin"
+        case .gauge: return "Gauge"
         case .number: return "Number"
         case .glance: return "Glance"
+        }
+    }
+
+    /// The dial's stroke, in points (the styles without a dial use the ring's).
+    var lineWidth: CGFloat {
+        switch self {
+        case .bold: return 15
+        case .thin, .gauge: return 4
+        default: return 9
         }
     }
 }
