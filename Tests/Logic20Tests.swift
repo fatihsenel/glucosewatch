@@ -252,4 +252,39 @@ final class Logic20Tests: XCTestCase {
         XCTAssertEqual(DialStyle.allCases.firstIndex(of: .gauge), 3)
         XCTAssertFalse(AppHealth.needsSafeMode(streak: 1, style: .gauge))
     }
+    func testDayWeather() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        func day(_ values: [Double]) -> [GlucoseReading] {
+            values.enumerated().map { GlucoseReading(mgdl: $1, trend: .stable, date: start.addingTimeInterval(Double($0) * 900)) }
+        }
+        func weather(low: Int, high: Int, total: Int = 100) -> DayWeather {
+            DayWeather.of(day(Array(repeating: 60, count: low) + Array(repeating: 200, count: high)
+                              + Array(repeating: 120, count: total - low - high)), low: 70, high: 180)
+        }
+        XCTAssertEqual(weather(low: 0, high: 5), .sunny)
+        XCTAssertEqual(weather(low: 3, high: 9), .sunny)
+        XCTAssertEqual(weather(low: 0, high: 10), .partlyCloudy)
+        XCTAssertEqual(weather(low: 0, high: 25), .cloudy)
+        XCTAssertEqual(weather(low: 4, high: 0), .rain)
+        XCTAssertEqual(weather(low: 4, high: 24), .rain)
+        XCTAssertEqual(weather(low: 4, high: 25), .storm)
+        // Under two hours of slots: no call.
+        XCTAssertEqual(DayWeather.of(day([120, 120, 120]), low: 70, high: 180), .unknown)
+        XCTAssertEqual(Set(DayWeather.allCases.map(\.symbol)).count, DayWeather.allCases.count)
+    }
+
+    func testWeekSpiralPoints() {
+        let c = CGPoint(x: 50, y: 50)
+        // Midnight of the first day: straight up, at the inner start.
+        let first = WeekSpiral.point(day: 0, fraction: 0, days: 7, center: c, radius: 50)
+        XCTAssertEqual(first.x, 50, accuracy: 0.001)
+        XCTAssertEqual(first.y, 40, accuracy: 0.001)
+        // 06:00 is to the right (clockwise), a quarter turn further out.
+        let six = WeekSpiral.point(day: 0, fraction: 0.25, days: 7, center: c, radius: 50)
+        XCTAssertGreaterThan(six.x, 50)
+        XCTAssertEqual(six.y, 50, accuracy: 0.001)
+        // The end of the last day reaches the full radius.
+        let last = WeekSpiral.point(day: 6, fraction: 1, days: 7, center: c, radius: 50)
+        XCTAssertEqual(hypot(last.x - 50, last.y - 50), 50, accuracy: 0.001)
+    }
 }

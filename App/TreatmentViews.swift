@@ -21,7 +21,11 @@ struct TreatButton: View {
             }
             // Slimmer on small watches, where every point of height goes to the dial.
             .scaledFont(size: RingsCard.narrow ? 11 : 12, weight: .bold, design: .rounded)
-            .frame(maxWidth: .infinity, minHeight: RingsCard.narrow ? 21 : 26)
+            // Hugs its label rather than spanning the row: full width ran into
+            // the rounded bottom corners on the Ultra's screen.
+            .lineLimit(1)
+            .padding(.horizontal, 14)
+            .frame(minHeight: RingsCard.narrow ? 21 : 26)
             .background(Capsule().fill(inverted ? Color.black.opacity(0.85) : GlucoseRange.low.color))
             .foregroundStyle(inverted ? GlucoseRange.low.color : .black)
         }

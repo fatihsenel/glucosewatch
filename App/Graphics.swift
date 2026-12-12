@@ -868,16 +868,21 @@ struct HeroBackground: ViewModifier {
     let tint: Color
     let glance: Bool
     var now: Date = .now
+    /// Falling or rising fast lights the matching screen edge (not at night).
+    var trend: Trend = .unknown
     @Environment(\.nightLook) private var night
 
     func body(content: Content) -> some View {
         if glance {
             content
-                .containerBackground(
-                    LinearGradient(colors: [tint, tint.opacity(night ? 0.45 : 0.82)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .opacity(night ? 0.6 : 1),
-                    for: .tabView)
+                .containerBackground(for: .tabView) {
+                    ZStack {
+                        LinearGradient(colors: [tint, tint.opacity(night ? 0.45 : 0.82)],
+                                       startPoint: .top, endPoint: .bottom)
+                            .opacity(night ? 0.6 : 1)
+                        if !night { EdgeGlow(trend: trend) }
+                    }
+                }
                 .brightness(night ? -0.12 : 0)
         } else if night {
             content.pageBackground(tint)
@@ -895,6 +900,7 @@ struct HeroBackground: ViewModifier {
                                    startPoint: .top, endPoint: .bottom)
                     // Drifts as the wrist tilts, for a touch of depth.
                     TiltGlow(tint: tint)
+                    EdgeGlow(trend: trend)
                 }
             }
         }
@@ -1445,6 +1451,8 @@ struct WarmupHero: View {
     let unit: GlucoseUnit
     let now: Date
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isLuminanceReduced) private var dimmed
+    @Environment(\.nightLook) private var night
 
     static func shows(_ snapshot: GlucoseSnapshot, now: Date) -> Bool {
         guard let sensor = snapshot.sensor, sensor.warmupProgress(at: now) != nil else { return false }
@@ -1452,66 +1460,133 @@ struct WarmupHero: View {
         return snapshot.current.date < sensor.activated
     }
 
+    private var still: Bool { reduceMotion || dimmed }
+
     var body: some View {
         let progress = sensor.warmupProgress(at: now) ?? 1
         let yellow = Color.yellow
-        VStack(spacing: 6) {
-            Text("New sensor")
-                .scaledFont(size: 15, weight: .bold, design: .rounded)
+        VStack(spacing: 4) {
+            let title = Text("New sensor").scaledFont(size: 15, weight: .bold, design: .rounded)
+            // The pill goes first when space is short: the countdown says it too.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    title.fixedSize()
+                    Text("WARMING UP")
+                        .foregroundStyle(yellow)
+                        .heroPill(yellow)
+                        .fixedSize()
+                }
+                title.lineLimit(1).minimumScaleFactor(0.7)
+            }
             ZStack {
-                Circle().stroke(yellow.opacity(0.15), lineWidth: 9)
+                WarmupTicks(progress: progress, minutes: sensor.warmupMinutes, color: yellow)
+                    .animation(.easeInOut(duration: 1), value: progress)
+                // A slow warm pulse behind the countdown: the sensor is busy.
                 Circle()
-                    .trim(from: 0, to: progress)
-                    .stroke(AngularGradient(colors: [yellow.opacity(0.4), yellow], center: .center,
-                                            startAngle: .degrees(0), endAngle: .degrees(360 * progress)),
-                            style: StrokeStyle(lineWidth: 9, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .animation(.linear(duration: 15), value: progress)
+                    .fill(RadialGradient(colors: [Color.orange.opacity(0.35), .clear],
+                                         center: .center, startRadius: 0, endRadius: 50))
+                    .padding(14)
+                    .phaseAnimator(still ? [1.0] : [0.75, 1.1]) { v, p in v.scaleEffect(p).opacity(p - 0.1) }
+                        animation: { _ in .easeInOut(duration: 2.2) }
+                    .accessibilityHidden(true)
                 // Kept inside the square that fits in the ring (about 70% of
                 // its width), shrinking rather than spilling over the ring.
                 GeometryReader { geo in
-                    let side = min(geo.size.width, geo.size.height) * 0.68
+                    let side = min(geo.size.width, geo.size.height) * 0.66
                     VStack(spacing: 0) {
                         Image(systemName: "sensor.fill")
-                            .scaledFont(size: 16, weight: .bold)
+                            .scaledFont(size: 15, weight: .bold)
                             .foregroundStyle(yellow)
-                            .phaseAnimator(reduceMotion ? [1.0] : [0.5, 1.0]) { v, p in v.opacity(p) }
-                                animation: { _ in .easeInOut(duration: 1.2) }
-                        Text("Ready in")
+                            .symbolEffect(.variableColor.iterative, options: .repeating, isActive: !still)
+                        Text(timerInterval: now...max(now, sensor.warmupEnds), countsDown: true)
+                            .scaledFont(size: 24, weight: .heavy, design: .rounded)
+                            .monospacedDigit()
+                            .foregroundStyle(LinearGradient(colors: [.white, yellow], startPoint: .top, endPoint: .bottom))
+                            .multilineTextAlignment(.center)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.4)
+                        Text("until \(sensor.warmupEnds.formatted(date: .omitted, time: .shortened))")
                             .scaledFont(size: 10, weight: .medium)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
-                        Text(timerInterval: now...max(now, sensor.warmupEnds), countsDown: true)
-                            .scaledFont(size: 22, weight: .heavy, design: .rounded)
-                            .monospacedDigit()
-                            .foregroundStyle(yellow)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.4)
                     }
                     .frame(width: side, height: side)
                     .position(x: geo.size.width / 2, y: geo.size.height / 2)
                 }
             }
             .aspectRatio(1, contentMode: .fit)
-            .padding(.horizontal, 30)
+            .padding(.horizontal, 22)
             .frame(maxHeight: .infinity)
-            Text("Warming up until \(sensor.warmupEnds.formatted(date: .omitted, time: .shortened))")
-                .scaledFont(size: 11, weight: .medium)
-                .foregroundStyle(.secondary)
             TimelineView(.periodic(from: snapshot.current.date, by: 1)) { tick in
-                Text("Last reading \(unit.format(snapshot.current.mgdl)) · \(ReadingAge.short(tick.date.timeIntervalSince(snapshot.current.date)))")
+                HStack(spacing: 4) {
+                    Circle().fill(Color.gray).frame(width: 5, height: 5)
+                    Text("Last \(unit.format(snapshot.current.mgdl)) · \(ReadingAge.short(tick.date.timeIntervalSince(snapshot.current.date)))")
+                }
             }
-                .scaledFont(size: 10)
+                .scaledFont(size: 11, weight: .medium)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
-        .pageBackground(yellow.opacity(0.7))
+        .containerBackground(for: .tabView) {
+            if night {
+                LinearGradient(colors: [Color(red: 0.30, green: 0.02, blue: 0.05),
+                                        Color(red: 0.10, green: 0.0, blue: 0.02), .black],
+                               startPoint: .top, endPoint: .bottom)
+            } else {
+                ZStack {
+                    AppBackground(glow: yellow.opacity(0.7))
+                    HeroMesh(tint: .orange)
+                }
+            }
+        }
+        .brightness(night ? -0.12 : 0)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("New sensor warming up")
         .accessibilityValue("Ready at \(sensor.warmupEnds.formatted(date: .omitted, time: .shortened)). Last reading \(unit.format(snapshot.current.mgdl))")
+    }
+}
+
+/// One tick per minute of warm-up around the ring: done minutes lit amber to
+/// yellow, the rest faint, with a glowing head where it has got to.
+private struct WarmupTicks: View, Animatable {
+    var progress: Double
+    let minutes: Int
+    let color: Color
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            let count = max(minutes, 12)
+            let r = min(size.width, size.height) / 2 - 5   // room for the head's glow
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            for i in 0..<count {
+                let f = Double(i) / Double(count)
+                let angle = f * 2 * .pi - .pi / 2
+                let major = i % 5 == 0
+                let outer = r - 2, inner = r - (major ? 12 : 9)
+                var path = Path()
+                path.move(to: CGPoint(x: center.x + cos(angle) * inner, y: center.y + sin(angle) * inner))
+                path.addLine(to: CGPoint(x: center.x + cos(angle) * outer, y: center.y + sin(angle) * outer))
+                let done = f < progress
+                let shade = done ? Color(hue: 0.08 + 0.07 * f, saturation: 1, brightness: 1) : Color.white.opacity(0.18)
+                context.stroke(path, with: .color(shade), style: StrokeStyle(lineWidth: major ? 3 : 2, lineCap: .round))
+            }
+            // Head: where the warm-up has got to.
+            let angle = progress * 2 * .pi - .pi / 2
+            let hr = r - 7
+            let head = CGPoint(x: center.x + cos(angle) * hr, y: center.y + sin(angle) * hr)
+            var glow = context
+            glow.addFilter(.blur(radius: 5))
+            glow.fill(Path(ellipseIn: CGRect(x: head.x - 8, y: head.y - 8, width: 16, height: 16)), with: .color(color.opacity(0.9)))
+            context.fill(Path(ellipseIn: CGRect(x: head.x - 5, y: head.y - 5, width: 10, height: 10)), with: .color(.white))
+        }
+        .accessibilityHidden(true)
     }
 }
 

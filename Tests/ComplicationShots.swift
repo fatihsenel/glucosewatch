@@ -76,6 +76,8 @@ final class ComplicationShots: XCTestCase {
                         ("range-rectangular", size.rect, AnyView(RangeWidgetView(familyOverride: .accessoryRectangular, entry: range))),
                         ("sensor-circular", circle, AnyView(SensorLifeView(familyOverride: .accessoryCircular, entry: sensor))),
                         ("week-mosaic-rectangular", size.rect, AnyView(WeekMosaicWidgetView(entry: mosaic))),
+                        ("weather-circular", circle, AnyView(WeatherWidgetView(familyOverride: .accessoryCircular, entry: mosaic))),
+                        ("weather-rectangular", size.rect, AnyView(WeatherWidgetView(familyOverride: .accessoryRectangular, entry: mosaic))),
                     ]
                 }
                 for (name, frame, view) in views {

@@ -137,3 +137,74 @@ struct WeekMosaicWidgetView: View {
         }.joined(separator: ", "))
     }
 }
+
+// MARK: - Glucose weather
+
+/// Today summed up as weather: sun for in range, clouds for highs, rain for lows.
+struct WeatherWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "GlucoseWeather", provider: MosaicProvider()) { entry in
+            WeatherWidgetView(entry: entry)
+                .nightFace(entry.date)
+                .widgetURL(DeepLink.stats)
+                .containerBackground(for: .widget) { Color.clear }
+        }
+        .configurationDisplayName("Glucose Weather")
+        .description("Today as weather: sun when in range, clouds for highs, rain for lows.")
+        .supportedFamilies([.accessoryCircular, .accessoryRectangular])
+    }
+}
+
+struct WeatherWidgetView: View {
+    @Environment(\.widgetFamily) private var envFamily
+    /// Set only by the complication screenshots.
+    var familyOverride: WidgetFamily? = nil
+    private var family: WidgetFamily { familyOverride ?? envFamily }
+    let entry: MosaicEntry
+
+    var body: some View {
+        let today = entry.days.last
+        let weather = DayWeather.of(today?.slots ?? [], low: entry.low, high: entry.high)
+        let percent = today?.inRange.map { "\(Int(($0 * 100).rounded()))%" }
+        Group {
+            if family == .accessoryRectangular {
+                HStack(spacing: 6) {
+                    Image(systemName: weather.symbol)
+                        .symbolRenderingMode(.multicolor)
+                        .font(.system(size: 30))
+                        .widgetAccentable()
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(weather.title)
+                            .font(.system(size: 16, weight: .bold, design: .rounded))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        Text(percent.map { "\($0) in range today" } ?? weather.caption)
+                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.8)
+                    }
+                    Spacer(minLength: 0)
+                }
+            } else {
+                ZStack {
+                    AccessoryWidgetBackground()
+                    VStack(spacing: -1) {
+                        Image(systemName: weather.symbol)
+                            .symbolRenderingMode(.multicolor)
+                            .font(.system(size: 20))
+                            .widgetAccentable()
+                        if let percent {
+                            Text(percent)
+                                .font(.system(size: 11, weight: .bold, design: .rounded))
+                                .minimumScaleFactor(0.7)
+                        }
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Glucose weather: \(weather.title)")
+        .accessibilityValue(percent.map { "\($0) in range today" } ?? weather.caption)
+    }
+}

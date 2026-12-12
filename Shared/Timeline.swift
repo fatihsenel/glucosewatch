@@ -498,3 +498,72 @@ enum ClockChart {
         CGPoint(x: center.x + sin(angle) * radius, y: center.y - cos(angle) * radius)
     }
 }
+
+/// A day summed up as weather: sun when it stayed in range, clouds for highs,
+/// rain for lows, a storm for both. The limits follow the usual targets: under
+/// 4 % of the time low and under 25 % high.
+enum DayWeather: Equatable, CaseIterable {
+    case sunny, partlyCloudy, cloudy, rain, storm, unknown
+
+    static func of(_ slots: [GlucoseReading], low: Double, high: Double) -> DayWeather {
+        guard slots.count >= WeekMosaic.minimumSlots else { return .unknown }
+        let count = Double(slots.count)
+        let lows = Double(slots.filter { $0.mgdl < low }.count) / count
+        let highs = Double(slots.filter { $0.mgdl > high }.count) / count
+        switch (lows >= 0.04, highs) {
+        case (true, 0.25...): return .storm
+        case (true, _): return .rain
+        case (false, 0.25...): return .cloudy
+        case (false, 0.10...): return .partlyCloudy
+        default: return .sunny
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .sunny: return "sun.max.fill"
+        case .partlyCloudy: return "cloud.sun.fill"
+        case .cloudy: return "cloud.fill"
+        case .rain: return "cloud.rain.fill"
+        case .storm: return "cloud.bolt.rain.fill"
+        case .unknown: return "cloud.fog.fill"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .sunny: return "Sunny"
+        case .partlyCloudy: return "Mostly sunny"
+        case .cloudy: return "Cloudy"
+        case .rain: return "Rain"
+        case .storm: return "Stormy"
+        case .unknown: return "Too early to tell"
+        }
+    }
+
+    var caption: String {
+        switch self {
+        case .sunny: return "Steady in range."
+        case .partlyCloudy: return "In range with a few highs."
+        case .cloudy: return "A lot of time high."
+        case .rain: return "Some lows."
+        case .storm: return "Lows and a lot of time high."
+        case .unknown: return "Needs a couple of hours of readings."
+        }
+    }
+}
+
+/// Where a moment of the week sits on the spiral: one turn per day, the
+/// oldest day innermost, midnight at the top, turning clockwise.
+enum WeekSpiral {
+    /// `day` counts from 0 (innermost); `fraction` is the time of day, 0–1.
+    /// The spiral starts at `inner` of the full radius.
+    static func point(day: Int, fraction: Double, days: Int, center: CGPoint, radius: Double,
+                      inner: Double = 0.2) -> CGPoint {
+        let start = radius * inner
+        let turn = (radius - start) / Double(max(days, 1))
+        let r = start + (Double(day) + fraction) * turn
+        let angle = -Double.pi / 2 + fraction * 2 * Double.pi
+        return CGPoint(x: center.x + r * cos(angle), y: center.y + r * sin(angle))
+    }
+}

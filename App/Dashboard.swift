@@ -73,6 +73,7 @@ struct DashboardView: View {
     @AppStorage(FirstRunTour.key) private var tourPending = false
     /// Visible page, so the Stats page only celebrates while it's on screen.
     @State private var page = DashboardView.startPage
+    @State private var carouselRest: CGFloat?
     private static var startPage: Int {
         #if DEBUG
         // START_PAGE=2 opens on Stats (0 main, 1 History, 2 Stats, 3 Patterns).
@@ -127,17 +128,24 @@ struct DashboardView: View {
                 TabView(selection: $page) {
                     HeroPage(snapshot: snapshot, unit: store.unit, error: store.errorMessage, offline: store.isOffline,
                              minutesToLow: store.minutesToLow, dialStyle: store.dialStyle)
+                        .modifier(PageCarousel(rest: carouselRest))
                         .tag(0)
                     ChartPage(snapshot: snapshot, timeline: store.timeline, events: store.events, unit: store.unit,
                               flight: flight)
+                        .modifier(PageCarousel(rest: carouselRest))
                         .tag(1)
                     StatsPage(snapshot: snapshot, timeline: store.timeline, unit: store.unit)
+                        .modifier(PageCarousel(rest: carouselRest))
                         .tag(2)
                         .environment(\.statsVisible, page == 2)
                     PatternPage(snapshot: snapshot, timeline: store.timeline, events: store.events, unit: store.unit)
+                        .modifier(PageCarousel(rest: carouselRest))
                         .tag(3)
                 }
                 .tabViewStyle(.verticalPage)
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.frame(in: .global).minY
+                } action: { carouselRest = $0 }
                 .onChange(of: page) { old, new in
                     guard old == 0, new == 1 else { return }
                     let start = Date.now
@@ -603,7 +611,8 @@ struct HeroPage: View {
             // The bottom safe area is mostly empty on the hero; let the dial grow into it.
             .padding(.bottom, 6)
             .ignoresSafeArea(.container, edges: .bottom)
-            .modifier(HeroBackground(tint: tint, glance: glance, now: context.date))
+            .modifier(HeroBackground(tint: tint, glance: glance, now: context.date,
+                                        trend: snapshot.isStale(at: context.date) ? .unknown : snapshot.current.trend))
             .overlay {
                 if sensorReady {
                     SensorReadyBurst { withAnimation(.easeOut(duration: 0.5)) { sensorReady = false } }
@@ -1298,8 +1307,6 @@ struct ChartPage: View {
     @State private var crown = 0.0
     @FocusState private var crownFocused: Bool
     /// The chart's lean while the Crown scrubs it, in degrees; settles back to 0.
-    @State private var tilt = 0.0
-    @State private var tiltSettle = 0
     /// The tapped episode's panel, growing out of its marker (screen point).
     @State private var panel: (episode: Episodes.Episode, point: CGPoint, open: Bool)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1415,16 +1422,15 @@ struct ChartPage: View {
                     let glowColor = snapshot.range(of: last).color
                     let lit = segments.last!.filter { $0.date >= last.date.addingTimeInterval(-3600) }
                     if lit.count > 1 {
-                        ForEach([(14.0, 0.18), (7.0, 0.35)], id: \.0) { width, strength in
-                            ForEach(lit, id: \.date) { reading in
-                                LineMark(x: .value("Time", reading.date),
-                                         y: .value("Glucose", unit.convert(reading.mgdl)),
-                                         series: .value("Series", "glow \(width)"))
-                                    .interpolationMethod(.catmullRom)
-                                    .lineStyle(StrokeStyle(lineWidth: width, lineCap: .round))
-                                    .foregroundStyle(LinearGradient(colors: [glowColor.opacity(0), glowColor.opacity(strength)],
-                                                                    startPoint: .leading, endPoint: .trailing))
-                            }
+                        // One soft layer: each extra series is redrawn on every scrub step.
+                        ForEach(lit, id: \.date) { reading in
+                            LineMark(x: .value("Time", reading.date),
+                                     y: .value("Glucose", unit.convert(reading.mgdl)),
+                                     series: .value("Series", "glow"))
+                                .interpolationMethod(.catmullRom)
+                                .lineStyle(StrokeStyle(lineWidth: 10, lineCap: .round))
+                                .foregroundStyle(LinearGradient(colors: [glowColor.opacity(0), glowColor.opacity(0.3)],
+                                                                startPoint: .leading, endPoint: .trailing))
                         }
                     }
                 }
@@ -1691,10 +1697,7 @@ struct ChartPage: View {
                 isContinuous: false,
                 isHapticFeedbackEnabled: true
             )
-            // Leans a little toward where the Crown is scrubbing, then settles.
-            .rotation3DEffect(.degrees(tilt), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
-            .onChange(of: crown) { old, value in
-                if selected != nil && !reduceMotion && value != old { lean(value > old ? 1 : -1) }
+            .onChange(of: crown) { _, value in
                 let index = Int(value.rounded())
                 guard selected != nil, timeline.indices.contains(index), timeline[index] != selected else { return }
                 move(to: timeline[index])
@@ -1901,24 +1904,12 @@ extension ChartPage {
         }
         let span = Double(hours) * 3600
         let end = windowEnd ?? snapshot.current.date
-        withAnimation(.snappy) {
-            selected = reading
-            if reading.date < end.addingTimeInterval(-span) || reading.date > end {
-                let newEnd = reading.date.addingTimeInterval(span * 0.25)
-                windowEnd = newEnd >= snapshot.current.date ? nil : newEnd
-            }
-        }
-    }
-
-    /// Tips the chart toward the scrub direction; it eases back once the Crown rests.
-    private func lean(_ direction: Double) {
-        withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) { tilt = -direction * 8 }
-        tiltSettle += 1
-        let mine = tiltSettle
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(0.25))
-            guard mine == tiltSettle else { return }
-            withAnimation(.spring(response: 0.55, dampingFraction: 0.55)) { tilt = 0 }
+        // The marker just moves: animating the selection made Charts re-animate
+        // every mark on each Crown step. Only shifting the window animates.
+        selected = reading
+        if reading.date < end.addingTimeInterval(-span) || reading.date > end {
+            let newEnd = reading.date.addingTimeInterval(span * 0.25)
+            withAnimation(.snappy) { windowEnd = newEnd >= snapshot.current.date ? nil : newEnd }
         }
     }
 

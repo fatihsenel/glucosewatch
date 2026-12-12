@@ -352,6 +352,14 @@ struct ComplicationDial: View {
         min(max((mgdl - gaugeRange.lowerBound) / (gaugeRange.upperBound - gaugeRange.lowerBound), 0), 1)
     }
 
+    /// Dial position of the oldest reading in the last half hour.
+    private var tailFrom: Double? {
+        let since = snapshot.current.date.addingTimeInterval(-30 * 60)
+        return snapshot.history.filter { $0.date >= since && $0.date < snapshot.current.date }
+            .min { $0.date < $1.date }
+            .map { fraction($0.mgdl) }
+    }
+
     var body: some View {
         let tint: Color = stale ? .gray : snapshot.widgetColor
         let value = fraction(snapshot.current.mgdl)
@@ -372,6 +380,20 @@ struct ComplicationDial: View {
                         .trim(from: 0, to: value * sweep)
                         .stroke(tint.opacity(signal.isOK ? 1 : 0.45), style: trackStyle(signal, line: line))
                         .widgetAccentable()
+                    // Comet tail, as in the app: where the reading was over the last half hour.
+                    if !stale, let tail = tailFrom, abs(tail - value) * 270 >= 4 {
+                        let lo = min(tail, value), hi = max(tail, value)
+                        Circle()
+                            .trim(from: lo * sweep, to: hi * sweep)
+                            .stroke(AngularGradient(
+                                        stops: value >= tail
+                                            ? [.init(color: .white.opacity(0.1), location: lo * sweep),
+                                               .init(color: .white.opacity(0.9), location: hi * sweep)]
+                                            : [.init(color: .white.opacity(0.9), location: lo * sweep),
+                                               .init(color: .white.opacity(0.1), location: hi * sweep)],
+                                        center: .center, angle: .zero),
+                                    style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    }
                 }
                 .rotationEffect(.degrees(135))
                 .padding(1)

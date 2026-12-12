@@ -262,10 +262,9 @@ struct CardDepth: ViewModifier {
             content
         } else {
             content.scrollTransition(.interactive, axis: .vertical) { view, phase in
-                let v = abs(phase.value)
-                return view
-                    .scaleEffect(1 - v * 0.1, anchor: phase.value < 0 ? .bottom : .top)
-                    .opacity(1 - v * 0.5)
+                // Scale only: fading a whole card needs an offscreen pass per
+                // frame, which dropped frames while scrolling.
+                view.scaleEffect(1 - abs(phase.value) * 0.08, anchor: phase.value < 0 ? .bottom : .top)
             }
         }
     }
@@ -387,5 +386,255 @@ struct LoadingHero: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading readings")
+    }
+}
+
+// MARK: - Edge glow on fast changes
+
+/// A soft glow along the bottom edge while falling fast (in the low colour)
+/// or the top edge while rising fast (in the high colour), so a quick change
+/// shows before the number is read. Breathes slowly; steady with Reduce
+/// Motion or a dimmed screen.
+struct EdgeGlow: View {
+    let trend: Trend
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isLuminanceReduced) private var dimmed
+
+    var body: some View {
+        let falling = trend == .fallingFast
+        if falling || trend == .risingFast {
+            let color = falling ? GlucoseRange.low.color : GlucoseRange.high.color
+            let glow = LinearGradient(colors: [color.opacity(0.75), color.opacity(0.25), .clear],
+                                      startPoint: falling ? .bottom : .top, endPoint: falling ? .top : .bottom)
+            GeometryReader { geo in
+                glow
+                    .frame(height: geo.size.height * 0.38)
+                    .frame(maxHeight: .infinity, alignment: falling ? .bottom : .top)
+            }
+            .phaseAnimator(reduceMotion || dimmed ? [0.7] : [0.45, 1.0]) { view, strength in
+                view.opacity(strength)
+            } animation: { _ in .easeInOut(duration: 1.4) }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+// MARK: - Glucose weather
+
+/// A weather symbol with a little life: the sun turns slowly, clouds drift.
+struct WeatherSymbol: View {
+    let weather: DayWeather
+    var size: CGFloat = 30
+    var animated = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let image = Image(systemName: weather.symbol)
+            .symbolRenderingMode(.multicolor)
+            .font(.system(size: size))
+        if !animated || reduceMotion || weather == .unknown {
+            image
+        } else if weather == .sunny {
+            image.phaseAnimator([0.0, 1.0]) { view, p in
+                view.rotationEffect(.degrees(p * 30))
+            } animation: { _ in .linear(duration: 6) }
+        } else {
+            image.phaseAnimator([-1.0, 1.0]) { view, p in
+                view.offset(x: p * size * 0.06, y: -abs(p) * size * 0.03)
+            } animation: { _ in .easeInOut(duration: 2.2) }
+        }
+    }
+}
+
+/// Today as weather, large, with the six days before it as a forecast-style row.
+struct WeatherCard: View {
+    @EnvironmentObject private var store: GlucoseStore
+    @Environment(\.statsVisible) private var visible
+
+    var body: some View {
+        if let snapshot = store.snapshot {
+            let low = snapshot.targetLow, high = snapshot.targetHigh
+            let days = WeekMosaic.days(store.timeline, now: .now, low: low, high: high)
+            let today = DayWeather.of(days.last?.slots ?? [], low: low, high: high)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 4) {
+                    Image(systemName: "cloud.sun.fill").symbolRenderingMode(.multicolor)
+                    Text("Glucose weather").scaledFont(size: 13, weight: .bold, design: .rounded)
+                        .lineLimit(1)
+                }
+                HStack(spacing: 8) {
+                    WeatherSymbol(weather: today, size: 34, animated: visible)
+                        .frame(width: 46, height: 40)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(today.title)
+                            .scaledFont(size: 15, weight: .bold, design: .rounded)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        Text(today.caption)
+                            .scaledFont(size: 10)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                HStack(spacing: 0) {
+                    ForEach(days.dropLast(), id: \.start) { day in
+                        VStack(spacing: 2) {
+                            WeatherSymbol(weather: DayWeather.of(day.slots, low: low, high: high), size: 13, animated: false)
+                                .frame(height: 16)
+                            Text(day.start.formatted(.dateTime.weekday(.narrow)))
+                                .scaledFont(size: 8, weight: .semibold, design: .rounded)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .padding(8)
+            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Glucose weather today: \(today.title). \(today.caption)")
+            .accessibilityValue(days.dropLast().map {
+                "\($0.start.formatted(.dateTime.weekday(.wide))) \(DayWeather.of($0.slots, low: low, high: high).title)"
+            }.joined(separator: ", "))
+        }
+    }
+}
+
+// MARK: - Week spiral
+
+/// The last 7 days as a spiral, one turn per day, today outermost, midnight
+/// at the top. A spike at the same hour each day lines up into a streak.
+struct SpiralCard: View {
+    @EnvironmentObject private var store: GlucoseStore
+    @Environment(\.statsVisible) private var visible
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var drawn = 0.0
+
+    var body: some View {
+        if let snapshot = store.snapshot {
+            let low = snapshot.targetLow, high = snapshot.targetHigh
+            let days = WeekMosaic.days(store.timeline, now: .now, low: low, high: high)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 4) {
+                    Image(systemName: "hurricane").foregroundStyle(.cyan)
+                    Text("Week spiral").scaledFont(size: 13, weight: .bold, design: .rounded)
+                        .lineLimit(1)
+                }
+                SpiralChart(days: days, low: low, high: high, drawn: drawn)
+                    .aspectRatio(1, contentMode: .fit)
+                    .frame(maxWidth: 150)
+                    .frame(maxWidth: .infinity)
+                Text("Each turn is a day, today outside, midnight at the top.")
+                    .scaledFont(size: 9)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(8)
+            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+            .playWhenSeen(pageVisible: visible, threshold: 0.5) {
+                guard !reduceMotion else { drawn = 1; return }
+                drawn = 0
+                withAnimation(.easeOut(duration: 1.6)) { drawn = 1 }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Week spiral")
+            .accessibilityValue(days.compactMap { day in
+                day.inRange.map { "\(day.start.formatted(.dateTime.weekday(.wide))) \(Int(($0 * 100).rounded())) percent in range" }
+            }.joined(separator: ", "))
+        }
+    }
+}
+
+private struct SpiralChart: View, Animatable {
+    let days: [WeekMosaic.Day]
+    let low: Double
+    let high: Double
+    /// Share of the spiral drawn so far, from the centre out.
+    var drawn: Double
+
+    var animatableData: Double {
+        get { drawn }
+        set { drawn = newValue }
+    }
+
+    var body: some View {
+        Canvas { gc, size in
+            let side = min(size.width, size.height)
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let radius = side / 2 - 10
+            let count = days.count
+            // Faint guide turns, so empty stretches still read as days.
+            for d in 0..<count {
+                var guide = Path()
+                for i in 0...48 {
+                    let p = WeekSpiral.point(day: d, fraction: Double(i) / 48, days: count, center: center, radius: radius)
+                    i == 0 ? guide.move(to: p) : guide.addLine(to: p)
+                }
+                gc.stroke(guide, with: .color(.white.opacity(0.07)), lineWidth: 1)
+            }
+            // The readings, coloured by range, up to the drawn share.
+            let limit = drawn * Double(count)
+            let calendar = Calendar.current
+            for (d, day) in days.enumerated() {
+                var last: (point: CGPoint, date: Date)?
+                for slot in day.slots {
+                    let fraction = slot.date.timeIntervalSince(calendar.startOfDay(for: day.start)) / 86_400
+                    guard Double(d) + fraction <= limit else { break }
+                    let p = WeekSpiral.point(day: d, fraction: fraction, days: count, center: center, radius: radius)
+                    if let prev = last, slot.date.timeIntervalSince(prev.date) <= 30 * 60 {
+                        var seg = Path()
+                        seg.move(to: prev.point)
+                        seg.addLine(to: p)
+                        gc.stroke(seg, with: .color(GlucoseRange(slot.mgdl, low: low, high: high).color),
+                                  style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    }
+                    last = (p, slot.date)
+                }
+                // The newest reading as a white dot at the spiral's end.
+                if d == count - 1, let end = last, limit >= Double(count) - 1 {
+                    gc.fill(Path(ellipseIn: CGRect(x: end.point.x - 3, y: end.point.y - 3, width: 6, height: 6)),
+                            with: .color(.white))
+                }
+            }
+            // Hours around the outside.
+            for (hour, label) in [(0, "0"), (6, "6"), (12, "12"), (18, "18")] {
+                let a = -Double.pi / 2 + Double(hour) / 24 * 2 * .pi
+                let r = side / 2 - 4
+                gc.draw(Text(label).font(.system(size: 8, weight: .semibold, design: .rounded))
+                            .foregroundColor(.white.opacity(0.5)),
+                        at: CGPoint(x: center.x + r * cos(a), y: center.y + r * sin(a)))
+            }
+        }
+    }
+}
+
+// MARK: - Page carousel
+
+/// Pages tip back and shrink a little as they're swiped away, like cards on a
+/// carousel. Off with Reduce Motion.
+struct PageCarousel: ViewModifier {
+    /// Where a page's top sits when it is at rest, in global space: the
+    /// paging container's top. Measured by the parent;
+    /// until it is known the effect stays off so pages never rest distorted.
+    var rest: CGFloat?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        if reduceMotion || rest == nil {
+            content
+        } else {
+            let rest = rest ?? 0
+            content.visualEffect { view, proxy in
+                let height = max(proxy.size.height, 1)
+                let raw = (proxy.frame(in: .global).minY - rest) / height
+                // Ignore sub-point jitter so a page at rest is exactly flat.
+                let shift = abs(raw) < 0.01 ? 0 : min(max(raw, -1), 1)
+                return view
+                    .scaleEffect(1 - abs(shift) * 0.12)
+                    .rotation3DEffect(.degrees(shift * -22), axis: (x: 1, y: 0, z: 0), perspective: 0.6)
+                    .opacity(1 - abs(shift) * 0.5)
+            }
+        }
     }
 }
