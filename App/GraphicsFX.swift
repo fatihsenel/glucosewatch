@@ -901,11 +901,15 @@ struct LowHistoryCard: View {
            let summary = LowHistory.summary(events: store.events, readings: store.timeline, low: snapshot.targetLow) {
             let red = GlucoseRange.low.color
             VStack(alignment: .leading, spacing: 4) {
-                Text("Lows treated · 7 days")
-                    .scaledFont(size: 10, weight: .semibold, design: .rounded)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                HStack(spacing: 4) {
+                    Text("Lows treated · 7 days")
+                        .scaledFont(size: 10, weight: .semibold, design: .rounded)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").scaledFont(size: 10, weight: .bold)
+                }
+                .foregroundStyle(.secondary)
                 HStack(alignment: .bottom, spacing: 10) {
                     dots(summary.perDay, color: red)
                         .frame(width: 60, height: 42)

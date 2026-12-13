@@ -571,4 +571,77 @@ final class Logic20Tests: XCTestCase {
         XCTAssertTrue(SpokenReading.sentence(name: nil, reading: r, low: 70, high: 180, unit: .mgdl,
                                              now: now.addingTimeInterval(3600)).hasPrefix("No recent reading."))
     }
+
+    func testNightBadges() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let day0 = Date(timeIntervalSince1970: 1_800_000_000 - 8 * 3600) // midnight UTC
+        // Nights 23:00–07:00 (8 h, 32 quarter-hours). `values[n]`: night n's reading, nil for no data.
+        func slots(_ values: [Double?]) -> [GlucoseReading] {
+            values.enumerated().flatMap { n, v -> [GlucoseReading] in
+                guard let v else { return [] }
+                let start = day0.addingTimeInterval(Double(n) * 86_400 + 23 * 3600)
+                return (0..<32).map { GlucoseReading(mgdl: v, trend: .stable, date: start.addingTimeInterval(Double($0) * 900)) }
+            }
+        }
+        func earned(_ values: [Double?]) -> [Badge: Date] {
+            let s = slots(values)
+            let now = day0.addingTimeInterval(Double(values.count + 1) * 86_400)
+            return Badge.earned([], nights: Badge.nights(s, low: 70, high: 180, startHour: 23, endHour: 7, now: now, calendar: cal),
+                                calendar: cal)
+        }
+        let nights = Badge.nights(slots([100, 200]), low: 70, high: 180, startHour: 23, endHour: 7,
+                                  now: day0.addingTimeInterval(3 * 86_400), calendar: cal)
+        XCTAssertEqual(nights.count, 2)
+        XCTAssertEqual(nights.map(\.allInRange), [true, false])
+        XCTAssertEqual(nights.first?.start, day0.addingTimeInterval(23 * 3600))
+
+        XCTAssertNil(earned([200, 60])[.calmNight])
+        XCTAssertNotNil(earned([200, 100])[.calmNight])
+        // Three calm nights in a row; a missing night breaks the run.
+        XCTAssertNotNil(earned([100, 120, 110])[.calmNights3])
+        XCTAssertNil(earned([100, nil, 120, 110])[.calmNights3])
+        XCTAssertNil(earned([100, 200, 120, 110])[.calmNights3])
+        // A week of nights without a low: highs are fine.
+        XCTAssertNotNil(earned([200, 100, 220, 100, 100, 190, 100])[.lowFreeNights7])
+        XCTAssertNil(earned([200, 100, 220, 60, 100, 190, 100])[.lowFreeNights7])
+        // A night still going doesn't count; a night with too little data doesn't either.
+        let partial = slots([100]).prefix(20)
+        XCTAssertTrue(Badge.nights(Array(partial), low: 70, high: 180, startHour: 23, endHour: 7,
+                                   now: day0.addingTimeInterval(2 * 86_400), calendar: cal).isEmpty)
+        XCTAssertTrue(Badge.nights(slots([100]), low: 70, high: 180, startHour: 23, endHour: 7,
+                                   now: day0.addingTimeInterval(86_400 + 5 * 3600), calendar: cal).isEmpty)
+        XCTAssertTrue(Badge.calmNight.isNight && !Badge.perfectDay.isNight)
+    }
+
+    func testFollowAlertMuted() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let sam = FollowedPerson(id: "sam", name: "Sam", reading: GlucoseReading(mgdl: 60, trend: .falling, date: now), low: 70)
+        let kim = FollowedPerson(id: "kim", name: "Kim", reading: GlucoseReading(mgdl: 50, trend: .falling, date: now), low: 70)
+        let due = FollowAlert.due([sam, kim], shownId: nil, now: now, sent: [:], snoozed: [:], muted: ["sam"])
+        XCTAssertEqual(due.map(\.person.id), ["kim"])
+    }
+
+    func testLowTreatmentList() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func treat(_ ago: TimeInterval, _ g: Double?) -> LoggedEvent {
+            LoggedEvent(date: now.addingTimeInterval(-ago), kind: .meal, amount: g, text: LowTreatment.eventText)
+        }
+        func r(_ ago: TimeInterval, _ v: Double) -> GlucoseReading {
+            GlucoseReading(mgdl: v, trend: .stable, date: now.addingTimeInterval(-ago))
+        }
+        let events = [treat(2 * 3600, 15), treat(3600, 20), treat(9 * 86_400, 15)]
+        let readings = [r(3600 + 1800, 90),                              // before the curve starts
+                        r(3600 + 300, 64), r(3600 - 300, 58), r(3600 - 900, 75), r(3600 - 1200, 95)]
+        let list = LowHistory.treatments(events: events, readings: readings, low: 70, now: now, calendar: cal)
+        XCTAssertEqual(list.count, 2, "older than 7 days left out")
+        XCTAssertEqual(list.first?.date, now.addingTimeInterval(-3600), "newest first")
+        XCTAssertEqual(list.first?.grams, 20)
+        XCTAssertEqual(list.first?.recovery, 15 * 60)
+        XCTAssertEqual(list.first?.lowest, 58)
+        XCTAssertEqual(list.first?.curve.count, 4, "15 min before to 90 min after")
+        XCTAssertNil(list.last?.recovery, "no low near it")
+    }
 }

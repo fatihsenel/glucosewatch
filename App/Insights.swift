@@ -50,8 +50,10 @@ struct StatsPage: View {
                     .cardTop()
                 LowFreeCard()
                     .cardTop()
-                LowHistoryCard()
+                NavigationLink(destination: LowTreatmentsView()) { LowHistoryCard() }
                     .cardTop()
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens each low treated this week")
                 BadgesCard()
                     .cardTop()
                 WeatherCard()

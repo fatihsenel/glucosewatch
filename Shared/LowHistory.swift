@@ -41,19 +41,57 @@ enum LowHistory {
         }
 
         let sorted = readings.sorted { $0.date < $1.date }
-        let recoveries = week.compactMap { t -> TimeInterval? in
-            // Only lows actually seen: treating early on a predicted low says nothing about recovery.
-            // Count from the last low reading near treating, so a dip just after it isn't missed.
-            guard let lastLow = sorted.last(where: { abs($0.date.timeIntervalSince(t.date)) <= lowNearby && $0.mgdl < low }) else {
-                return nil
-            }
-            let from = max(t.date, lastLow.date)
-            return sorted.first { $0.date > from && $0.date <= t.date.addingTimeInterval(recoveryWindow) && $0.mgdl >= low }
-                .map { $0.date.timeIntervalSince(t.date) }
-        }
+        let recoveries = week.compactMap { recovery(after: $0.date, sorted: sorted, low: low) }
         return Summary(count: week.count, perDay: perDay,
                        typicalCarbs: median(week.compactMap(\.amount)),
                        typicalRecovery: median(recoveries))
+    }
+
+    /// Time from treating to the first reading at or above `low`. Only for lows
+    /// actually seen: treating early on a predicted low says nothing about
+    /// recovery. Counted from the last low reading near treating, so a dip just
+    /// after it isn't missed. `sorted`: readings, oldest first.
+    static func recovery(after date: Date, sorted: [GlucoseReading], low: Double) -> TimeInterval? {
+        guard let lastLow = sorted.last(where: { abs($0.date.timeIntervalSince(date)) <= lowNearby && $0.mgdl < low }) else {
+            return nil
+        }
+        let from = max(date, lastLow.date)
+        return sorted.first { $0.date > from && $0.date <= date.addingTimeInterval(recoveryWindow) && $0.mgdl >= low }
+            .map { $0.date.timeIntervalSince(date) }
+    }
+
+    /// One treatment for the detail list.
+    struct Treatment: Equatable, Identifiable {
+        let id: UUID
+        let date: Date
+        let grams: Double?
+        let recovery: TimeInterval?
+        /// The lowest reading from shortly before treating until back above the limit (or the curve's end).
+        let lowest: Double?
+        /// Readings from `curveBefore` before treating to `curveAfter` after.
+        let curve: [GlucoseReading]
+    }
+
+    static let curveBefore: TimeInterval = 15 * 60
+    static let curveAfter: TimeInterval = 90 * 60
+
+    /// The last `days` days of treatments, newest first.
+    static func treatments(events: [LoggedEvent], readings: [GlucoseReading], low: Double,
+                           now: Date = .now, calendar: Calendar = .current) -> [Treatment] {
+        let today = calendar.startOfDay(for: now)
+        guard let from = calendar.date(byAdding: .day, value: -(days - 1), to: today) else { return [] }
+        let sorted = readings.sorted { $0.date < $1.date }
+        return treatments(events).filter { $0.date >= from && $0.date <= now }
+            .sorted { $0.date > $1.date }
+            .map { t in
+                let recovery = recovery(after: t.date, sorted: sorted, low: low)
+                let curve = sorted.filter {
+                    $0.date >= t.date.addingTimeInterval(-curveBefore) && $0.date <= t.date.addingTimeInterval(curveAfter)
+                }
+                let lowEnd = t.date.addingTimeInterval(recovery ?? curveAfter)
+                let lowest = curve.filter { $0.date <= lowEnd }.map(\.mgdl).min()
+                return Treatment(id: t.id, date: t.date, grams: t.amount, recovery: recovery, lowest: lowest, curve: curve)
+            }
     }
 
     static func median(_ values: [Double]) -> Double? {

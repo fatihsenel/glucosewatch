@@ -3,7 +3,8 @@ import Foundation
 /// Milestones earned anywhere in the stored history (the 90-day archive).
 /// Judged on whole days only, so a half-tracked day can't win or lose one.
 enum Badge: String, CaseIterable, Sendable {
-    case tracked7, perfectDay, steadyDay, lowFree7, goodWeek, lowFree14, greatWeek, tracked30
+    case tracked7, perfectDay, steadyDay, calmNight, lowFree7, goodWeek, calmNights3, lowFree14, greatWeek,
+         lowFreeNights7, tracked30
 
     var title: String {
         switch self {
@@ -15,8 +16,14 @@ enum Badge: String, CaseIterable, Sendable {
         case .lowFree14: return "14 days, no low"
         case .greatWeek: return "Week at 90%"
         case .tracked30: return "30 days"
+        case .calmNight: return "Calm night"
+        case .calmNights3: return "3 calm nights"
+        case .lowFreeNights7: return "Week of nights"
         }
     }
+
+    /// Night badges, judged on the night hours (quiet hours, or 23–7).
+    var isNight: Bool { self == .calmNight || self == .calmNights3 || self == .lowFreeNights7 }
 
     /// What it takes, for the locked medal.
     var goal: String {
@@ -29,6 +36,9 @@ enum Badge: String, CaseIterable, Sendable {
         case .lowFree14: return "14 days without a low"
         case .greatWeek: return "7 days at 90% in range"
         case .tracked30: return "30 days tracked"
+        case .calmNight: return "A whole night in range"
+        case .calmNights3: return "3 nights in range in a row"
+        case .lowFreeNights7: return "7 nights in a row without a low"
         }
     }
 
@@ -42,15 +52,18 @@ enum Badge: String, CaseIterable, Sendable {
         case .lowFree14: return "shield.fill"
         case .greatWeek: return "crown.fill"
         case .tracked30: return "calendar.badge.checkmark"
+        case .calmNight: return "moon.fill"
+        case .calmNights3: return "moon.stars.fill"
+        case .lowFreeNights7: return "moon.zzz.fill"
         }
     }
 
     enum Tier { case bronze, silver, gold }
     var tier: Tier {
         switch self {
-        case .tracked7, .perfectDay, .steadyDay: return .bronze
-        case .lowFree7, .goodWeek, .tracked30: return .silver
-        case .lowFree14, .greatWeek: return .gold
+        case .tracked7, .perfectDay, .steadyDay, .calmNight: return .bronze
+        case .lowFree7, .goodWeek, .tracked30, .calmNights3: return .silver
+        case .lowFree14, .greatWeek, .lowFreeNights7: return .gold
         }
     }
 
@@ -83,10 +96,52 @@ enum Badge: String, CaseIterable, Sendable {
         .sorted { $0.start < $1.start }
     }
 
-    /// The badges earned, with the day each was first earned.
-    static func earned(_ days: [Day], calendar: Calendar = .current) -> [Badge: Date] {
+    struct Night: Equatable {
+        /// When the night started (the evening before).
+        let start: Date
+        let allInRange: Bool
+        let anyLow: Bool
+    }
+
+    /// Whole nights from `startHour` to `endHour`, oldest first. A night counts
+    /// once it's over and has as large a share of its quarter-hours as a whole day needs.
+    static func nights(_ slots: [GlucoseReading], low: Double, high: Double, startHour: Int, endHour: Int,
+                       now: Date, calendar: Calendar = .current) -> [Night] {
+        guard startHour != endHour, let first = slots.map(\.date).min() else { return [] }
+        let hours = (endHour - startHour + 24) % 24
+        let needed = Int((Double(hours * 4) * Double(fullDay) / 96).rounded(.up))
+        var result: [Night] = []
+        var day = calendar.startOfDay(for: first)
+        while day <= now {
+            if let end = calendar.date(bySettingHour: endHour, minute: 0, second: 0, of: day),
+               let start = calendar.date(byAdding: .hour, value: -hours, to: end), end <= now {
+                let values = slots.filter { $0.date >= start && $0.date < end }.map(\.mgdl)
+                if values.count >= needed {
+                    result.append(Night(start: start, allInRange: values.allSatisfy { $0 >= low && $0 <= high },
+                                        anyLow: values.contains { $0 < low }))
+                }
+            }
+            guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+            day = next
+        }
+        return result
+    }
+
+    /// The badges earned, with the day (or night) each was first earned.
+    static func earned(_ days: [Day], nights: [Night] = [], calendar: Calendar = .current) -> [Badge: Date] {
         var result: [Badge: Date] = [:]
         func earn(_ badge: Badge, _ date: Date) { if result[badge] == nil { result[badge] = date } }
+        var calmRun = 0, lowFreeNightRun = 0
+        var previousNight: Date?
+        for night in nights {
+            let consecutive = previousNight.map { calendar.dateComponents([.day], from: $0, to: night.start).day == 1 } ?? false
+            calmRun = night.allInRange ? (consecutive ? calmRun + 1 : 1) : 0
+            lowFreeNightRun = night.anyLow ? 0 : (consecutive ? lowFreeNightRun + 1 : 1)
+            if night.allInRange { earn(.calmNight, night.start) }
+            if calmRun >= 3 { earn(.calmNights3, night.start) }
+            if lowFreeNightRun >= 7 { earn(.lowFreeNights7, night.start) }
+            previousNight = night.start
+        }
         var lowFreeRun = 0
         var previous: Date?
         for (i, day) in days.enumerated() {

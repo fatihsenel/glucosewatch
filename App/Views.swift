@@ -492,7 +492,7 @@ struct SettingsView: View {
                         Toggle(isOn: $store.othersAlertsEnabled) {
                             SettingsLabel(icon: "person.2.fill", color: .teal, title: "Others' lows")
                         }
-                        SettingsNote("Lows for the others you follow. Uses each person's own target; tap an alert to show them, and snoozing quiets only that person.")
+                        SettingsNote("Lows for the others you follow. Uses each person's own target; tap an alert to show them, and snoozing quiets only that person. Turn one person off in the Following list.")
                     }
                     Toggle(isOn: $store.rateAlertsEnabled.animation(.snappy)) {
                         SettingsLabel(icon: "bolt.fill", color: .orange, title: "Fast change")
@@ -917,6 +917,10 @@ struct FollowingView: View {
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(chosen ? .isSelected : [])
+                    // The person shown has the full set of alerts; the others' lows can be turned off one by one.
+                    if !chosen, store.alertsEnabled, store.othersAlertsEnabled {
+                        alertsButton(person)
+                    }
                 }
                 SettingsNote("Each person keeps their own data. History, logged meals and insulin, and goals stay on this watch, so switching back picks up where you left off. A low treatment in progress and sensor reminders stop on switching.")
             }
@@ -924,6 +928,37 @@ struct FollowingView: View {
     }
 
     private var now: Date { .now }
+
+    @State private var muted = FollowAlert.muted
+
+    /// Their low alerts on or off, under the person, in line with their name.
+    private func alertsButton(_ person: FollowedPerson) -> some View {
+        let on = !muted.contains(person.id)
+        return Button {
+            if on { muted.insert(person.id) } else { muted.remove(person.id) }
+            FollowAlert.muted = muted
+            Haptics.play([.click], gap: 0)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: on ? "bell.fill" : "bell.slash.fill")
+                    .contentTransition(.symbolEffect(.replace))
+                Text(on ? "Alerts on" : "Alerts off")
+            }
+            .lineLimit(1)
+            .scaledFont(size: 10, weight: .semibold)
+            .foregroundStyle(on ? AnyShapeStyle(Color.teal) : AnyShapeStyle(.secondary))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(on ? Color.teal.opacity(0.18) : Color.white.opacity(0.08)))
+            .animation(.snappy, value: on)
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, 36)
+        .padding(.bottom, 2)
+        .accessibilityLabel("Low alerts for \(person.name)")
+        .accessibilityValue(on ? "On" : "Off")
+        .accessibilityAddTraits(.isToggle)
+    }
 
     private func avatar(_ person: FollowedPerson, chosen: Bool) -> some View {
         ZStack {

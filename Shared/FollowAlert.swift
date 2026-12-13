@@ -33,9 +33,10 @@ enum FollowAlert {
     /// Who to alert about now. `sent`: when each "id.kind" last went out;
     /// `snoozed`: per person, until when.
     static func due(_ people: [FollowedPerson], shownId: String?, now: Date,
-                    sent: [String: Date], snoozed: [String: Date]) -> [(person: FollowedPerson, kind: Kind)] {
+                    sent: [String: Date], snoozed: [String: Date],
+                    muted: Set<String> = []) -> [(person: FollowedPerson, kind: Kind)] {
         people.compactMap { person in
-            guard person.id != shownId, let kind = kind(person, now: now) else { return nil }
+            guard person.id != shownId, !muted.contains(person.id), let kind = kind(person, now: now) else { return nil }
             if let until = snoozed[person.id], until > now { return nil }
             if let last = sent[key(person.id, kind)], now.timeIntervalSince(last) < kind.cooldown { return nil }
             return (person, kind)
@@ -67,7 +68,7 @@ enum FollowAlert {
             sent.removeValue(forKey: key(person.id, .low))
             sent.removeValue(forKey: key(person.id, .urgentLow))
         }
-        let due = due(people, shownId: Following.chosenId, now: now, sent: sent, snoozed: snoozed)
+        let due = due(people, shownId: Following.chosenId, now: now, sent: sent, snoozed: snoozed, muted: muted)
         for (person, kind) in due {
             sent[key(person.id, kind)] = now
             let content = UNMutableNotificationContent()
@@ -84,6 +85,14 @@ enum FollowAlert {
         }
         defaults.set(sent, forKey: sentKey)
         return !due.isEmpty
+    }
+
+    private static let mutedKey = "followAlert.muted"
+
+    /// People whose lows don't alert, turned off one by one in the Following list.
+    static var muted: Set<String> {
+        get { Set(AppGroup.defaults.stringArray(forKey: mutedKey) ?? []) }
+        set { AppGroup.defaults.set(Array(newValue).sorted(), forKey: mutedKey) }
     }
 
     static func snooze(_ id: String, minutes: Int, now: Date = .now) {
