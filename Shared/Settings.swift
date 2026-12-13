@@ -122,6 +122,18 @@ enum UserSettings {
         set { defaults.set(newValue, forKey: "predictiveAlertsEnabled") }
     }
 
+    /// Off by default: a rise toward high is rarely urgent, and high alerts already cover it.
+    static var predictedHighAlertsEnabled: Bool {
+        get { bool("predictedHighAlertsEnabled", default: false) }
+        set { defaults.set(newValue, forKey: "predictedHighAlertsEnabled") }
+    }
+
+    /// Low alerts for the other people the account follows.
+    static var othersAlertsEnabled: Bool {
+        get { bool("othersAlertsEnabled", default: true) }
+        set { defaults.set(newValue, forKey: "othersAlertsEnabled") }
+    }
+
     static var quietHoursEnabled: Bool {
         get { bool("quietHoursEnabled", default: false) }
         set { defaults.set(newValue, forKey: "quietHoursEnabled") }

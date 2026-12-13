@@ -38,6 +38,13 @@ final class ComplicationShots: XCTestCase {
             var entry = provider.entry(at: .now.addingTimeInterval(age), snapshot: pinned(base, to: value), closeWatchEndsAt: nil)
             // following: the account follows more than one person, so the face shows whose reading it is.
             if label == "following" { entry.who = "ST" }
+            // The two-person complication: the reading above, and Sam low and falling.
+            if let current = entry.snapshot?.current {
+                entry.people = [FollowedPerson(id: "a", name: "Alex Morgan", reading: current, low: 70, high: 180),
+                                FollowedPerson(id: "b", name: "Sam Taylor",
+                                               reading: GlucoseReading(mgdl: 62, trend: .falling, date: current.date),
+                                               low: 70, high: 180)]
+            }
             let night = label == "night"
             for size in sizes {
                 let out = URL(fileURLWithPath: dir).appendingPathComponent("complications/\(size.mm)")
@@ -57,6 +64,7 @@ final class ComplicationShots: XCTestCase {
                     ("today-clock-circular", circle, AnyView(TodayClockView(entry: entry))),
                     ("big-number-rectangular", size.rect, AnyView(BigNumberView(familyOverride: .accessoryRectangular, entry: entry))),
                     ("big-number-circular", circle, AnyView(BigNumberView(familyOverride: .accessoryCircular, entry: entry))),
+                    ("following-rectangular", size.rect, AnyView(FollowingWidgetView(entry: entry))),
                 ]
                 if #available(watchOS 26.0, *) {
                     let treating = label == "low"

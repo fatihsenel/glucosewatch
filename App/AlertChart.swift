@@ -168,7 +168,7 @@ extension GlucoseAlert {
         switch self {
         case .urgentLow: return Color(red: 1.0, green: 0.18, blue: 0.22)
         case .low, .predictedLow, .fallingFast: return GlucoseRange.low.color
-        case .high, .risingFast: return GlucoseRange.high.color
+        case .high, .predictedHigh, .risingFast: return GlucoseRange.high.color
         }
     }
 
@@ -178,6 +178,7 @@ extension GlucoseAlert {
         case .low: return "arrow.down.circle.fill"
         case .predictedLow: return "clock.fill"
         case .high: return "arrow.up.circle.fill"
+        case .predictedHigh: return "clock.fill"
         case .fallingFast: return "arrow.down.right"
         case .risingFast: return "arrow.up.right"
         }

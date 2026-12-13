@@ -157,6 +157,12 @@ final class GlucoseStore: ObservableObject {
     @Published var predictiveAlertsEnabled = UserSettings.predictiveAlertsEnabled {
         didSet { UserSettings.predictiveAlertsEnabled = predictiveAlertsEnabled }
     }
+    @Published var predictedHighAlertsEnabled = UserSettings.predictedHighAlertsEnabled {
+        didSet { UserSettings.predictedHighAlertsEnabled = predictedHighAlertsEnabled }
+    }
+    @Published var othersAlertsEnabled = UserSettings.othersAlertsEnabled {
+        didSet { UserSettings.othersAlertsEnabled = othersAlertsEnabled }
+    }
     @Published var quietHoursEnabled = UserSettings.quietHoursEnabled {
         didSet { UserSettings.quietHoursEnabled = quietHoursEnabled }
     }
@@ -364,9 +370,13 @@ final class GlucoseStore: ObservableObject {
             if fresh.current.date != previous {
                 WidgetCenter.shared.reloadAllTimelines()
             }
-            if let alert = await AlertManager.evaluate(fresh) {
+            let alert = await AlertManager.evaluate(fresh)
+            let othersAlerted = await FollowAlert.check()
+            if let alert {
                 alertSent = true
                 Haptics.play(alert)
+            } else if othersAlerted {
+                Haptics.play(.low)
             }
             await LowTreatment.check(fresh)
             treatment = LowTreatment.active

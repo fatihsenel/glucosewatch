@@ -480,8 +480,19 @@ struct SettingsView: View {
                     SettingsLabel(icon: "bell.badge.fill", color: .red, title: "Low alerts")
                 }
                 if store.alertsEnabled {
-                    Toggle(isOn: $store.highAlertsEnabled) {
+                    Toggle(isOn: $store.highAlertsEnabled.animation(.snappy)) {
                         SettingsLabel(icon: "arrow.up.circle.fill", color: .yellow, title: "High alerts")
+                    }
+                    if store.highAlertsEnabled {
+                        Toggle(isOn: $store.predictedHighAlertsEnabled) {
+                            SettingsLabel(icon: "arrow.up.right.circle.fill", color: .yellow, title: "High soon")
+                        }
+                    }
+                    if store.followed.count > 1 {
+                        Toggle(isOn: $store.othersAlertsEnabled) {
+                            SettingsLabel(icon: "person.2.fill", color: .teal, title: "Others' lows")
+                        }
+                        SettingsNote("Lows for the others you follow. Uses each person's own target; tap an alert to show them, and snoozing quiets only that person.")
                     }
                     Toggle(isOn: $store.rateAlertsEnabled.animation(.snappy)) {
                         SettingsLabel(icon: "bolt.fill", color: .orange, title: "Fast change")
@@ -498,7 +509,7 @@ struct SettingsView: View {
                         }
                     }
                     Toggle(isOn: $store.predictiveAlertsEnabled.animation(.snappy)) {
-                        SettingsLabel(icon: "arrow.down.right.circle.fill", color: .pink, title: "Predicted low")
+                        SettingsLabel(icon: "arrow.down.right.circle.fill", color: .pink, title: "Low soon")
                     }
                     if store.predictiveAlertsEnabled {
                         Toggle(isOn: $store.exerciseAware) {
@@ -507,10 +518,10 @@ struct SettingsView: View {
                         Toggle(isOn: $store.insulinAware) {
                             SettingsLabel(icon: "syringe.fill", color: .blue, title: "Active insulin")
                         }
-                        SettingsNote("With \(Int(InsulinEffect.minimumOnBoard)) U or more of logged insulin still active (over \(String(format: "%g", store.insulinHours)) h), predicted low reacts the same way as after exercise.")
+                        SettingsNote("With \(Int(InsulinEffect.minimumOnBoard)) U or more of logged insulin still active (over \(String(format: "%g", store.insulinHours)) h), Low soon reacts the same way as after exercise.")
                         SettingsNote(store.healthWorkouts
-                             ? "During exercise and for \(Int(ExerciseEffect.afterHours)) h after, predicted low warns up to 30 min ahead and reacts to gentler falls. Uses exercise you log and workouts from Health."
-                             : "During exercise and for \(Int(ExerciseEffect.afterHours)) h after, predicted low warns up to 30 min ahead and reacts to gentler falls. Uses exercise you log; turn on Import workouts under Apple Health to include watch workouts.")
+                             ? "During exercise and for \(Int(ExerciseEffect.afterHours)) h after, Low soon warns up to 30 min ahead and reacts to gentler falls. Uses exercise you log and workouts from Health."
+                             : "During exercise and for \(Int(ExerciseEffect.afterHours)) h after, Low soon warns up to 30 min ahead and reacts to gentler falls. Uses exercise you log; turn on Import workouts under Apple Health to include watch workouts.")
                     }
                     Toggle(isOn: $store.nightLimitsEnabled.animation(.snappy)) {
                         SettingsLabel(icon: "moon.fill", color: .indigo, title: "Night limits")
@@ -525,7 +536,7 @@ struct SettingsView: View {
                     Toggle(isOn: $store.staleAlertEnabled) {
                         SettingsLabel(icon: "antenna.radiowaves.left.and.right.slash", color: .gray, title: "No data")
                     }
-                    SettingsNote("Urgent low (<\(store.unit.format(AlertManager.urgentLowMgdl))) can only be snoozed 15 min. Predicted low warns ~20 min ahead. Fast change compares the last 15 min of readings with this rate (\(store.unit.label) per minute); with too few readings it follows the sensor's fast arrows. If you log insulin, rising and high alerts mention a meal from the last 2 h with no insulin logged. No data alerts once after \(Int(StaleAlert.after / 60)) min without a reading.")
+                    SettingsNote("Urgent low (<\(store.unit.format(AlertManager.urgentLowMgdl))) can only be snoozed 15 min. Low soon warns ~20 min ahead; High soon (off by default) does the same for highs, outside quiet hours. Fast change compares the last 15 min of readings with this rate (\(store.unit.label) per minute); with too few readings it follows the sensor's fast arrows. If you log insulin, rising and high alerts mention a meal from the last 2 h with no insulin logged. No data alerts once after \(Int(StaleAlert.after / 60)) min without a reading.")
                     Toggle(isOn: $store.distinctHaptics) {
                         SettingsLabel(icon: "hand.tap.fill", color: .purple, title: "Distinct haptics")
                     }

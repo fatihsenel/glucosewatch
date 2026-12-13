@@ -158,7 +158,10 @@ struct MockGlucoseService: GlucoseProviding {
             // The other person reads 45 higher or lower, rising.
             let shown = Following.chosenId ?? "demo-1"
             let me = GlucoseReading(mgdl: v.rounded(), trend: trend, date: currentDate)
-            let other = GlucoseReading(mgdl: (v + (shown == "demo-1" ? 45 : -45)).rounded(), trend: .rising,
+            // FOLLOW_LOW=62: the other person reads 62 and falling instead.
+            let otherLow = Double(Self.demoSwitch("FOLLOW_LOW") ?? "")
+            let other = GlucoseReading(mgdl: otherLow ?? (v + (shown == "demo-1" ? 45 : -45)).rounded(),
+                                       trend: otherLow == nil ? .rising : .falling,
                                        date: currentDate.addingTimeInterval(-60))
             Following.people = Following.people.map { p in
                 var p = p

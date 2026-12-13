@@ -20,7 +20,10 @@ struct GlucoseWatchApp: App {
             RootView()
                 .environmentObject(store)
                 .environmentObject(closeWatch)
-                .onAppear { NotificationDelegate.shared.store = store }
+                .onAppear {
+                    NotificationDelegate.shared.store = store
+                    NotificationDelegate.shared.followPending()
+                }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -86,6 +89,7 @@ enum BackgroundRefresh {
                 : "No new reading"
             await importWorkouts()
             alertSent = await AlertManager.evaluate(snapshot) != nil
+            await FollowAlert.check()
             await LowTreatment.check(snapshot)
             RelevanceUpdate.refresh(snapshot)
             await MealReminder.sync()
@@ -140,6 +144,15 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
+        let info = response.notification.request.content.userInfo
+        if info[FollowAlert.userInfoKey] != nil {
+            // Someone else followed: show them, unless it was a snooze.
+            if let id = FollowAlert.handle(action: response.actionIdentifier, userInfo: info) {
+                AppGroup.defaults.set(id, forKey: Self.pendingKey)
+                await followPending()
+            }
+            return
+        }
         let event = await AlertManager.handle(
             action: response.actionIdentifier,
             userInfo: response.notification.request.content.userInfo
@@ -150,5 +163,15 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
                 else { Task { await HealthSync.save(event) } }
             }
         }
+    }
+
+    private static let pendingKey = "follow.pending"
+
+    /// Switches to the person from a tapped alert. The tap can launch the app
+    /// before the store exists, so the id waits in defaults until it does.
+    @MainActor func followPending() {
+        guard let store, let id = AppGroup.defaults.string(forKey: Self.pendingKey) else { return }
+        AppGroup.defaults.removeObject(forKey: Self.pendingKey)
+        Task { await store.follow(id) }
     }
 }

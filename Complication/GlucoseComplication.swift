@@ -17,6 +17,9 @@ struct GlucoseEntry: TimelineEntry {
     var today: [GlucoseReading] = []
     /// Initials of the person shown, when the account follows more than one.
     var who: String? = nil
+    /// Everyone followed, with the shown person's freshest reading, for the
+    /// two-person complication.
+    var people: [FollowedPerson] = []
     /// Smart Stack ordering: higher floats the widget to the top.
     var relevance: TimelineEntryRelevance? = nil
 }
@@ -102,6 +105,7 @@ struct GlucoseProvider: TimelineProvider {
             closeWatchEndsAt: closeWatchEndsAt, minutesToLow: minutesToLow, forecast: forecast, rings: rings,
             today: today,
             who: snapshot.flatMap { Following.badge(name: $0.patientName, followed: Following.people.count) },
+            people: FollowingDuo.people(Following.people, shownId: Following.chosenId, current: snapshot?.current),
             relevance: TimelineEntryRelevance(score: Self.relevanceScore(snapshot, at: date,
                                                                          closeWatch: closeWatchEndsAt != nil,
                                                                          predictedLow: minutesToLow != nil))

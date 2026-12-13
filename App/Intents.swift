@@ -5,14 +5,23 @@ import WatchKit
 // Siri and the Shortcuts app. Everything here works from the cached reading
 // and the shared stores, so it behaves the same whether or not the app is open.
 
-/// "What's my glucose?"
+/// "What's my glucose?", for whoever is on the watch or, with a person picked
+/// in Shortcuts, for anyone the account follows.
 struct GlucoseNowIntent: AppIntent {
     static let title: LocalizedStringResource = "Get Glucose"
-    static let description = IntentDescription("Says your latest glucose reading and its trend.")
+    static let description = IntentDescription("Says the latest glucose reading and its trend, yours or a person you follow.")
+
+    @Parameter(title: "Person", description: "Someone you follow. Leave empty for the person shown in the app.")
+    var person: PersonEntity?
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Get glucose for \(\.$person)")
+    }
 
     func perform() async throws -> some IntentResult & ReturnsValue<Double> & ProvidesDialog {
         var snapshot = ReadingCache.load()
         // A reading over a few minutes old: try for a fresh one, but don't keep Siri waiting.
+        // The same call brings everyone else's latest reading.
         if let s = snapshot, Date.now.timeIntervalSince(s.fetchedAt) > 120,
            let fresh = try? await GlucoseService.refreshCache(timeout: 6) {
             snapshot = fresh
@@ -21,19 +30,46 @@ struct GlucoseNowIntent: AppIntent {
         guard let snapshot else {
             return .result(value: 0, dialog: "Open Glucose on your watch and sign in first.")
         }
-        return .result(value: snapshot.current.mgdl, dialog: IntentDialog(stringLiteral: Self.sentence(snapshot)))
+        if let person, person.id != Following.chosenId {
+            guard let followed = Following.people.first(where: { $0.id == person.id }) else {
+                return .result(value: 0, dialog: IntentDialog(stringLiteral: "\(person.name) isn't followed on this account anymore."))
+            }
+            guard let reading = followed.reading else {
+                return .result(value: 0, dialog: IntentDialog(stringLiteral: "No reading for \(followed.name) yet."))
+            }
+            return .result(value: reading.mgdl, dialog: IntentDialog(stringLiteral: SpokenReading.sentence(
+                name: followed.name, reading: reading, low: followed.low ?? 70, high: followed.high ?? 180)))
+        }
+        // With more than one person followed, say whose reading it is.
+        let name = Following.people.count > 1 ? snapshot.patientName : nil
+        return .result(value: snapshot.current.mgdl, dialog: IntentDialog(stringLiteral: SpokenReading.sentence(
+            name: name, reading: snapshot.current, low: snapshot.targetLow, high: snapshot.targetHigh)))
+    }
+}
+
+/// Someone the account follows, for the shortcut's Person choice.
+struct PersonEntity: AppEntity {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Person"
+    static let defaultQuery = PersonQuery()
+
+    let id: String
+    let name: String
+
+    init(_ person: FollowedPerson) {
+        id = person.id
+        name = person.name
     }
 
-    static func sentence(_ snapshot: GlucoseSnapshot, unit: GlucoseUnit = AppGroup.unit, now: Date = .now) -> String {
-        let value = "\(unit.format(snapshot.current.mgdl)) \(unit == .mgdl ? "milligrams per deciliter" : "millimoles")"
-        let minutes = Int(now.timeIntervalSince(snapshot.current.date) / 60)
-        let age = minutes < 1 ? "just now" : minutes == 1 ? "1 minute ago" : "\(minutes) minutes ago"
-        if snapshot.isStale(at: now) {
-            return "No recent reading. The last one was \(value), \(age)."
-        }
-        let range = GlucoseRange(snapshot.current.mgdl, low: snapshot.targetLow, high: snapshot.targetHigh)
-        let state = range == .inRange ? "" : range == .high ? " That's high." : " That's low."
-        return "\(value), \(snapshot.current.trend.spoken), \(age).\(state)"
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
+}
+
+struct PersonQuery: EntityQuery {
+    func entities(for identifiers: [String]) async throws -> [PersonEntity] {
+        Following.people.filter { identifiers.contains($0.id) }.map(PersonEntity.init)
+    }
+
+    func suggestedEntities() async throws -> [PersonEntity] {
+        Following.people.map(PersonEntity.init)
     }
 }
 
@@ -107,19 +143,6 @@ struct GlucoseShortcuts: AppShortcutsProvider {
         AppShortcut(intent: LogCarbsIntent(), phrases: [
             "Log carbs in \(.applicationName)",
         ], shortTitle: "Log Carbs", systemImageName: "fork.knife")
-    }
-}
-
-extension Trend {
-    var spoken: String {
-        switch self {
-        case .fallingFast: return "falling fast"
-        case .falling: return "falling"
-        case .stable: return "steady"
-        case .rising: return "rising"
-        case .risingFast: return "rising fast"
-        case .unknown: return "trend unknown"
-        }
     }
 }
 

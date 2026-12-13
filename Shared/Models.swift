@@ -117,3 +117,35 @@ struct SensorInfo: Codable, Hashable, Sendable {
         return "\(max(mins, 1))m"
     }
 }
+
+/// Said aloud by the shortcuts and VoiceOver.
+extension Trend {
+    var spoken: String {
+        switch self {
+        case .fallingFast: return "falling fast"
+        case .falling: return "falling"
+        case .stable: return "steady"
+        case .rising: return "rising"
+        case .risingFast: return "rising fast"
+        case .unknown: return "trend unknown"
+        }
+    }
+}
+
+/// The sentence the "Get Glucose" shortcut says.
+enum SpokenReading {
+    /// `name`: whose reading, said first when given.
+    static func sentence(name: String?, reading: GlucoseReading, low: Double, high: Double,
+                         unit: GlucoseUnit = AppGroup.unit, now: Date = .now) -> String {
+        let value = "\(unit.format(reading.mgdl)) \(unit == .mgdl ? "milligrams per deciliter" : "millimoles")"
+        let minutes = Int(now.timeIntervalSince(reading.date) / 60)
+        let age = minutes < 1 ? "just now" : minutes == 1 ? "1 minute ago" : "\(minutes) minutes ago"
+        let who = name.map { "\($0): " } ?? ""
+        if now.timeIntervalSince(reading.date) > GlucoseSnapshot.staleAfter {
+            return "\(who)No recent reading. The last one was \(value), \(age)."
+        }
+        let range = GlucoseRange(reading.mgdl, low: low, high: high)
+        let state = range == .inRange ? "" : range == .high ? " That's high." : " That's low."
+        return "\(who)\(value), \(reading.trend.spoken), \(age).\(state)"
+    }
+}

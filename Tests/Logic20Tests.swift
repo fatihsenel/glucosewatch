@@ -491,4 +491,84 @@ final class Logic20Tests: XCTestCase {
         XCTAssertEqual(dip?.typicalRecovery, 20 * 60)
         XCTAssertEqual(LowHistory.median([3, 1, 2, 10]), 2.5)
     }
+
+    func testPredictedHighAlert() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let rising = GlucoseReading(mgdl: 160, trend: .rising, date: now)
+        let snap = GlucoseSnapshot(current: rising, history: [], targetLow: 70, targetHigh: 180,
+                                   patientName: "", fetchedAt: now)
+        let on = AlertManager.alert(for: snap, recent: [], rising: false, predictHigh: true)
+        XCTAssertEqual(on?.alert, .predictedHigh)
+        XCTAssertEqual(on?.minutes, 13)
+        XCTAssertNil(AlertManager.alert(for: snap, recent: [], rising: false, predictHigh: false))
+        XCTAssertEqual(GlucoseAlert.predictedHigh.title(snap, unit: .mgdl, minutes: 13), "High in ~13 min · 160 mg/dL ↗")
+        // Fires in range, so it keeps its cooldown there; not during quiet hours.
+        XCTAssertFalse(GlucoseAlert.predictedHigh.resetsInRange)
+        XCTAssertTrue(GlucoseAlert.high.resetsInRange)
+        XCTAssertFalse(GlucoseAlert.predictedHigh.allowedInQuietHours)
+    }
+
+    func testFollowAlert() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func p(_ id: String, _ v: Double?, ago: TimeInterval = 60, low: Double? = 70) -> FollowedPerson {
+            FollowedPerson(id: id, name: "Sam Taylor",
+                           reading: v.map { GlucoseReading(mgdl: $0, trend: .falling, date: now.addingTimeInterval(-ago)) },
+                           low: low, high: 180)
+        }
+        XCTAssertEqual(FollowAlert.kind(p("a", 50), now: now), .urgentLow)
+        XCTAssertEqual(FollowAlert.kind(p("a", 65), now: now), .low)
+        XCTAssertEqual(FollowAlert.kind(p("a", 75, low: 80), now: now), .low, "their own target")
+        XCTAssertEqual(FollowAlert.kind(p("a", 65, low: nil), now: now), .low, "70 without a target")
+        XCTAssertNil(FollowAlert.kind(p("a", 95), now: now))
+        XCTAssertNil(FollowAlert.kind(p("a", 60, ago: 30 * 60), now: now), "old reading")
+        XCTAssertNil(FollowAlert.kind(p("a", nil), now: now))
+
+        let people = [p("me", 60), p("sam", 62), p("kim", 120)]
+        // Not the person shown (their own alerts cover them).
+        XCTAssertEqual(FollowAlert.due(people, shownId: "me", now: now, sent: [:], snoozed: [:]).map(\.person.id), ["sam"])
+        // Cooldown, then due again.
+        let sent = ["sam.low": now.addingTimeInterval(-10 * 60)]
+        XCTAssertTrue(FollowAlert.due(people, shownId: "me", now: now, sent: sent, snoozed: [:]).isEmpty)
+        XCTAssertEqual(FollowAlert.due(people, shownId: "me", now: now,
+                                       sent: ["sam.low": now.addingTimeInterval(-31 * 60)], snoozed: [:]).count, 1)
+        // Urgent has its own, shorter cooldown: a drop to urgent alerts at once.
+        let urgent = [p("me", 100), p("sam", 50)]
+        XCTAssertEqual(FollowAlert.due(urgent, shownId: "me", now: now, sent: sent, snoozed: [:]).first?.kind, .urgentLow)
+        // Snoozed per person.
+        XCTAssertTrue(FollowAlert.due(people, shownId: "me", now: now, sent: [:],
+                                      snoozed: ["sam": now.addingTimeInterval(600)]).isEmpty)
+        XCTAssertEqual(FollowAlert.title(p("sam", 62), kind: .low, unit: .mgdl), "Sam · Low · 62 mg/dL ↘")
+        // A tap shows them; a snooze doesn't.
+        XCTAssertEqual(FollowAlert.handle(action: FollowAlert.showAction, userInfo: [FollowAlert.userInfoKey: "sam"]), "sam")
+        XCTAssertNil(FollowAlert.handle(action: "snooze-30", userInfo: [FollowAlert.userInfoKey: "test-snooze"]))
+        XCTAssertNil(FollowAlert.handle(action: FollowAlert.showAction, userInfo: [:]))
+    }
+
+    func testFollowingDuo() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let old = GlucoseReading(mgdl: 100, trend: .stable, date: now.addingTimeInterval(-300))
+        let fresh = GlucoseReading(mgdl: 110, trend: .rising, date: now)
+        let people = [FollowedPerson(id: "a", name: "Sam Taylor", reading: old),
+                      FollowedPerson(id: "b", name: "Kim", reading: old)]
+        let duo = FollowingDuo.people(people, shownId: "b", current: fresh)
+        XCTAssertEqual(duo.map(\.id), ["b", "a"], "shown first")
+        XCTAssertEqual(duo.first?.reading, fresh)
+        XCTAssertEqual(duo.last?.reading, old)
+        // An older snapshot doesn't replace a newer reading from the list.
+        let stale = FollowingDuo.people(people, shownId: "a", current: GlucoseReading(mgdl: 90, trend: .stable, date: now.addingTimeInterval(-900)))
+        XCTAssertEqual(stale.first?.reading, old)
+        XCTAssertEqual(FollowingDuo.firstName("Sam Taylor"), "Sam")
+        XCTAssertEqual(FollowingDuo.firstName("Kim"), "Kim")
+    }
+
+    func testSpokenReading() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let r = GlucoseReading(mgdl: 62, trend: .falling, date: now.addingTimeInterval(-120))
+        XCTAssertEqual(SpokenReading.sentence(name: "Sam", reading: r, low: 70, high: 180, unit: .mgdl, now: now),
+                       "Sam: 62 milligrams per deciliter, falling, 2 minutes ago. That's low.")
+        XCTAssertEqual(SpokenReading.sentence(name: nil, reading: r, low: 60, high: 180, unit: .mgdl, now: now),
+                       "62 milligrams per deciliter, falling, 2 minutes ago.")
+        XCTAssertTrue(SpokenReading.sentence(name: nil, reading: r, low: 70, high: 180, unit: .mgdl,
+                                             now: now.addingTimeInterval(3600)).hasPrefix("No recent reading."))
+    }
 }

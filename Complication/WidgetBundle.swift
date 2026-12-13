@@ -7,6 +7,7 @@ import WidgetKit
 struct GlucoseWidgets: WidgetBundle {
     var body: some Widget {
         GlucoseComplication()
+        FollowingWidget()
         GlucoseGaugeWidget()
         GlucoseChartWidget()
         GlucoseOverviewWidget()

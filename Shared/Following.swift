@@ -56,3 +56,24 @@ enum Following {
         return trimmed.isEmpty ? "Person \(index + 1)" : trimmed
     }
 }
+
+/// The two-person complication: who goes on it, in order.
+enum FollowingDuo {
+    /// The person shown first, then the others in the account's order. The
+    /// shown person's reading is the snapshot's when that's newer than the list's.
+    static func people(_ people: [FollowedPerson], shownId: String?, current: GlucoseReading?) -> [FollowedPerson] {
+        let ordered = people.filter { $0.id == shownId } + people.filter { $0.id != shownId }
+        return ordered.map { person in
+            guard person.id == shownId, let current,
+                  person.reading.map({ current.date >= $0.date }) ?? true else { return person }
+            var person = person
+            person.reading = current
+            return person
+        }
+    }
+
+    /// "Sam Taylor" → "Sam"; the full name when it's a single word.
+    static func firstName(_ name: String) -> String {
+        name.split(separator: " ").first.map(String.init) ?? name
+    }
+}

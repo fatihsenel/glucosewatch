@@ -2,7 +2,7 @@ import Foundation
 import UserNotifications
 
 enum GlucoseAlert: String, CaseIterable {
-    case urgentLow, low, predictedLow, high, fallingFast, risingFast
+    case urgentLow, low, predictedLow, high, predictedHigh, fallingFast, risingFast
 
     var isUrgent: Bool { self == .urgentLow }
 
@@ -10,8 +10,12 @@ enum GlucoseAlert: String, CaseIterable {
     /// quiet hours; everything else waits.
     var allowedInQuietHours: Bool { self == .urgentLow || self == .low || self == .predictedLow || self == .fallingFast }
 
-    /// Rate alerts fire while in range, so their cooldown isn't reset on returning to range.
     var isRate: Bool { self == .fallingFast || self == .risingFast }
+
+    /// Rate alerts and the predicted high fire while in range, so their cooldown
+    /// isn't reset on returning to range (a slope hovering at the threshold
+    /// would otherwise alert every few minutes).
+    var resetsInRange: Bool { !isRate && self != .predictedHigh }
 
     /// How long before the same alert can fire again.
     var cooldown: TimeInterval { self == .urgentLow ? 10 * 60 : 30 * 60 }
@@ -28,13 +32,15 @@ enum GlucoseAlert: String, CaseIterable {
         }
     }
 
-    func title(_ snapshot: GlucoseSnapshot, unit: GlucoseUnit, minutesToLow: Int? = nil) -> String {
+    /// `minutes`: how far ahead a predicted low or high is.
+    func title(_ snapshot: GlucoseSnapshot, unit: GlucoseUnit, minutes: Int? = nil) -> String {
         let value = "\(unit.format(snapshot.current.mgdl)) \(unit.label) \(snapshot.current.trend.arrow)"
         switch self {
         case .urgentLow: return "Urgent low · \(value)"
         case .low: return "Low · \(value)"
-        case .predictedLow: return "Low in ~\(minutesToLow ?? 20) min · \(value)"
+        case .predictedLow: return "Low in ~\(minutes ?? 20) min · \(value)"
         case .high: return "High · \(value)"
+        case .predictedHigh: return "High in ~\(minutes ?? 20) min · \(value)"
         case .fallingFast: return "Falling fast · \(value)"
         case .risingFast: return "Rising fast · \(value)"
         }
@@ -62,14 +68,16 @@ enum GlucoseAlert: String, CaseIterable {
                 : String(format: "%.2f mmol/L", unit.convert(abs(rate)))
             return "Glucose is \(self == .fallingFast ? "dropping" : "rising") about \(perMinute) per minute." + hint
         }
-        if !hint.isEmpty, self == .risingFast || self == .high {
-            return (self == .high ? "Glucose is above your target range." : "Glucose is rising fast.") + hint
+        if !hint.isEmpty, self == .risingFast || self == .high || self == .predictedHigh {
+            return (self == .high ? "Glucose is above your target range."
+                    : self == .predictedHigh ? "Glucose will go above your target soon." : "Glucose is rising fast.") + hint
         }
         switch self {
         case .urgentLow: return "Glucose is below 55 mg/dL. Treat now and confirm with a meter."
         case .low: return "Glucose is below your target range."
         case .predictedLow: return "At the current rate glucose will drop below your target soon."
         case .high: return "Glucose is above your target range."
+        case .predictedHigh: return "At the current rate glucose will go above your target soon."
         case .fallingFast: return "Glucose is dropping fast."
         case .risingFast: return "Glucose is rising fast."
         }
@@ -85,6 +93,7 @@ enum GlucoseAlert: String, CaseIterable {
         case .predictedLow: return [.directionDown, .click]
         case .fallingFast: return [.directionDown, .directionDown, .directionDown]
         case .high: return [.directionUp, .directionUp]
+        case .predictedHigh: return [.directionUp, .click]
         case .risingFast: return [.directionUp, .directionUp, .directionUp]
         }
     }
@@ -98,6 +107,7 @@ enum GlucoseAlert: String, CaseIterable {
         case .low: return "Low"
         case .predictedLow: return "Predicted low"
         case .high: return "High"
+        case .predictedHigh: return "Predicted high"
         case .fallingFast: return "Falling fast"
         case .risingFast: return "Rising fast"
         }
@@ -373,6 +383,7 @@ enum AlertManager {
             category("glucose-alert", minutes: [30, 60]),
             category("glucose-low", minutes: [30, 60], treated: true),
             category("glucose-urgent", minutes: [15], treated: true),
+            FollowAlert.category(),
         ])
     }
 
@@ -389,6 +400,7 @@ enum AlertManager {
               let alert = GlucoseAlert(rawValue: raw) else { return nil }
         snooze(alert, minutes: minutes)
         if alert == .low { snooze(.predictedLow, minutes: minutes) }
+        if alert == .high { snooze(.predictedHigh, minutes: minutes) }
         return nil
     }
 
@@ -405,8 +417,9 @@ enum AlertManager {
     }
 
     static func alert(for snapshot: GlucoseSnapshot, recent: [GlucoseReading], exercise: Bool = false,
-                      rising: Bool = UserSettings.risingAlertsEnabled)
-        -> (alert: GlucoseAlert, minutesToLow: Int?, rate: Double?)? {
+                      rising: Bool = UserSettings.risingAlertsEnabled,
+                      predictHigh: Bool = UserSettings.highAlertsEnabled && UserSettings.predictedHighAlertsEnabled)
+        -> (alert: GlucoseAlert, minutes: Int?, rate: Double?)? {
         let value = snapshot.current.mgdl
         let limits = AlertLimits.limits(snapshot, at: snapshot.current.date)
         if value < urgentLowMgdl { return (.urgentLow, nil, nil) }
@@ -422,6 +435,10 @@ enum AlertManager {
         // A fast fall from high matters more than "still high".
         if let fast, fast.alert == .fallingFast { return (.fallingFast, nil, fast.rate) }
         if UserSettings.highAlertsEnabled, value > limits.high { return (.high, nil, nil) }
+        // "High in ~12 min" says more than "Rising fast".
+        if predictHigh, let minutes = LowPrediction.minutesToHigh(current: snapshot.current, recent: recent, high: limits.high) {
+            return (.predictedHigh, minutes, nil)
+        }
         if let fast { return (fast.alert, nil, fast.rate) }
         return nil
     }
@@ -434,19 +451,19 @@ enum AlertManager {
 
         let risk = LowRisk.at(snapshot.current.date)
         let exercise = risk.exercise
-        guard let (alert, minutesToLow, rate) = alert(for: snapshot, recent: HistoryStore.load(), exercise: risk.sensitive) else {
+        guard let (alert, minutes, rate) = alert(for: snapshot, recent: HistoryStore.load(), exercise: risk.sensitive) else {
             // Back in range: reset cooldowns so the next excursion alerts right away.
             // Not for rate alerts: they fire in range, so a rate hovering around the
             // threshold would otherwise alert every minute or two.
             let limits = AlertLimits.limits(snapshot, at: snapshot.current.date)
             if GlucoseRange(snapshot.current.mgdl, low: limits.low, high: limits.high) == .inRange {
-                GlucoseAlert.allCases.filter { !$0.isRate }.forEach { defaults.removeObject(forKey: key($0)) }
+                GlucoseAlert.allCases.filter(\.resetsInRange).forEach { defaults.removeObject(forKey: key($0)) }
             }
             return nil
         }
 
         let reading = "\(AppGroup.unit.format(snapshot.current.mgdl)) \(snapshot.current.trend.arrow)"
-        let missedMeal = alert == .risingFast || alert == .high
+        let missedMeal = alert == .risingFast || alert == .high || alert == .predictedHigh
             ? MissedInsulin.meal(EventStore.load(), at: snapshot.current.date) : nil
         if let until = snoozedUntil(alert) {
             Diagnostics.log(.alertSkipped, "\(alert.name) not sent: snoozed until \(until.formatted(date: .omitted, time: .shortened))")
@@ -467,7 +484,7 @@ enum AlertManager {
                         + (missedMeal != nil ? " · no insulin for meal" : ""))
 
         let content = UNMutableNotificationContent()
-        content.title = alert.title(snapshot, unit: AppGroup.unit, minutesToLow: minutesToLow)
+        content.title = alert.title(snapshot, unit: AppGroup.unit, minutes: minutes)
         let limits = AlertLimits.limits(snapshot, at: snapshot.current.date)
         content.body = alert.body(rate: rate, unit: AppGroup.unit, afterExercise: exercise, missedMeal: missedMeal,
                                   nightLimit: limits.night ? (alert == .low ? limits.low : alert == .high ? limits.high : nil) : nil,
