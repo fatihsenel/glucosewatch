@@ -472,6 +472,17 @@ struct PatternPage: View {
             .foregroundStyle(.secondary)
             .lineLimit(RingsCard.narrow ? 3 : 2) // the chart gives way on 40–41 mm
             .minimumScaleFactor(0.8)
+
+            // After travel each reading sits at the local time where it was taken.
+            let zones = TimeZoneLog.zoneCount(in: DateInterval(start: since, end: snapshot.current.date))
+            if zones > 1 {
+                Label("\(zones) time zones · local times", systemImage: "airplane")
+                    .scaledFont(size: 10, weight: .semibold)
+                    .foregroundStyle(tint)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .accessibilityLabel("Readings from \(zones) time zones, each at its local time")
+            }
         }
         .padding(.horizontal, 4)
         .pageBackground(tint)
@@ -479,8 +490,8 @@ struct PatternPage: View {
     }
 
     private func hourOfDay(_ date: Date) -> Double {
-        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
-        return Double(c.hour ?? 0) + Double(c.minute ?? 0) / 60
+        let c = Calendar.current.localClock(date)
+        return Double(c.hour) + Double(c.minute) / 60
     }
 
     /// "03:00" for the half-hour a bin covers.

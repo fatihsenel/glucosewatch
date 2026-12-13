@@ -149,3 +149,46 @@ enum SpokenReading {
         return "\(who)\(value), \(reading.trend.spoken), \(age).\(state)"
     }
 }
+
+/// Spoken summaries for "How was my night?" and "How's my day going?".
+enum SpokenSummary {
+    /// Under this many hours of readings since midnight there's no day summary.
+    static let minimumDayHours = 1.0
+
+    static func night(_ report: NightReport?, sleep: Bool, unit: GlucoseUnit = AppGroup.unit) -> String {
+        guard let r = report else { return "There aren't enough readings from last night." }
+        let time = { (d: Date) in d.formatted(date: .omitted, time: .shortened) }
+        let opening = sleep ? "While you slept" : "Last night"
+        var parts = ["\(opening), you were in range \(Int((r.inRange * 100).rounded())) percent of the time."]
+        if r.lowEpisodes.isEmpty {
+            parts.append("No lows. Lowest \(unit.format(r.lowest.mgdl)) at \(time(r.lowest.date)).")
+        } else {
+            let n = r.lowEpisodes.count
+            parts.append("\(n == 1 ? "One low" : "\(n) lows"), lowest \(unit.format(r.lowest.mgdl)) at \(time(r.lowest.date)).")
+        }
+        if r.highHours >= 0.5 { parts.append(String(format: "%.1f hours high.", r.highHours)) }
+        parts.append("Average \(unit.format(r.average)).")
+        return parts.joined(separator: " ")
+    }
+
+    static func day(_ readings: [GlucoseReading], low: Double, high: Double, unit: GlucoseUnit = AppGroup.unit,
+                    now: Date = .now, calendar: Calendar = .current) -> String {
+        let midnight = calendar.startOfDay(for: now)
+        let today = readings.filter { $0.date >= midnight && $0.date <= now }.sorted { $0.date < $1.date }
+        let slots = GlucoseStats.bucketed(today)
+        let hours = Double(slots.count) / 4
+        guard hours >= minimumDayHours, let stats = GlucoseStats(slots, low: low, high: high),
+              let lowest = today.min(by: { $0.mgdl < $1.mgdl }),
+              let highest = today.max(by: { $0.mgdl < $1.mgdl }) else {
+            return "There aren't enough readings today yet."
+        }
+        let time = { (d: Date) in d.formatted(date: .omitted, time: .shortened) }
+        let span = hours < 1.5 ? "the last hour" : "\(Int(hours.rounded())) hours"
+        var parts = ["So far today, you've been in range \(Int((stats.share(.inRange) * 100).rounded())) percent of \(span)."]
+        let lows = GlucoseStats.lowEpisodes(today, low: low).count
+        parts.append(lows == 0 ? "No lows." : "\(lows == 1 ? "One low" : "\(lows) lows"), lowest \(unit.format(lowest.mgdl)) at \(time(lowest.date)).")
+        if highest.mgdl > high { parts.append("Highest \(unit.format(highest.mgdl)) at \(time(highest.date)).") }
+        parts.append("Average \(unit.format(stats.mean)).")
+        return parts.joined(separator: " ")
+    }
+}

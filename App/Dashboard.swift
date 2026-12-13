@@ -223,7 +223,8 @@ extension DashboardView {
         guard morning == nil, morningEnabled else { return }
         let (start, end) = NightSummary.hours
         guard let night = MorningCard.due(now: .now, start: start, end: end,
-                                          lastShown: UserDefaults.standard.string(forKey: MorningCard.shownKey)),
+                                          lastShown: UserDefaults.standard.string(forKey: MorningCard.shownKey),
+                                          sleeps: SleepLog.sleeps),
               NightSummary.report(store.timeline, night: night,
                                   low: snapshot.targetLow, high: snapshot.targetHigh) != nil else { return }
         page = 0

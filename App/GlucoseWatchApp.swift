@@ -75,6 +75,7 @@ enum BackgroundRefresh {
         // Ask for the next run first: if the system stops this one partway, the
         // chain of background refreshes still continues.
         schedule()
+        TimeZoneLog.record()
         let previous = ReadingCache.load()?.current.date
         var offline = false
         var alertSent = false
@@ -96,6 +97,7 @@ enum BackgroundRefresh {
             await SensorReminder.sync(snapshot)
             let history = HistoryStore.load()
             await HealthSync.saveGlucose(history)
+            await HealthSync.loadSleep()
             RangeGoal.record(history, low: snapshot.targetLow, high: snapshot.targetHigh)
         } catch {
             offline = error is URLError

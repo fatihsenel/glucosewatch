@@ -38,8 +38,8 @@ enum AGP {
         let perDay = 24 * 60 / binMinutes
         var groups = [[Double]](repeating: [], count: perDay)
         for r in readings {
-            let c = calendar.dateComponents([.hour, .minute], from: r.date)
-            groups[((c.hour ?? 0) * 60 + (c.minute ?? 0)) / binMinutes].append(r.mgdl)
+            let c = calendar.localClock(r.date)
+            groups[(c.hour * 60 + c.minute) / binMinutes].append(r.mgdl)
         }
         let raw: [[Double]?] = groups.map { values in
             guard values.count >= minimumPerBin else { return nil }
@@ -417,7 +417,7 @@ enum HourGrid {
         for r in readings where r.date >= first && r.date <= now {
             guard let d = calendar.dateComponents([.day], from: first, to: calendar.startOfDay(for: r.date)).day,
                   (0..<days).contains(d) else { continue }
-            let h = calendar.component(.hour, from: r.date)
+            let h = calendar.localClock(r.date).hour
             sums[d][h].0 += r.mgdl
             sums[d][h].1 += 1
         }

@@ -644,4 +644,86 @@ final class Logic20Tests: XCTestCase {
         XCTAssertEqual(list.first?.curve.count, 4, "15 min before to 90 min after")
         XCTAssertNil(list.last?.recovery, "no low near it")
     }
+
+    func testSleepNights() throws {
+        let t = Date(timeIntervalSince1970: 1_800_000_000)
+        func iv(_ a: Double, _ b: Double) -> DateInterval { DateInterval(start: t.addingTimeInterval(a * 3600), end: t.addingTimeInterval(b * 3600)) }
+        // Samples under an hour apart join; a short nap on its own is dropped.
+        let merged = SleepLog.merge([iv(0, 2), iv(2.5, 5), iv(5.2, 7), iv(14, 15)])
+        XCTAssertEqual(merged, [iv(0, 7)])
+        XCTAssertTrue(SleepLog.merge([iv(0, 1), iv(3, 5)]).isEmpty, "two pieces 2 h apart, each too short")
+
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let midnight = cal.startOfDay(for: t)
+        let at = { (h: Double) in midnight.addingTimeInterval(h * 3600) }
+        let sleep = DateInterval(start: at(-0.33), end: at(6.83))   // 23:40–06:50
+        let fixed = DateInterval(start: at(-1), end: at(7))
+        XCTAssertEqual(NightSummary.lastNight(before: at(9), start: 23, end: 7, calendar: cal, sleeps: [sleep]), sleep)
+        XCTAssertEqual(NightSummary.lastNight(before: at(9), start: 23, end: 7, calendar: cal, sleeps: []), fixed)
+        // A daytime sleep doesn't stand in for the night; one not over yet doesn't either.
+        XCTAssertEqual(NightSummary.lastNight(before: at(20), start: 23, end: 7, calendar: cal,
+                                              sleeps: [DateInterval(start: at(12), end: at(16))]), fixed)
+        let late = DateInterval(start: at(1), end: at(9.5))
+        XCTAssertEqual(NightSummary.lastNight(before: at(8), start: 23, end: 7, calendar: cal, sleeps: [late]), fixed)
+        XCTAssertEqual(NightSummary.lastNight(before: at(10), start: 23, end: 7, calendar: cal, sleeps: [late]), late)
+
+        // Night badges judge the sleep: a low after the night hours but while asleep counts.
+        let readings = stride(from: -1.0, to: 9.5, by: 0.25).map {
+            GlucoseReading(mgdl: $0 >= 8 ? 60 : 110, trend: .stable, date: at($0))
+        }
+        let byHours = Badge.nights(readings, low: 70, high: 180, startHour: 23, endHour: 7, now: at(12), calendar: cal)
+        let bySleep = Badge.nights(readings, low: 70, high: 180, startHour: 23, endHour: 7, now: at(12), calendar: cal,
+                                   sleeps: [late])
+        XCTAssertEqual(byHours.map(\.anyLow), [false])
+        XCTAssertEqual(bySleep.map(\.anyLow), [true])
+        XCTAssertEqual(bySleep.first?.start, fixed.start, "keyed by the night, so runs of nights still line up")
+    }
+
+    func testSpokenSummaries() throws {
+        let t = Date(timeIntervalSince1970: 1_800_000_000)
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let midnight = cal.startOfDay(for: t)
+        let now = midnight.addingTimeInterval(10 * 3600)
+        let day = stride(from: 0.0, to: 10, by: 0.25).map { h -> GlucoseReading in
+            GlucoseReading(mgdl: h < 1 ? 60 : h < 3 ? 210 : 120, trend: .stable, date: midnight.addingTimeInterval(h * 3600))
+        }
+        let text = SpokenSummary.day(day, low: 70, high: 180, unit: .mgdl, now: now, calendar: cal)
+        XCTAssertTrue(text.hasPrefix("So far today, you've been in range 70 percent of 10 hours."), text)
+        XCTAssertTrue(text.contains("One low, lowest 60"), text)
+        XCTAssertTrue(text.contains("Highest 210"), text)
+        XCTAssertEqual(SpokenSummary.day(Array(day.prefix(2)), low: 70, high: 180, unit: .mgdl, now: now, calendar: cal),
+                       "There aren't enough readings today yet.")
+
+        let night = DateInterval(start: midnight.addingTimeInterval(-3600), end: midnight.addingTimeInterval(7 * 3600))
+        let readings = stride(from: -1.0, to: 7, by: 0.25).map {
+            GlucoseReading(mgdl: 100 + $0, trend: .stable, date: midnight.addingTimeInterval($0 * 3600))
+        }
+        let report = NightSummary.report(readings, night: night, low: 70, high: 180)
+        let spoken = SpokenSummary.night(report, sleep: true, unit: .mgdl)
+        XCTAssertTrue(spoken.hasPrefix("While you slept, you were in range 100 percent of the time. No lows."), spoken)
+        XCTAssertTrue(SpokenSummary.night(report, sleep: false, unit: .mgdl).hasPrefix("Last night,"))
+        XCTAssertEqual(SpokenSummary.night(nil, sleep: false), "There aren't enough readings from last night.")
+    }
+
+    func testTimeZoneLocalClock() throws {
+        let ny = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let london = try XCTUnwrap(TimeZone(identifier: "Europe/London"))
+        let flight = Date(timeIntervalSince1970: 1_800_000_000)
+        let log = [TimeZoneLog.Change(since: .distantPast, zone: ny), TimeZoneLog.Change(since: flight, zone: london)]
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = london
+        // Before the flight a reading is placed on New York's clock, after it on London's.
+        let before = flight.addingTimeInterval(-86_400)
+        var nyCal = cal; nyCal.timeZone = ny
+        XCTAssertEqual(cal.localClock(before, log: log).hour, nyCal.component(.hour, from: before))
+        XCTAssertEqual(cal.localClock(flight.addingTimeInterval(3600), log: log).hour,
+                       cal.component(.hour, from: flight.addingTimeInterval(3600)))
+        // No travel: the calendar's own zone.
+        XCTAssertNil(TimeZoneLog.zone(at: before, in: [log[0]]))
+        XCTAssertEqual(TimeZoneLog.zoneCount(in: DateInterval(start: before, end: flight.addingTimeInterval(3600)), log: log), 2)
+        XCTAssertEqual(TimeZoneLog.zoneCount(in: DateInterval(start: flight, end: flight.addingTimeInterval(3600)), log: log), 1)
+        XCTAssertEqual(TimeZoneLog.zoneCount(in: DateInterval(start: before, end: flight), log: [log[0]]), 1)
+    }
 }

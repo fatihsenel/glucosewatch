@@ -233,6 +233,12 @@ enum UserSettings {
         set { defaults.set(newValue, forKey: "healthWorkouts") }
     }
 
+    /// Nights follow the sleep recorded in Health instead of fixed hours.
+    static var healthSleep: Bool {
+        get { bool("healthSleep", default: false) }
+        set { defaults.set(newValue, forKey: "healthSleep") }
+    }
+
     /// Separate low/high alert limits during the night hours.
     static var nightLimitsEnabled: Bool {
         get { bool("nightLimitsEnabled", default: false) }

@@ -10,6 +10,7 @@ enum HealthSync {
     private static let glucoseType = HKQuantityType(.bloodGlucose)
     private static let carbsType = HKQuantityType(.dietaryCarbohydrates)
     private static let insulinType = HKQuantityType(.insulinDelivery)
+    private static let sleepType = HKCategoryType(.sleepAnalysis)
     private static let mgdl = HKUnit.gramUnit(with: .milli).unitDivided(by: .literUnit(with: .deci))
 
     private static let glucoseWatermarkKey = "health.glucoseWatermark"
@@ -20,7 +21,7 @@ enum HealthSync {
         guard isAvailable else { return }
         try? await store.requestAuthorization(
             toShare: [glucoseType, carbsType, insulinType],
-            read: [glucoseType, HKObjectType.workoutType()]
+            read: [glucoseType, HKObjectType.workoutType(), sleepType]
         )
     }
 
@@ -158,7 +159,35 @@ enum HealthSync {
         }
     }
 
+    // MARK: Sleep
+
+    /// Reads asleep time from Health (any source: the watch's own sleep
+    /// tracking or a sleep app) and saves the main sleeps. The first read
+    /// goes back 60 days for the night badges; later ones re-read 3 days.
+    static func loadSleep(now: Date = .now) async {
+        guard UserSettings.healthSleep, isAvailable else { return }
+        let firstDone = AppGroup.defaults.bool(forKey: sleepLoadedKey)
+        let window = DateInterval(start: now.addingTimeInterval(-(firstDone ? 3 : 60) * 86_400), end: now)
+        let predicate = HKQuery.predicateForSamples(withStart: window.start, end: nil)
+        let descriptor = HKSampleQueryDescriptor(
+            predicates: [.categorySample(type: sleepType, predicate: predicate)],
+            sortDescriptors: [SortDescriptor(\.startDate)]
+        )
+        guard let samples = try? await descriptor.result(for: store) else { return }
+        let asleep = samples
+            .filter { HKCategoryValueSleepAnalysis.allAsleepValues.map(\.rawValue).contains($0.value) }
+            .map { DateInterval(start: $0.startDate, end: max($0.startDate, $0.endDate)) }
+        // A sleep that began before the window is cut by the query; keep the saved one.
+        let sleeps = SleepLog.merge(asleep).filter { $0.start > window.start.addingTimeInterval(SleepLog.joinGap) }
+        SleepLog.store(sleeps, window: DateInterval(start: window.start.addingTimeInterval(SleepLog.joinGap), end: now), now: now)
+        AppGroup.defaults.set(true, forKey: sleepLoadedKey)
+    }
+
+    private static let sleepLoadedKey = "health.sleepLoaded"
+
     static func reset() {
+        SleepLog.reset()
+        AppGroup.defaults.removeObject(forKey: sleepLoadedKey)
         [glucoseWatermarkKey, workoutWatermarkKey, importedKey].forEach { AppGroup.defaults.removeObject(forKey: $0) }
     }
 }

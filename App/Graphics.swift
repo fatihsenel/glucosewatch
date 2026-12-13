@@ -1005,10 +1005,9 @@ struct NightSkyView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let (startHour, endHour) = NightSummary.hours
         Group {
             if let snapshot = store.snapshot,
-               let night = NightSummary.lastNight(before: .now, start: startHour, end: endHour),
+               let night = NightSummary.lastNight(),
                let report = NightSummary.report(store.timeline, night: night,
                                                 low: snapshot.targetLow, high: snapshot.targetHigh) {
                 content(report, night: night, low: snapshot.targetLow, high: snapshot.targetHigh)

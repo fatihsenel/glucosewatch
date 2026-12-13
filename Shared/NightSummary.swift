@@ -2,7 +2,8 @@ import Foundation
 import UserNotifications
 
 /// How the last night went: time in range, lowest value, lows and stability.
-/// The night is the quiet hours when they're on, otherwise 23:00–07:00.
+/// The night is the quiet hours when they're on, otherwise 23:00–07:00; with
+/// sleep from Health on, the sleep that matches it instead.
 struct NightReport: Equatable, Sendable {
     let start: Date
     let end: Date
@@ -40,9 +41,25 @@ enum NightSummary {
         return (defaultStart, defaultEnd)
     }
 
-    /// The last night that has ended by `now`.
+    /// The last night that has ended by `now`: the matching sleep from
+    /// `sleeps` when there is one, otherwise the fixed hours.
     static func lastNight(before now: Date, start: Int, end: Int,
-                          calendar: Calendar = .current) -> DateInterval? {
+                          calendar: Calendar = .current, sleeps: [DateInterval] = []) -> DateInterval? {
+        guard let fixed = fixedNight(before: now, start: start, end: end, calendar: calendar) else { return nil }
+        return SleepLog.match(fixed, in: sleeps, now: now) ?? fixed
+    }
+
+    /// Last night for the app: the night hours, or the sleep from Health.
+    static func lastNight(before now: Date = .now) -> DateInterval? {
+        let (start, end) = hours
+        return lastNight(before: now, start: start, end: end, sleeps: SleepLog.sleeps)
+    }
+
+    /// True when the night came from Health rather than the fixed hours.
+    static func isSleep(_ night: DateInterval) -> Bool { SleepLog.sleeps.contains(night) }
+
+    private static func fixedNight(before now: Date, start: Int, end: Int,
+                                   calendar: Calendar) -> DateInterval? {
         guard start != end,
               var endDate = calendar.date(bySettingHour: end, minute: 0, second: 0, of: now) else { return nil }
         if endDate > now {
@@ -77,7 +94,7 @@ enum NightSummary {
     }
 
     static func text(_ r: NightReport, unit: GlucoseUnit) -> (title: String, body: String) {
-        let title = "Last night · \(Int((r.inRange * 100).rounded()))% in range"
+        let title = "\(isSleep(.init(start: r.start, end: r.end)) ? "Your sleep" : "Last night") · \(Int((r.inRange * 100).rounded()))% in range"
         let time = { (d: Date) in d.formatted(date: .omitted, time: .shortened) }
         var parts = ["Avg \(unit.format(r.average)) \(unit.label)"]
         if r.lowEpisodes.isEmpty {
@@ -95,8 +112,7 @@ enum NightSummary {
     /// Posts last night's summary once, in the hours after the night ends.
     static func postIfDue(now: Date = .now) async {
         guard UserSettings.nightSummaryEnabled else { return }
-        let (start, end) = hours
-        guard let night = lastNight(before: now, start: start, end: end),
+        guard let night = lastNight(before: now),
               now.timeIntervalSince(night.end) < sendWithin else { return }
         let nightKey = night.end.formatted(.iso8601.year().month().day())
         guard AppGroup.defaults.string(forKey: sentKey) != nightKey,

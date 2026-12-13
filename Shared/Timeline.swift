@@ -111,8 +111,8 @@ enum MorningCard {
 
     /// The night to show, if it's due and wasn't shown already.
     static func due(now: Date, start: Int, end: Int, lastShown: String?,
-                    calendar: Calendar = .current) -> DateInterval? {
-        guard let night = NightSummary.lastNight(before: now, start: start, end: end, calendar: calendar),
+                    calendar: Calendar = .current, sleeps: [DateInterval] = []) -> DateInterval? {
+        guard let night = NightSummary.lastNight(before: now, start: start, end: end, calendar: calendar, sleeps: sleeps),
               now.timeIntervalSince(night.end) < showWithin,
               lastShown != key(night, calendar: calendar) else { return nil }
         return night
@@ -403,8 +403,8 @@ enum TypicalBand {
         let bins: [Int: ClosedRange<Double>]
 
         func range(at date: Date, calendar: Calendar = .current) -> ClosedRange<Double>? {
-            let c = calendar.dateComponents([.hour, .minute], from: date)
-            return bins[((c.hour ?? 0) * 60 + (c.minute ?? 0)) / AGP.binMinutes]
+            let c = calendar.localClock(date)
+            return bins[(c.hour * 60 + c.minute) / AGP.binMinutes]
         }
 
         /// Points every `step` from `from` to `to`, skipping hours with no usual.

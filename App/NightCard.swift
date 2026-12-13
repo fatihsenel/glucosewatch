@@ -6,9 +6,8 @@ struct NightCard: View {
     @EnvironmentObject private var store: GlucoseStore
 
     var body: some View {
-        let (start, end) = NightSummary.hours
         if let snapshot = store.snapshot,
-           let night = NightSummary.lastNight(before: .now, start: start, end: end) {
+           let night = NightSummary.lastNight() {
             let report = NightSummary.report(store.timeline, night: night,
                                              low: snapshot.targetLow, high: snapshot.targetHigh)
             content(report, night: night, low: snapshot.targetLow, high: snapshot.targetHigh)
@@ -22,7 +21,7 @@ struct NightCard: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 4) {
                 Image(systemName: "moon.stars.fill").foregroundStyle(.indigo)
-                Text("Last night")
+                Text(NightSummary.isSleep(night) ? "Your sleep" : "Last night")
                     .scaledFont(size: 13, weight: .bold, design: .rounded)
                     .lineLimit(1)
                     .layoutPriority(1)

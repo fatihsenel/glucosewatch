@@ -106,18 +106,23 @@ enum Badge: String, CaseIterable, Sendable {
     /// Whole nights from `startHour` to `endHour`, oldest first. A night counts
     /// once it's over and has as large a share of its quarter-hours as a whole day needs.
     static func nights(_ slots: [GlucoseReading], low: Double, high: Double, startHour: Int, endHour: Int,
-                       now: Date, calendar: Calendar = .current) -> [Night] {
+                       now: Date, calendar: Calendar = .current, sleeps: [DateInterval] = []) -> [Night] {
         guard startHour != endHour, let first = slots.map(\.date).min() else { return [] }
         let hours = (endHour - startHour + 24) % 24
         let needed = Int((Double(hours * 4) * Double(fullDay) / 96).rounded(.up))
         var result: [Night] = []
         var day = calendar.startOfDay(for: first)
         while day <= now {
-            if let end = calendar.date(bySettingHour: endHour, minute: 0, second: 0, of: day),
-               let start = calendar.date(byAdding: .hour, value: -hours, to: end), end <= now {
+            if let fixedEnd = calendar.date(bySettingHour: endHour, minute: 0, second: 0, of: day),
+               let fixedStart = calendar.date(byAdding: .hour, value: -hours, to: fixedEnd), fixedEnd <= now {
+                // The sleep from Health when one matches; the badge needs as
+                // much of it covered as of the fixed night.
+                let sleep = SleepLog.match(DateInterval(start: fixedStart, end: fixedEnd), in: sleeps, now: now)
+                let start = sleep?.start ?? fixedStart, end = sleep?.end ?? fixedEnd
+                let wanted = sleep.map { Int(($0.duration / 900 * Double(fullDay) / 96).rounded(.up)) } ?? needed
                 let values = slots.filter { $0.date >= start && $0.date < end }.map(\.mgdl)
-                if values.count >= needed {
-                    result.append(Night(start: start, allInRange: values.allSatisfy { $0 >= low && $0 <= high },
+                if values.count >= wanted {
+                    result.append(Night(start: fixedStart, allInRange: values.allSatisfy { $0 >= low && $0 <= high },
                                         anyLow: values.contains { $0 < low }))
                 }
             }

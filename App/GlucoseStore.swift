@@ -219,6 +219,9 @@ final class GlucoseStore: ObservableObject {
     @Published var healthWorkouts = UserSettings.healthWorkouts {
         didSet { UserSettings.healthWorkouts = healthWorkouts; healthToggled(healthWorkouts) }
     }
+    @Published var healthSleep = UserSettings.healthSleep {
+        didSet { UserSettings.healthSleep = healthSleep; healthToggled(healthSleep) }
+    }
     /// Glucose samples in Health today, for the Settings readout.
     @Published private(set) var healthGlucoseToday: Int?
 
@@ -232,6 +235,7 @@ final class GlucoseStore: ObservableObject {
 
     func syncHealth() async {
         await HealthSync.saveGlucose(timeline)
+        await HealthSync.loadSleep()
         let workouts = await HealthSync.newWorkouts()
         if !workouts.isEmpty {
             let known = Set(events.map(\.id))
@@ -347,6 +351,7 @@ final class GlucoseStore: ObservableObject {
 
     /// `force`: the user asked (a tap), so skip any back-off wait.
     func refresh(force: Bool = false) async {
+        TimeZoneLog.record()
         guard isSignedIn, !isLoading else { return }
         isLoading = true
         defer {

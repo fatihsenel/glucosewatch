@@ -129,6 +129,39 @@ struct LogCarbsIntent: AppIntent {
     }
 }
 
+/// "How was my night?": time in range, lows and average for last night, or
+/// for the sleep recorded in Health when that's turned on.
+struct NightSummaryIntent: AppIntent {
+    static let title: LocalizedStringResource = "How Was My Night"
+    static let description = IntentDescription("Says how last night went: time in range, lows and the average.")
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard let snapshot = ReadingCache.load() else {
+            return .result(dialog: "Open Glucose on your watch and sign in first.")
+        }
+        guard let night = NightSummary.lastNight() else {
+            return .result(dialog: "There aren't enough readings from last night.")
+        }
+        let report = NightSummary.report(HistoryStore.load(), night: night,
+                                         low: snapshot.targetLow, high: snapshot.targetHigh)
+        return .result(dialog: IntentDialog(stringLiteral: SpokenSummary.night(report, sleep: NightSummary.isSleep(night))))
+    }
+}
+
+/// "How's my day going?": today since midnight.
+struct DaySummaryIntent: AppIntent {
+    static let title: LocalizedStringResource = "How's My Day"
+    static let description = IntentDescription("Says how today is going so far: time in range, lows, the highest reading and the average.")
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard let snapshot = ReadingCache.load() else {
+            return .result(dialog: "Open Glucose on your watch and sign in first.")
+        }
+        return .result(dialog: IntentDialog(stringLiteral: SpokenSummary.day(
+            HistoryStore.load(), low: snapshot.targetLow, high: snapshot.targetHigh)))
+    }
+}
+
 struct GlucoseShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: GlucoseNowIntent(), phrases: [
@@ -143,6 +176,14 @@ struct GlucoseShortcuts: AppShortcutsProvider {
         AppShortcut(intent: LogCarbsIntent(), phrases: [
             "Log carbs in \(.applicationName)",
         ], shortTitle: "Log Carbs", systemImageName: "fork.knife")
+        AppShortcut(intent: NightSummaryIntent(), phrases: [
+            "How was my night in \(.applicationName)",
+            "\(.applicationName) last night",
+        ], shortTitle: "Last Night", systemImageName: "moon.stars.fill")
+        AppShortcut(intent: DaySummaryIntent(), phrases: [
+            "How's my day in \(.applicationName)",
+            "\(.applicationName) today",
+        ], shortTitle: "Today", systemImageName: "sun.max.fill")
     }
 }
 

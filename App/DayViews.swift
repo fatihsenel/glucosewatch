@@ -1254,11 +1254,13 @@ struct BadgesCard: View {
         let recent = store.history
         let low = snapshot.targetLow, high = snapshot.targetHigh
         let (startHour, endHour) = NightSummary.hours
+        let sleeps = SleepLog.sleeps
         var result = await Task.detached {
             let slots = HistoryStore.slots(days: HistoryStore.archiveDays, recent: recent)
             return Badge.earned(Badge.days(slots, low: low, high: high, now: .now),
                                 nights: Badge.nights(slots, low: low, high: high,
-                                                     startHour: startHour, endHour: endHour, now: .now))
+                                                     startHour: startHour, endHour: endHour, now: .now,
+                                                     sleeps: sleeps))
         }.value
         #if DEBUG
         // BADGES_DEMO=n marks the first n badges earned, to see the medals.

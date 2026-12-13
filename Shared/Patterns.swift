@@ -54,7 +54,7 @@ enum Patterns {
         // Lows by time of day and by weekday.
         let lows = GlucoseStats.lowEpisodes(slots, low: low)
         if lows.count >= minimumLows {
-            let byPart = Dictionary(grouping: lows) { DayPart(hour: calendar.component(.hour, from: $0)) }
+            let byPart = Dictionary(grouping: lows) { DayPart(hour: calendar.localClock($0).hour) }
             if let (part, list) = byPart.max(by: { $0.value.count < $1.value.count }),
                list.count >= minimumLows, Double(list.count) / Double(lows.count) >= clusterShare {
                 findings.append(PatternFinding(
@@ -74,7 +74,7 @@ enum Patterns {
 
         // Highs by time of day: the share of each part's readings above range.
         let overallHigh = Double(slots.filter { $0.mgdl > high }.count) / Double(slots.count)
-        let partSlots = Dictionary(grouping: slots) { DayPart(hour: calendar.component(.hour, from: $0.date)) }
+        let partSlots = Dictionary(grouping: slots) { DayPart(hour: calendar.localClock($0.date).hour) }
         let partHigh = partSlots.compactMapValues { list -> Double? in
             // At least 3 days' worth of that part (24 slots per part per day).
             list.count >= 3 * 24 ? Double(list.filter { $0.mgdl > high }.count) / Double(list.count) : nil
@@ -90,8 +90,8 @@ enum Patterns {
         // Late meals vs earlier meals.
         let responses = MealResponse.all(events: events.filter { $0.date > since }, readings: readings, now: now)
             .filter { $0.status != .inProgress }
-        let late = responses.filter { calendar.component(.hour, from: $0.meal.date) >= lateMealHour }
-        let early = responses.filter { calendar.component(.hour, from: $0.meal.date) < lateMealHour }
+        let late = responses.filter { calendar.localClock($0.meal.date).hour >= lateMealHour }
+        let early = responses.filter { calendar.localClock($0.meal.date).hour < lateMealHour }
         if late.count >= minimumMeals, early.count >= minimumMeals {
             let lateRise = late.map(\.rise).reduce(0, +) / Double(late.count)
             let earlyRise = early.map(\.rise).reduce(0, +) / Double(early.count)
