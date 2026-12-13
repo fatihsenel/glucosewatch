@@ -4,6 +4,11 @@ import Foundation
 struct FollowedPerson: Codable, Equatable, Identifiable, Sendable {
     let id: String
     let name: String
+    /// Their latest reading, from the same LibreLinkUp call that lists them.
+    var reading: GlucoseReading? = nil
+    /// Their account's target range.
+    var low: Double? = nil
+    var high: Double? = nil
 }
 
 /// Who the account follows, and which of them the app shows. LibreLinkUp
@@ -35,6 +40,14 @@ enum Following {
     /// The saved choice if it's still followed, else the first.
     static func pick(_ ids: [String], saved: String?) -> String? {
         ids.first { $0 == saved } ?? ids.first
+    }
+
+    /// Initials for the watch face, only when following more than one person
+    /// (with one, whose reading it is goes without saying). "Sam Taylor" → "ST".
+    static func badge(name: String, followed: Int) -> String? {
+        guard followed > 1 else { return nil }
+        let letters = name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
+        return letters.isEmpty ? nil : letters
     }
 
     /// A name for the list: the account can return people without one.

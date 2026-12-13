@@ -50,6 +50,8 @@ struct StatsPage: View {
                     .cardTop()
                 LowFreeCard()
                     .cardTop()
+                LowHistoryCard()
+                    .cardTop()
                 BadgesCard()
                     .cardTop()
                 WeatherCard()

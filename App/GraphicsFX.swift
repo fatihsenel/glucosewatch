@@ -884,3 +884,95 @@ private struct SensorDays: View {
         .accessibilityHidden(true)
     }
 }
+
+// MARK: - Low treatment history
+
+/// Stats card: lows treated over the last 7 days as dots per day, with the
+/// carbs usually taken and how long getting back above the low limit took.
+/// Only for people who have used Treat low.
+struct LowHistoryCard: View {
+    @EnvironmentObject private var store: GlucoseStore
+    @Environment(\.statsVisible) private var visible
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
+
+    var body: some View {
+        if let snapshot = store.snapshot,
+           let summary = LowHistory.summary(events: store.events, readings: store.timeline, low: snapshot.targetLow) {
+            let red = GlucoseRange.low.color
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Lows treated · 7 days")
+                    .scaledFont(size: 10, weight: .semibold, design: .rounded)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                HStack(alignment: .bottom, spacing: 10) {
+                    dots(summary.perDay, color: red)
+                        .frame(width: 60, height: 42)
+                    Text(summary.count == 0 ? "None" : "\(summary.count)")
+                        .scaledFont(size: 24, weight: .heavy, design: .rounded)
+                        .foregroundStyle(summary.count == 0 ? AnyShapeStyle(GlucoseRange.inRange.color.gradient)
+                                                            : AnyShapeStyle(red.gradient))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Spacer(minLength: 0)
+                }
+                if let detail = detail(summary) {
+                    Text(detail)
+                        .scaledFont(size: 10)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(8)
+            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+            .playWhenSeen(pageVisible: visible) {
+                guard !shown else { return }
+                if reduceMotion { shown = true } else { withAnimation(.spring(response: 0.5, dampingFraction: 0.7)) { shown = true } }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Lows treated in the last 7 days")
+            .accessibilityValue(summary.count == 0 ? "none" : "\(summary.count)" + (detail(summary).map { ", \($0)" } ?? ""))
+        }
+    }
+
+    /// "Usually 15 g · back in ~12 min", from what's known.
+    private func detail(_ s: LowHistory.Summary) -> String? {
+        guard s.count > 0 else { return nil }
+        var parts: [String] = []
+        if let carbs = s.typicalCarbs { parts.append("Usually \(Int(carbs.rounded())) g") }
+        if let rec = s.typicalRecovery {
+            parts.append("\(parts.isEmpty ? "Back" : "back") in ~\(max(1, Int((rec / 60).rounded()))) min")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// One column per day, today on the right: a dot per treatment, stacked
+    /// from the bottom (four at most, then a plus), on a faint baseline.
+    private func dots(_ perDay: [Int], color: Color) -> some View {
+        HStack(alignment: .bottom, spacing: 2) {
+            ForEach(Array(perDay.enumerated()), id: \.offset) { day, count in
+                VStack(spacing: 2) {
+                    Spacer(minLength: 0)
+                    if count > 4 {
+                        Image(systemName: "plus")
+                            .font(.system(size: 5, weight: .black))
+                            .foregroundStyle(color)
+                    }
+                    ForEach(0..<min(count, 4), id: \.self) { i in
+                        Circle().fill(color.gradient)
+                            .frame(width: 6, height: 6)
+                            .scaleEffect(shown ? 1 : 0.01)
+                            .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.55)
+                                .delay(Double(day) * 0.05 + Double(i) * 0.04), value: shown)
+                    }
+                    Capsule()
+                        .fill(day == perDay.count - 1 ? Color.white.opacity(0.6) : Color.white.opacity(0.18))
+                        .frame(height: 2)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+}

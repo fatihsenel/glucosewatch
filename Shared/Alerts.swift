@@ -240,6 +240,19 @@ enum LowPrediction {
         let minutes = (current.mgdl - low) / -slope
         return minutes <= (exercise ? exerciseHorizon : horizon) ? max(1, Int(minutes.rounded())) : nil
     }
+
+    /// A rise at least this fast (mg/dL per minute) counts toward a high.
+    static let minimumRise = 1.0
+
+    /// Minutes until the projected value crosses `high`, if that's within the
+    /// horizon: the same slope as the low warning, the other way.
+    static func minutesToHigh(current: GlucoseReading, recent: [GlucoseReading], high: Double) -> Int? {
+        guard current.mgdl <= high,
+              let slope = slope(current: current, recent: recent),
+              slope >= minimumRise else { return nil }
+        let minutes = (high - current.mgdl) / slope
+        return minutes <= horizon ? max(1, Int(minutes.rounded())) : nil
+    }
 }
 
 /// Where glucose is heading over the next half hour, drawn on the chart as a

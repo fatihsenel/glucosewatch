@@ -851,13 +851,13 @@ struct SettingsView: View {
 
 /// Everyone the account follows; tapping another shows them. Each person's
 /// history, logged events and goals are kept on the watch.
-private struct FollowingView: View {
+struct FollowingView: View {
     @EnvironmentObject private var store: GlucoseStore
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         SettingsDetail(title: "Following", icon: "person.2.fill", color: .teal) {
-            SettingsCard(title: "Show readings for") {
+            SettingsCard(title: "Everyone you follow") {
                 ForEach(store.followed) { person in
                     let chosen = person.id == store.followedId
                     Button {
@@ -865,33 +865,114 @@ private struct FollowingView: View {
                         dismiss()
                         Task { await store.follow(person.id) }
                     } label: {
-                        HStack(spacing: 8) {
-                            ZStack {
-                                Circle().fill(chosen ? AnyShapeStyle(GlucoseRange.inRange.color.gradient)
-                                                     : AnyShapeStyle(.white.opacity(0.15)))
-                                Text(Self.initials(person.name))
-                                    .scaledFont(size: 11, weight: .bold, design: .rounded)
-                                    .foregroundStyle(chosen ? .black : .white)
+                        // Value beside the name when both fit on one line;
+                        // under it on small watches and large text.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) {
+                                avatar(person, chosen: chosen)
+                                VStack(alignment: .leading, spacing: 0) {
+                                    name(person, chosen: chosen).lineLimit(1)
+                                    if let reading = latest(person) {
+                                        ViewThatFits(in: .horizontal) {
+                                            status(reading, chosen: chosen, full: true)
+                                            status(reading, chosen: chosen, full: false)
+                                        }
+                                    }
+                                }
+                                Spacer(minLength: 6)
+                                if let reading = latest(person) {
+                                    value(reading, person: person)
+                                } else if chosen {
+                                    checkmark
+                                }
                             }
-                            .frame(width: 28, height: 28)
-                            Text(person.name)
-                                .scaledFont(size: 14, weight: chosen ? .semibold : .regular)
-                                .lineLimit(2)
-                            Spacer(minLength: 0)
-                            if chosen {
-                                Image(systemName: "checkmark")
-                                    .scaledFont(size: 13, weight: .bold)
-                                    .foregroundStyle(GlucoseRange.inRange.color)
+                            HStack(alignment: .top, spacing: 8) {
+                                avatar(person, chosen: chosen)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    name(person, chosen: chosen).lineLimit(2)
+                                    if let reading = latest(person) {
+                                        value(reading, person: person)
+                                        status(reading, chosen: chosen, full: false)
+                                    } else if chosen {
+                                        checkmark
+                                    }
+                                }
+                                Spacer(minLength: 0)
                             }
                         }
+                        .padding(.vertical, 2)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(chosen ? .isSelected : [])
                 }
                 SettingsNote("Each person keeps their own data. History, logged meals and insulin, and goals stay on this watch, so switching back picks up where you left off. A low treatment in progress and sensor reminders stop on switching.")
             }
         }
+    }
+
+    private var now: Date { .now }
+
+    private func avatar(_ person: FollowedPerson, chosen: Bool) -> some View {
+        ZStack {
+            Circle().fill(chosen ? AnyShapeStyle(GlucoseRange.inRange.color.gradient)
+                                 : AnyShapeStyle(.white.opacity(0.15)))
+            Text(Self.initials(person.name))
+                .scaledFont(size: 11, weight: .bold, design: .rounded)
+                .foregroundStyle(chosen ? .black : .white)
+        }
+        .frame(width: 28, height: 28)
+    }
+
+    private func name(_ person: FollowedPerson, chosen: Bool) -> some View {
+        Text(person.name)
+            .scaledFont(size: 14, weight: chosen ? .semibold : .regular)
+    }
+
+    /// "Showing · 3m ago" for the person on the watch face, the age for others.
+    private func status(_ reading: GlucoseReading, chosen: Bool, full: Bool) -> some View {
+        let age = ReadingAge.short(now.timeIntervalSince(reading.date))
+        return Text(chosen ? (full ? "Showing · \(age)" : "Showing") : age)
+            .scaledFont(size: 10)
+            .foregroundStyle(chosen ? AnyShapeStyle(GlucoseRange.inRange.color) : AnyShapeStyle(.secondary))
+            .lineLimit(1)
+    }
+
+    private var checkmark: some View {
+        Image(systemName: "checkmark")
+            .scaledFont(size: 13, weight: .bold)
+            .foregroundStyle(GlucoseRange.inRange.color)
+    }
+
+    /// The person shown has the freshest reading in the snapshot; the others
+    /// come from the list LibreLinkUp sent with it.
+    private func latest(_ person: FollowedPerson) -> GlucoseReading? {
+        if person.id == store.followedId, let current = store.snapshot?.current { return current }
+        return person.reading
+    }
+
+    /// Value and arrow in the colour of their range; grey once the reading is old.
+    private func value(_ reading: GlucoseReading, person: FollowedPerson) -> some View {
+        let low = store.customRangeEnabled ? store.customLow : person.low ?? 70
+        let high = store.customRangeEnabled ? store.customHigh : person.high ?? 180
+        let stale = now.timeIntervalSince(reading.date) > GlucoseSnapshot.staleAfter
+        let color = stale ? Color.gray : GlucoseRange(reading.mgdl, low: low, high: high).color
+        return HStack(spacing: 2) {
+            Text(store.unit.format(reading.mgdl))
+                .scaledFont(size: 17, weight: .heavy, design: .rounded)
+                .monospacedDigit()
+            if !stale && reading.trend != .unknown {
+                Image(systemName: "arrow.right")
+                    .scaledFont(size: 11, weight: .bold)
+                    .rotationEffect(reading.trend.angle)
+            }
+        }
+        .lineLimit(1)
+        .fixedSize()
+        .layoutPriority(1)
+        .foregroundStyle(color)
+        .strikethrough(stale, color: .gray)
     }
 
     private static func initials(_ name: String) -> String {

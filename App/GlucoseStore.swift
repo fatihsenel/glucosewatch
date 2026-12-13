@@ -510,6 +510,13 @@ final class GlucoseStore: ObservableObject {
                                           exercise: LowRisk.at(snapshot.current.date, events: events).sensitive)
     }
 
+    /// Minutes until a predicted high, for the banner on the main page.
+    var minutesToHigh: Int? {
+        guard let snapshot, !snapshot.isStale() else { return nil }
+        return LowPrediction.minutesToHigh(current: snapshot.current, recent: history,
+                                           high: AlertLimits.limits(snapshot, at: snapshot.current.date).high)
+    }
+
     /// Logged or imported exercise is making low prediction more sensitive right now.
     var exerciseActive: Bool {
         guard let snapshot, !snapshot.isStale() else { return false }
@@ -524,6 +531,17 @@ final class GlucoseStore: ObservableObject {
     /// Does nothing if already signed in with that email.
     func signInFromEnvironmentIfNeeded() async {
         let env = ProcessInfo.processInfo.environment
+        // LOWS_DEMO=1: a week of sample low treatments, for the Stats card.
+        if env["LOWS_DEMO"] == "1" {
+            let day = 86_400.0
+            let samples: [(TimeInterval, Double)] = [(-6 * day + 3600, 15), (-4 * day, 20), (-4 * day + 7200, 15),
+                                                     (-2 * day, 15), (-3 * 3600, 15), (-50 * 60, 10)]
+            var kept = events.filter { $0.text != LowTreatment.eventText }
+            kept += samples.map { LoggedEvent(date: .now.addingTimeInterval($0.0), kind: .meal, amount: $0.1,
+                                              text: LowTreatment.eventText) }
+            events = kept.sorted { $0.date < $1.date }
+            EventStore.save(events)
+        }
         guard let email = env["LLU_EMAIL"], !email.isEmpty,
               let password = env["LLU_PASSWORD"], !password.isEmpty,
               !(isSignedIn && CredentialStore.credentials?.email == email) else { return }

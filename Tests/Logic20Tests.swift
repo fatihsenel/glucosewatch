@@ -422,4 +422,73 @@ final class Logic20Tests: XCTestCase {
         XCTAssertFalse(PersonData.hasStash("alex", root: root, defaults: defaults))
         XCTAssertEqual(PersonData.folderName("a/b:c-1"), "a_b_c-1")
     }
+
+    func testMinutesToHigh() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func c(_ v: Double, _ t: Trend) -> GlucoseReading { GlucoseReading(mgdl: v, trend: t, date: now) }
+        // With no recent readings the sensor arrow gives the rate (rising = 1.5 per min).
+        XCTAssertEqual(LowPrediction.minutesToHigh(current: c(160, .rising), recent: [], high: 180), 13)
+        XCTAssertEqual(LowPrediction.minutesToHigh(current: c(150, .rising), recent: [], high: 180), 20)
+        XCTAssertEqual(LowPrediction.minutesToHigh(current: c(175, .risingFast), recent: [], high: 180), 2)
+        // Too far off, not rising, or already high: no warning.
+        XCTAssertNil(LowPrediction.minutesToHigh(current: c(140, .rising), recent: [], high: 180))
+        XCTAssertNil(LowPrediction.minutesToHigh(current: c(170, .stable), recent: [], high: 180))
+        XCTAssertNil(LowPrediction.minutesToHigh(current: c(190, .risingFast), recent: [], high: 180))
+        // Fitted from readings: +2 per minute over the last 15 min.
+        let recent = stride(from: 15.0, through: 1, by: -1).map {
+            GlucoseReading(mgdl: 150 - 2 * $0, trend: .unknown, date: now.addingTimeInterval(-$0 * 60))
+        }
+        XCTAssertEqual(LowPrediction.minutesToHigh(current: c(150, .unknown), recent: recent, high: 180), 15)
+    }
+
+    func testFollowingBadge() {
+        XCTAssertNil(Following.badge(name: "Sam Taylor", followed: 1))
+        XCTAssertEqual(Following.badge(name: "Sam Taylor", followed: 2), "ST")
+        XCTAssertEqual(Following.badge(name: "ada lovelace byron", followed: 3), "AL")
+        XCTAssertEqual(Following.badge(name: "Mia", followed: 2), "M")
+        XCTAssertNil(Following.badge(name: "  ", followed: 2))
+    }
+
+    func testLowHistory() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let now = Date(timeIntervalSince1970: 1_800_000_000) // a Friday, 08:00 UTC
+        let day = 86_400.0
+        func treat(_ ago: TimeInterval, _ g: Double?) -> LoggedEvent {
+            LoggedEvent(date: now.addingTimeInterval(-ago), kind: .meal, amount: g, text: LowTreatment.eventText)
+        }
+        func r(_ ago: TimeInterval, _ v: Double) -> GlucoseReading {
+            GlucoseReading(mgdl: v, trend: .stable, date: now.addingTimeInterval(-ago))
+        }
+        // Never treated: no card.
+        XCTAssertNil(LowHistory.summary(events: [LoggedEvent(date: now, kind: .meal, amount: 40)], readings: [],
+                                        low: 70, now: now, calendar: cal))
+        // Treated only longer ago: the card says none this week.
+        let old = LowHistory.summary(events: [treat(20 * day, 15)], readings: [], low: 70, now: now, calendar: cal)
+        XCTAssertEqual(old?.count, 0)
+        XCTAssertEqual(old?.perDay, [0, 0, 0, 0, 0, 0, 0])
+        XCTAssertNil(old?.typicalCarbs)
+
+        let events = [treat(6 * day, 20), treat(3600, 15), treat(2 * 3600, 15), treat(7 * day + 3600, 30),
+                      LoggedEvent(date: now.addingTimeInterval(-1800), kind: .meal, amount: 60), treat(-600, 15)]
+        let readings = [r(3600 - 300, 62), r(3600 - 900, 74),             // first: back above 70 after 15 min
+                        r(2 * 3600 - 120, 65), r(2 * 3600 - 600, 71),     // second: 10 min
+                        r(6 * day - 300, 80)]                              // third: never seen low, not timed
+        let s = try XCTUnwrap(LowHistory.summary(events: events, readings: readings, low: 70, now: now, calendar: cal))
+        // Six days ago up to now; the 7-day-old one, the plain meal and the future one don't count.
+        XCTAssertEqual(s.count, 3)
+        XCTAssertEqual(s.perDay, [1, 0, 0, 0, 0, 0, 2])
+        XCTAssertEqual(s.typicalCarbs, 15)
+        XCTAssertEqual(s.typicalRecovery, 12.5 * 60)
+        // A treatment with no reading back above the limit within 2 h has no recovery time.
+        let none = LowHistory.summary(events: [treat(3600, 20)], readings: [r(3500, 60), r(3600 - 3 * 3600, 90)],
+                                      low: 70, now: now, calendar: cal)
+        XCTAssertNil(none?.typicalRecovery)
+        // Above the limit a minute after treating, but low again 5 min later: timed from that low.
+        let dip = LowHistory.summary(events: [treat(3600, 15)],
+                                     readings: [r(3600 + 120, 64), r(3600 - 60, 71), r(3600 - 300, 66), r(3600 - 1200, 75)],
+                                     low: 70, now: now, calendar: cal)
+        XCTAssertEqual(dip?.typicalRecovery, 20 * 60)
+        XCTAssertEqual(LowHistory.median([3, 1, 2, 10]), 2.5)
+    }
 }

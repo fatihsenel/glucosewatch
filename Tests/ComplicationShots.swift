@@ -34,8 +34,10 @@ final class ComplicationShots: XCTestCase {
 
         // stale: no reading for 25 min (the outage age counts up); night: the red look.
         for (label, value, age) in [("normal", 120.0, 0.0), ("low", 62.0, 0), ("high", 245.0, 0),
-                                    ("stale", 120.0, 25 * 60), ("night", 120.0, 0)] {
-            let entry = provider.entry(at: .now.addingTimeInterval(age), snapshot: pinned(base, to: value), closeWatchEndsAt: nil)
+                                    ("stale", 120.0, 25 * 60), ("night", 120.0, 0), ("following", 120.0, 0)] {
+            var entry = provider.entry(at: .now.addingTimeInterval(age), snapshot: pinned(base, to: value), closeWatchEndsAt: nil)
+            // following: the account follows more than one person, so the face shows whose reading it is.
+            if label == "following" { entry.who = "ST" }
             let night = label == "night"
             for size in sizes {
                 let out = URL(fileURLWithPath: dir).appendingPathComponent("complications/\(size.mm)")

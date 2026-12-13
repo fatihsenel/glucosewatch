@@ -64,7 +64,8 @@ struct LiveGlucoseService: GlucoseProviding {
         }
         Following.chosenId = connection.patientId
         Following.people = connections.enumerated().map { i, c in
-            FollowedPerson(id: c.patientId, name: Following.displayName(c.displayName, index: i))
+            FollowedPerson(id: c.patientId, name: Following.displayName(c.displayName, index: i),
+                           reading: c.glucoseMeasurement?.reading, low: c.targetLow, high: c.targetHigh)
         }
 
         let graph = try await client.graph(patientId: connection.patientId, session: session)
@@ -153,6 +154,19 @@ struct MockGlucoseService: GlucoseProviding {
         default: .risingFast
         }
         let trend = forced ?? measured
+        if Self.demoSwitch("FOLLOW_DEMO") == "1" {
+            // The other person reads 45 higher or lower, rising.
+            let shown = Following.chosenId ?? "demo-1"
+            let me = GlucoseReading(mgdl: v.rounded(), trend: trend, date: currentDate)
+            let other = GlucoseReading(mgdl: (v + (shown == "demo-1" ? 45 : -45)).rounded(), trend: .rising,
+                                       date: currentDate.addingTimeInterval(-60))
+            Following.people = Following.people.map { p in
+                var p = p
+                p.reading = p.id == shown ? me : other
+                p.low = 70; p.high = 180
+                return p
+            }
+        }
         return GlucoseSnapshot(
             current: GlucoseReading(mgdl: v.rounded(), trend: trend, date: currentDate, isHigh: v > 180, isLow: v < 70),
             history: history,

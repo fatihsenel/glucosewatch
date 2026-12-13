@@ -127,7 +127,8 @@ struct DashboardView: View {
             if let snapshot = store.snapshot, !Self.loadingDemo {
                 TabView(selection: $page) {
                     HeroPage(snapshot: snapshot, unit: store.unit, error: store.errorMessage, offline: store.isOffline,
-                             minutesToLow: store.minutesToLow, dialStyle: store.dialStyle,
+                             minutesToLow: store.minutesToLow, minutesToHigh: store.minutesToHigh,
+                             dialStyle: store.dialStyle,
                              openChart: { withAnimation(.snappy) { page = 1 } })
                         .modifier(PageCarousel(rest: carouselRest))
                         .tag(0)
@@ -307,6 +308,7 @@ struct HeroPage: View {
     let error: String?
     let offline: Bool
     var minutesToLow: Int?
+    var minutesToHigh: Int?
     var dialStyle: DialStyle = .ring
     /// Tapping the dial (or a double tap) calls this; nil leaves the dial inert.
     var openChart: (() -> Void)? = nil
@@ -345,7 +347,8 @@ struct HeroPage: View {
             if dimmed {
                 AmbientHero(snapshot: snapshot, unit: unit, now: context.date, stale: stale, tint: tint,
                             recent: store.timeline.filter { $0.date >= snapshot.current.date.addingTimeInterval(-3600) },
-                            deltaText: deltaText, minutesToLow: minutesToLow, recheckAt: store.treatment?.recheckAt,
+                            deltaText: deltaText, minutesToLow: minutesToLow, minutesToHigh: minutesToHigh,
+                            recheckAt: store.treatment?.recheckAt,
                             today: GlucoseStats.bucketed(store.timeline.filter {
                                 $0.date >= Calendar.current.startOfDay(for: context.date)
                             }),
@@ -365,15 +368,24 @@ struct HeroPage: View {
                 && store.treatment == nil
                 && !(!stale && snapshot.current.mgdl < snapshot.targetLow)
                 && StatusNotice.current(snapshot: snapshot, error: error, offline: offline,
-                                        minutesToLow: minutesToLow, problem: store.connectionProblem,
+                                        minutesToLow: minutesToLow, minutesToHigh: minutesToHigh,
+                                        problem: store.connectionProblem,
                                         now: context.date) == nil
             VStack(spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(snapshot.patientName.isEmpty ? "Glucose" : snapshot.patientName)
+                    let name = Text(snapshot.patientName.isEmpty ? "Glucose" : snapshot.patientName)
                         .scaledFont(size: 16, weight: .bold, design: .rounded)
                         .foregroundStyle(glance ? .black : .white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
+                    if store.followed.count > 1 {
+                        // Following several people: the name opens everyone's readings.
+                        NavigationLink(destination: FollowingView()) { name }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Shows everyone you follow")
+                    } else {
+                        name
+                    }
                     Text(stale ? "STALE" : snapshot.range.label)
                         .scaledFont(size: 9, weight: .heavy, design: .rounded)
                         .lineLimit(1)
@@ -587,7 +599,8 @@ struct HeroPage: View {
                         TreatButton(inverted: glance)
                             .padding(.horizontal, 2)
                     } else if let notice = StatusNotice.current(snapshot: snapshot, error: error, offline: offline,
-                                                            minutesToLow: minutesToLow, problem: store.connectionProblem,
+                                                            minutesToLow: minutesToLow, minutesToHigh: minutesToHigh,
+                                                            problem: store.connectionProblem,
                                                             now: context.date) {
                         // Free-form errors have no short form: they keep the row to themselves.
                         let share = onBoard && notice.shortText != nil
@@ -736,6 +749,7 @@ struct AmbientHero: View {
     /// "+3 / 5m", as on the awake screen.
     var deltaText: String = ""
     var minutesToLow: Int? = nil
+    var minutesToHigh: Int? = nil
     var recheckAt: Date? = nil
     /// Today's readings, for the time-in-range bar.
     var today: [GlucoseReading] = []
@@ -877,6 +891,9 @@ struct AmbientHero: View {
         } else if let minutesToLow, !stale {
             Label("Low in ~\(minutesToLow) min", systemImage: "arrow.down.right")
                 .foregroundStyle(GlucoseRange.low.color.opacity(0.75))
+        } else if let minutesToHigh, !stale {
+            Label("High in ~\(minutesToHigh) min", systemImage: "arrow.up.right")
+                .foregroundStyle(GlucoseRange.high.color.opacity(0.75))
         } else {
             switch SignalCheck.state(snapshot, now: now) {
             case .ok:
@@ -2007,7 +2024,8 @@ struct StatusNotice: Equatable {
     var signal = false
 
     static func current(snapshot: GlucoseSnapshot, error: String?, offline: Bool,
-                        minutesToLow: Int? = nil, problem: ConnectionHealth.Problem? = nil, now: Date) -> StatusNotice? {
+                        minutesToLow: Int? = nil, minutesToHigh: Int? = nil,
+                        problem: ConnectionHealth.Problem? = nil, now: Date) -> StatusNotice? {
         if let minutesToLow, !snapshot.isStale(at: now) {
             return StatusNotice(icon: "arrow.down.right.circle.fill", text: "Low predicted in ~\(minutesToLow) min", color: GlucoseRange.low.color,
                                 shortText: "Low in ~\(minutesToLow) min")
@@ -2023,6 +2041,11 @@ struct StatusNotice: Equatable {
         }
         if let error {
             return StatusNotice(icon: "exclamationmark.triangle.fill", text: error, color: .orange)
+        }
+        // Below the connection notices: a predicted high matters less than knowing data is missing.
+        if let minutesToHigh, !snapshot.isStale(at: now) {
+            return StatusNotice(icon: "arrow.up.right.circle.fill", text: "High predicted in ~\(minutesToHigh) min",
+                                color: GlucoseRange.high.color, shortText: "High in ~\(minutesToHigh) min")
         }
         if let sensor = snapshot.sensor {
             switch sensor.status(at: now) {

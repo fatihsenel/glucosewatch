@@ -15,6 +15,8 @@ struct GlucoseEntry: TimelineEntry {
     var rings: DailyRings? = nil
     /// Today in 15-minute slots since midnight, for the Today Clock.
     var today: [GlucoseReading] = []
+    /// Initials of the person shown, when the account follows more than one.
+    var who: String? = nil
     /// Smart Stack ordering: higher floats the widget to the top.
     var relevance: TimelineEntryRelevance? = nil
 }
@@ -99,6 +101,7 @@ struct GlucoseProvider: TimelineProvider {
             date: date, snapshot: snapshot, unit: AppGroup.unit,
             closeWatchEndsAt: closeWatchEndsAt, minutesToLow: minutesToLow, forecast: forecast, rings: rings,
             today: today,
+            who: snapshot.flatMap { Following.badge(name: $0.patientName, followed: Following.people.count) },
             relevance: TimelineEntryRelevance(score: Self.relevanceScore(snapshot, at: date,
                                                                          closeWatch: closeWatchEndsAt != nil,
                                                                          predictedLow: minutesToLow != nil))
@@ -153,17 +156,22 @@ struct GlucoseComplicationView: View {
                         .padding(1)
                 }
                 VStack(spacing: -2) {
+                    if let who = entry.who {
+                        Text(who)
+                            .font(.system(size: 8, weight: .heavy, design: .rounded))
+                            .foregroundStyle(.secondary)
+                    }
                     Text(value)
-                        .font(.system(size: 20, weight: .bold, design: .rounded))
+                        .font(.system(size: entry.who == nil ? 20 : 18, weight: .bold, design: .rounded))
                         .minimumScaleFactor(0.6)
                         .strikethrough(stale)
-                    TrendOrSignal(snapshot: s, signal: signal, size: 12)
+                    TrendOrSignal(snapshot: s, signal: signal, size: entry.who == nil ? 12 : 10)
                 }
                 .foregroundStyle(tint)
             }
             .widgetAccentable()
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Glucose \(value)")
+            .accessibilityLabel(entry.who == nil ? "Glucose \(value)" : "\(s.patientName), glucose \(value)")
             .accessibilityValue(signal.spoken)
 
         case .accessoryCorner:
@@ -172,7 +180,7 @@ struct GlucoseComplicationView: View {
                 .foregroundStyle(tint)
                 .widgetLabel {
                     if signal.isOK {
-                        Text("\(s.current.trend.arrow) \(s.current.date, style: .time)")
+                        Text("\(entry.who.map { "\($0) · " } ?? "")\(s.current.trend.arrow) \(s.current.date, style: .time)")
                     } else {
                         Label(signal.label, systemImage: SignalCheck.State.icon)
                             .foregroundStyle(signal.color)
@@ -181,10 +189,11 @@ struct GlucoseComplicationView: View {
                 .accessibilityValue(signal.spoken)
 
         case .accessoryInline:
+            let who = entry.who.map { "\($0) " } ?? ""
             if case .lost(let minutes, _) = signal {
-                Text("\(value) · no data \(ReadingAge.outage(Double(minutes * 60)))")
+                Text("\(who)\(value) · no data \(ReadingAge.outage(Double(minutes * 60)))")
             } else {
-                Text("\(value) \(s.current.trend.arrow) · \(s.current.date, style: .time)")
+                Text("\(who)\(value) \(s.current.trend.arrow) · \(s.current.date, style: .time)")
             }
 
         default: // .accessoryRectangular
@@ -200,9 +209,17 @@ struct GlucoseComplicationView: View {
                         .foregroundStyle(.secondary)
                 }
                 .foregroundStyle(tint)
-                ReadingAgeText(date: s.current.date)
-                    .font(.caption2)
-                    .foregroundStyle(SignalCheck.state(s, now: entry.date) != .ok ? .orange : .secondary)
+                HStack(spacing: 4) {
+                    if let who = entry.who {
+                        Text(who)
+                            .font(.caption2.weight(.heavy))
+                            .padding(.horizontal, 4)
+                            .background(Capsule().fill(.white.opacity(0.18)))
+                    }
+                    ReadingAgeText(date: s.current.date)
+                        .foregroundStyle(SignalCheck.state(s, now: entry.date) != .ok ? .orange : .secondary)
+                }
+                .font(.caption2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
