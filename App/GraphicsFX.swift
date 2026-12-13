@@ -609,36 +609,6 @@ private struct SpiralChart: View, Animatable {
     }
 }
 
-// MARK: - Page carousel
-
-/// Pages tip back and shrink a little as they're swiped away, like cards on a
-/// carousel. Off with Reduce Motion.
-struct PageCarousel: ViewModifier {
-    /// Where a page's top sits when it is at rest, in global space: the
-    /// paging container's top. Measured by the parent;
-    /// until it is known the effect stays off so pages never rest distorted.
-    var rest: CGFloat?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        if reduceMotion || rest == nil {
-            content
-        } else {
-            let rest = rest ?? 0
-            content.visualEffect { view, proxy in
-                let height = max(proxy.size.height, 1)
-                let raw = (proxy.frame(in: .global).minY - rest) / height
-                // Ignore sub-point jitter so a page at rest is exactly flat.
-                let shift = abs(raw) < 0.01 ? 0 : min(max(raw, -1), 1)
-                return view
-                    .scaleEffect(1 - abs(shift) * 0.12)
-                    .rotation3DEffect(.degrees(shift * -22), axis: (x: 1, y: 0, z: 0), perspective: 0.6)
-                    .opacity(1 - abs(shift) * 0.5)
-            }
-        }
-    }
-}
-
 // MARK: - New-reading ripple
 
 private struct RippleFrame {

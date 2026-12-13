@@ -73,7 +73,6 @@ struct DashboardView: View {
     @AppStorage(FirstRunTour.key) private var tourPending = false
     /// Visible page, so the Stats page only celebrates while it's on screen.
     @State private var page = DashboardView.startPage
-    @State private var carouselRest: CGFloat?
     private static var startPage: Int {
         #if DEBUG
         // START_PAGE=2 opens on Stats (0 main, 1 History, 2 Stats, 3 Patterns).
@@ -130,24 +129,17 @@ struct DashboardView: View {
                              minutesToLow: store.minutesToLow, minutesToHigh: store.minutesToHigh,
                              dialStyle: store.dialStyle,
                              openChart: { withAnimation(.snappy) { page = 1 } })
-                        .modifier(PageCarousel(rest: carouselRest))
                         .tag(0)
                     ChartPage(snapshot: snapshot, timeline: store.timeline, events: store.events, unit: store.unit,
                               flight: flight)
-                        .modifier(PageCarousel(rest: carouselRest))
                         .tag(1)
                     StatsPage(snapshot: snapshot, timeline: store.timeline, unit: store.unit)
-                        .modifier(PageCarousel(rest: carouselRest))
                         .tag(2)
                         .environment(\.statsVisible, page == 2)
                     PatternPage(snapshot: snapshot, timeline: store.timeline, events: store.events, unit: store.unit)
-                        .modifier(PageCarousel(rest: carouselRest))
                         .tag(3)
                 }
                 .tabViewStyle(.verticalPage)
-                .onGeometryChange(for: CGFloat.self) { proxy in
-                    proxy.frame(in: .global).minY
-                } action: { carouselRest = $0 }
                 .onChange(of: page) { old, new in
                     guard old == 0, new == 1 else { return }
                     let start = Date.now

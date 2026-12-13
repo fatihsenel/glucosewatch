@@ -551,12 +551,23 @@ struct CardSnap: ScrollTargetBehavior {
     /// How far from a card's edge a scroll still snaps to it.
     var reach: CGFloat = 36
 
+    /// Slower than this (points per millisecond) is a drag or a crown turn, which stays where it stops.
+    var minSpeed: CGFloat = 0.5
+
     func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
-        // The gap above a card stays visible, so it doesn't look clipped.
+        let speed = context.velocity.dy
+        guard abs(speed) >= minSpeed else { return }
+        // Leave the first and last screens alone, so a scroll always reaches
+        // its end and the next swipe goes on to the next page.
         let y = target.rect.minY
-        guard let nearest = tops.map({ max(0, $0 - 6) }).min(by: { abs($0 - y) < abs($1 - y) }),
-              abs(nearest - y) <= reach,
-              nearest <= context.contentSize.height - context.containerSize.height else { return }
+        let end = context.contentSize.height - context.containerSize.height
+        guard y > 0, y < end - context.containerSize.height else { return }
+        // Only settle ahead of the fling: snapping back to the card just left
+        // would undo short scrolls and trap the scroll above the next page.
+        let ahead = tops.map { max(0, $0 - 6) }   // the gap above a card stays visible
+            .filter { speed > 0 ? $0 >= y : $0 <= y }
+        guard let nearest = ahead.min(by: { abs($0 - y) < abs($1 - y) }),
+              abs(nearest - y) <= reach, nearest <= end else { return }
         target.rect.origin.y = nearest
     }
 }
