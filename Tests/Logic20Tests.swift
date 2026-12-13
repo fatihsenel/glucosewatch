@@ -369,4 +369,57 @@ final class Logic20Tests: XCTestCase {
         XCTAssertEqual(Following.displayName(" Sam Taylor ", index: 0), "Sam Taylor")
         XCTAssertEqual(Following.displayName("  ", index: 1), "Person 2")
     }
+
+    func testPersonDataStashAndRestore() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let suite = "test.persondata.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func write(_ name: String, _ text: String) throws { try Data(text.utf8).write(to: root.appendingPathComponent(name)) }
+        func read(_ name: String) -> String? { (try? Data(contentsOf: root.appendingPathComponent(name))).map { String(decoding: $0, as: UTF8.self) } }
+
+        // Alex is shown: their files and keys are in the usual places.
+        try write("history.json", "alex history")
+        try write("events.json", "alex events")
+        try write("diagnostics.json", "app-wide")
+        defaults.set("alex goals", forKey: "goal.days")
+        defaults.set("mg/dL", forKey: AppGroup.Keys.unit)
+
+        // Switch to Sam, never shown before: the usual places start empty.
+        PersonData.stash("alex", root: root, defaults: defaults)
+        PersonData.restore("sam", root: root, defaults: defaults)
+        XCTAssertNil(read("history.json"))
+        XCTAssertNil(read("events.json"))
+        XCTAssertNil(defaults.object(forKey: "goal.days"))
+        // App-wide files and settings stay put.
+        XCTAssertEqual(read("diagnostics.json"), "app-wide")
+        XCTAssertEqual(defaults.string(forKey: AppGroup.Keys.unit), "mg/dL")
+        XCTAssertTrue(PersonData.hasStash("alex", root: root, defaults: defaults))
+
+        // Sam gets data, then switch back: Alex's comes back, Sam's is kept.
+        try write("history.json", "sam history")
+        defaults.set("sam goals", forKey: "goal.days")
+        PersonData.stash("sam", root: root, defaults: defaults)
+        PersonData.restore("alex", root: root, defaults: defaults)
+        XCTAssertEqual(read("history.json"), "alex history")
+        XCTAssertEqual(read("events.json"), "alex events")
+        XCTAssertEqual(defaults.string(forKey: "goal.days"), "alex goals")
+        XCTAssertFalse(PersonData.hasStash("alex", root: root, defaults: defaults))
+        XCTAssertTrue(PersonData.hasStash("sam", root: root, defaults: defaults))
+
+        // And to Sam again.
+        PersonData.stash("alex", root: root, defaults: defaults)
+        PersonData.restore("sam", root: root, defaults: defaults)
+        XCTAssertEqual(read("history.json"), "sam history")
+        XCTAssertNil(read("events.json"))
+        XCTAssertEqual(defaults.string(forKey: "goal.days"), "sam goals")
+
+        // Signing out drops everyone kept aside.
+        PersonData.removeAll(root: root, defaults: defaults)
+        XCTAssertFalse(PersonData.hasStash("alex", root: root, defaults: defaults))
+        XCTAssertEqual(PersonData.folderName("a/b:c-1"), "a_b_c-1")
+    }
 }

@@ -849,12 +849,11 @@ struct SettingsView: View {
     }
 }
 
-/// Everyone the account follows; picking another asks first, since the
-/// watch keeps only one person's history.
+/// Everyone the account follows; tapping another shows them. Each person's
+/// history, logged events and goals are kept on the watch.
 private struct FollowingView: View {
     @EnvironmentObject private var store: GlucoseStore
     @Environment(\.dismiss) private var dismiss
-    @State private var pending: FollowedPerson?
 
     var body: some View {
         SettingsDetail(title: "Following", icon: "person.2.fill", color: .teal) {
@@ -862,7 +861,9 @@ private struct FollowingView: View {
                 ForEach(store.followed) { person in
                     let chosen = person.id == store.followedId
                     Button {
-                        if !chosen { pending = person }
+                        guard !chosen else { return }
+                        dismiss()
+                        Task { await store.follow(person.id) }
                     } label: {
                         HStack(spacing: 8) {
                             ZStack {
@@ -888,19 +889,8 @@ private struct FollowingView: View {
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(chosen ? .isSelected : [])
                 }
-                SettingsNote("The watch keeps one person's data. Switching clears the readings history, logged meals and insulin, goals and reminders on this watch, then starts fresh for the new person.")
+                SettingsNote("Each person keeps their own data. History, logged meals and insulin, and goals stay on this watch, so switching back picks up where you left off. A low treatment in progress and sensor reminders stop on switching.")
             }
-        }
-        .confirmationDialog("Switch to \(pending?.name ?? "")?", isPresented: Binding(
-            get: { pending != nil }, set: { if !$0 { pending = nil } })) {
-            Button("Switch", role: .destructive) {
-                guard let person = pending else { return }
-                pending = nil
-                dismiss()
-                Task { await store.follow(person.id) }
-            }
-        } message: {
-            Text("History, logged events and goals on this watch are cleared.")
         }
     }
 

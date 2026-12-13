@@ -431,6 +431,7 @@ final class GlucoseStore: ObservableObject {
             if !sameAccount {
                 // A different account: the old history belongs to someone else.
                 history = HistoryStore.load()
+                PersonData.removeAll()
             }
             ConnectionHealth.reset()
             connectionProblem = nil
@@ -535,6 +536,7 @@ final class GlucoseStore: ObservableObject {
         CredentialStore.credentials = nil
         CredentialStore.session = nil
         clearPersonData()
+        PersonData.removeAll()
         Diagnostics.clear()
         AppGroup.defaults.removeObject(forKey: AppGroup.Keys.patientId)
         Following.people = []
@@ -552,15 +554,32 @@ final class GlucoseStore: ObservableObject {
     @Published private(set) var followed: [FollowedPerson] = Following.people
     var followedId: String? { Following.chosenId }
 
-    /// Shows another followed person. The watch keeps one person's data, so
-    /// the history, logged events, goals and reminders of the last one go.
+    /// Shows another followed person. The last person's history, logged
+    /// events and goals are kept aside and come back on switching back.
     func follow(_ id: String) async {
         guard id != Following.chosenId, followed.contains(where: { $0.id == id }) else { return }
         stopPolling()
         // A fetch already under way would merge the last person's readings back in.
         while isLoading { try? await Task.sleep(for: .milliseconds(200)) }
-        clearPersonData()
+        if let previous = Following.chosenId {
+            PersonData.stash(previous)
+        } else {
+            clearPersonData()
+        }
+        // Tied to the last person's alerts and notifications: not carried over.
+        LowTreatment.clear()
+        treatment = nil
+        SensorReminder.cancelAll()
+        HealthSync.reset()
+        Task { await MealReminder.sync() }
+
+        PersonData.restore(id)
         Following.chosenId = id
+        // What was kept shows at once; fresh readings follow.
+        snapshot = ReadingCache.load()
+        history = HistoryStore.load()
+        events = EventStore.load()
+        goalDays = RangeGoal.load()
         WidgetCenter.shared.reloadAllTimelines()
         await refresh(force: true)
         startPolling()
