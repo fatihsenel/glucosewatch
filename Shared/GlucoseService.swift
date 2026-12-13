@@ -58,11 +58,14 @@ struct LiveGlucoseService: GlucoseProviding {
 
     private func fetch(with session: LibreLinkUpClient.Session) async throws -> GlucoseSnapshot {
         let connections = try await client.connections(session: session)
-        let savedId = AppGroup.defaults.string(forKey: AppGroup.Keys.patientId)
-        guard let connection = connections.first(where: { $0.patientId == savedId }) ?? connections.first else {
+        let chosen = Following.pick(connections.map(\.patientId), saved: Following.chosenId)
+        guard let connection = connections.first(where: { $0.patientId == chosen }) else {
             throw LLUError.noConnections
         }
-        AppGroup.defaults.set(connection.patientId, forKey: AppGroup.Keys.patientId)
+        Following.chosenId = connection.patientId
+        Following.people = connections.enumerated().map { i, c in
+            FollowedPerson(id: c.patientId, name: Following.displayName(c.displayName, index: i))
+        }
 
         let graph = try await client.graph(patientId: connection.patientId, session: session)
         let latest = graph.connection.glucoseMeasurement ?? connection.glucoseMeasurement
@@ -107,6 +110,16 @@ struct MockGlucoseService: GlucoseProviding {
         // release builds (see `demoSwitch`).
         // Shifts the sample curve, e.g. DEMO_OFFSET=-80 to see an urgent low.
         var offset = Double(Self.demoSwitch("DEMO_OFFSET") ?? "") ?? 0
+        // DEMO_NAME="…": a real-length name instead of "Demo".
+        var name = Self.demoSwitch("DEMO_NAME") ?? "Demo"
+        // FOLLOW_DEMO=1: the account follows two people; the one picked in Settings is shown.
+        if Self.demoSwitch("FOLLOW_DEMO") == "1" {
+            let people = [FollowedPerson(id: "demo-1", name: name), FollowedPerson(id: "demo-2", name: "Sam Taylor")]
+            Following.people = people
+            let id = Following.pick(people.map(\.id), saved: Following.chosenId) ?? "demo-1"
+            Following.chosenId = id
+            if id == "demo-2" { offset += 45; name = "Sam Taylor" }
+        }
         // WARMUP_DEMO=1: a sensor started 18 minutes ago, last reading from the old one.
         let warmup = Self.demoSwitch("WARMUP_DEMO") == "1"
         // GAP_DEMO=1: no readings from 2 h to 70 min ago, as after a sensor dropout.
@@ -145,8 +158,7 @@ struct MockGlucoseService: GlucoseProviding {
             history: history,
             targetLow: 70,
             targetHigh: 180,
-            // DEMO_NAME="…": a real-length name instead of "Demo".
-            patientName: Self.demoSwitch("DEMO_NAME") ?? "Demo",
+            patientName: name,
             // FETCH_AGE=20: the server was last reached 20 minutes ago ("No new readings").
             fetchedAt: now.addingTimeInterval(-60 * (Double(Self.demoSwitch("FETCH_AGE") ?? "") ?? 0)),
             accountTargetLow: 70,

@@ -127,7 +127,8 @@ struct DashboardView: View {
             if let snapshot = store.snapshot, !Self.loadingDemo {
                 TabView(selection: $page) {
                     HeroPage(snapshot: snapshot, unit: store.unit, error: store.errorMessage, offline: store.isOffline,
-                             minutesToLow: store.minutesToLow, dialStyle: store.dialStyle)
+                             minutesToLow: store.minutesToLow, dialStyle: store.dialStyle,
+                             openChart: { withAnimation(.snappy) { page = 1 } })
                         .modifier(PageCarousel(rest: carouselRest))
                         .tag(0)
                     ChartPage(snapshot: snapshot, timeline: store.timeline, events: store.events, unit: store.unit,
@@ -307,6 +308,8 @@ struct HeroPage: View {
     let offline: Bool
     var minutesToLow: Int?
     var dialStyle: DialStyle = .ring
+    /// Tapping the dial (or a double tap) calls this; nil leaves the dial inert.
+    var openChart: (() -> Void)? = nil
     @EnvironmentObject private var closeWatch: CloseWatch
     @EnvironmentObject private var store: GlucoseStore
     /// True on the always-on display with the wrist down.
@@ -522,12 +525,15 @@ struct HeroPage: View {
                     // Ignore sub-point jitter so a measurement can't keep re-triggering layout.
                     if abs(side - dialSide) >= 1 { dialSide = side }
                 }
+                // Tapping the dial, or a double tap, opens the chart.
+                .modifier(HeroTap(action: openChart))
                 .padding(.horizontal, 22)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityElement(children: ringTreatment == nil ? .ignore : .contain)
                 .accessibilityLabel(Spoken.reading(snapshot, unit: unit, now: context.date))
                 .accessibilityValue(stale ? "" : deltaText)
-                .accessibilityAddTraits(.updatesFrequently)
+                .accessibilityAddTraits(openChart == nil ? .updatesFrequently : [.updatesFrequently, .isButton])
+                .accessibilityHint(openChart == nil ? "" : "Opens the chart")
 
                 // The fullest version that fits whole, dropping "mg/dL" and then the
                 // arrow, rather than cutting words off with "…". Kept clear of the
@@ -2381,6 +2387,34 @@ struct EventDropView: View {
 /// inside is sized from the measured dial, so if the number could also push the
 /// dial bigger or smaller, the two would keep re-measuring each other; on a
 /// watch that hung the first screen until watchOS killed the app.
+/// Makes the dial a button, and on watchOS 11 the page's double-tap action.
+/// The press only nudges the dial, so the reading never looks greyed out.
+struct HeroTap: ViewModifier {
+    let action: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        if let action {
+            let button = Button(action: action) { content.contentShape(Rectangle()) }
+                .buttonStyle(HeroPressStyle())
+            if #available(watchOS 11, *) {
+                button.handGestureShortcut(.primaryAction)
+            } else {
+                button
+            }
+        } else {
+            content
+        }
+    }
+}
+
+private struct HeroPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.snappy(duration: 0.2), value: configuration.isPressed)
+    }
+}
+
 struct DialBox<Content: View>: View {
     /// Fill the space offered and size from that alone; otherwise hug the contents
     /// (the plain number styles, whose number isn't sized from the dial).

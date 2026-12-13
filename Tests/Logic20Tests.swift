@@ -358,4 +358,15 @@ final class Logic20Tests: XCTestCase {
         XCTAssertEqual(EntryFill.penFill(units: 0), 0)
         XCTAssertEqual(EntryFill.penFill(units: 80), 1)
     }
+
+    func testFollowingPick() {
+        // The saved person while still followed, else the first; nobody followed, nobody shown.
+        XCTAssertEqual(Following.pick(["a", "b", "c"], saved: "b"), "b")
+        XCTAssertEqual(Following.pick(["a", "c"], saved: "b"), "a")
+        XCTAssertEqual(Following.pick(["a", "b"], saved: nil), "a")
+        XCTAssertNil(Following.pick([], saved: "b"))
+        // People without a name still get one for the list.
+        XCTAssertEqual(Following.displayName(" Sam Taylor ", index: 0), "Sam Taylor")
+        XCTAssertEqual(Following.displayName("  ", index: 1), "Person 2")
+    }
 }

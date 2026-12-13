@@ -358,6 +358,7 @@ final class GlucoseStore: ObservableObject {
             record.save()
             snapshot = fresh
             history = HistoryStore.load()
+            if followed != Following.people { followed = Following.people }
             errorMessage = nil
             isOffline = false
             if fresh.current.date != previous {
@@ -426,6 +427,7 @@ final class GlucoseStore: ObservableObject {
         defer { isLoading = false }
         do {
             snapshot = try await GlucoseService.refreshCache(force: true, track: false)
+            followed = Following.people
             if !sameAccount {
                 // A different account: the old history belongs to someone else.
                 history = HistoryStore.load()
@@ -532,25 +534,52 @@ final class GlucoseStore: ObservableObject {
         stopPolling()
         CredentialStore.credentials = nil
         CredentialStore.session = nil
+        clearPersonData()
+        Diagnostics.clear()
+        AppGroup.defaults.removeObject(forKey: AppGroup.Keys.patientId)
+        Following.people = []
+        followed = []
+        ConnectionHealth.reset()
+        connectionProblem = nil
+        isSignedIn = false
+        isOffline = false
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    // MARK: Following
+
+    /// Everyone the account follows (from the last fetch); the picker shows with two or more.
+    @Published private(set) var followed: [FollowedPerson] = Following.people
+    var followedId: String? { Following.chosenId }
+
+    /// Shows another followed person. The watch keeps one person's data, so
+    /// the history, logged events, goals and reminders of the last one go.
+    func follow(_ id: String) async {
+        guard id != Following.chosenId, followed.contains(where: { $0.id == id }) else { return }
+        stopPolling()
+        // A fetch already under way would merge the last person's readings back in.
+        while isLoading { try? await Task.sleep(for: .milliseconds(200)) }
+        clearPersonData()
+        Following.chosenId = id
+        WidgetCenter.shared.reloadAllTimelines()
+        await refresh(force: true)
+        startPolling()
+    }
+
+    /// Everything on the watch that belongs to the person followed.
+    private func clearPersonData() {
         ReadingCache.clear()
         HistoryStore.clear()
         EventStore.clear()
         HealthSync.reset()
         RangeGoal.clear()
-        Diagnostics.clear()
         LowTreatment.clear()
         treatment = nil
         SensorReminder.clear()
         Task { await MealReminder.sync() }
         goalDays = [:]
         events = []
-        AppGroup.defaults.removeObject(forKey: AppGroup.Keys.patientId)
-        ConnectionHealth.reset()
-        connectionProblem = nil
         snapshot = nil
         history = []
-        isSignedIn = false
-        isOffline = false
-        WidgetCenter.shared.reloadAllTimelines()
     }
 }

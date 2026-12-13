@@ -358,7 +358,13 @@ struct SettingsView: View {
     private var mainPage: some View {
         ScrollView {
             VStack(spacing: 10) {
-                accountCard
+                if store.followed.count > 1 {
+                    NavigationLink(destination: FollowingView()) { accountCard }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Choose who to follow")
+                } else {
+                    accountCard
+                }
                 // Everything else on its own page, so this one stays short.
                 VStack(spacing: 2) {
                     menuRow("textformat.size", .pink, "Display", value: store.unit.label) { displayPage }
@@ -783,13 +789,27 @@ struct SettingsView: View {
                 Text(name)
                     .scaledFont(size: 15, weight: .semibold)
                     .lineLimit(1)
-                Text(store.accountEmail ?? "")
-                    .scaledFont(size: 10)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                if store.followed.count > 1 {
+                    ViewThatFits(in: .horizontal) {
+                        Text("Switch person").fixedSize()
+                        Text("Switch").fixedSize()
+                    }
+                    .scaledFont(size: 10, weight: .medium)
+                    .foregroundStyle(GlucoseRange.inRange.color)
+                } else {
+                    Text(store.accountEmail ?? "")
+                        .scaledFont(size: 10)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
             Spacer(minLength: 0)
+            if store.followed.count > 1 {
+                Image(systemName: "chevron.right")
+                    .scaledFont(size: 12, weight: .semibold)
+                    .foregroundStyle(.secondary)
+            }
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
@@ -825,6 +845,66 @@ struct SettingsView: View {
     }
 
     private func initials(_ name: String) -> String {
+        name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
+    }
+}
+
+/// Everyone the account follows; picking another asks first, since the
+/// watch keeps only one person's history.
+private struct FollowingView: View {
+    @EnvironmentObject private var store: GlucoseStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var pending: FollowedPerson?
+
+    var body: some View {
+        SettingsDetail(title: "Following", icon: "person.2.fill", color: .teal) {
+            SettingsCard(title: "Show readings for") {
+                ForEach(store.followed) { person in
+                    let chosen = person.id == store.followedId
+                    Button {
+                        if !chosen { pending = person }
+                    } label: {
+                        HStack(spacing: 8) {
+                            ZStack {
+                                Circle().fill(chosen ? AnyShapeStyle(GlucoseRange.inRange.color.gradient)
+                                                     : AnyShapeStyle(.white.opacity(0.15)))
+                                Text(Self.initials(person.name))
+                                    .scaledFont(size: 11, weight: .bold, design: .rounded)
+                                    .foregroundStyle(chosen ? .black : .white)
+                            }
+                            .frame(width: 28, height: 28)
+                            Text(person.name)
+                                .scaledFont(size: 14, weight: chosen ? .semibold : .regular)
+                                .lineLimit(2)
+                            Spacer(minLength: 0)
+                            if chosen {
+                                Image(systemName: "checkmark")
+                                    .scaledFont(size: 13, weight: .bold)
+                                    .foregroundStyle(GlucoseRange.inRange.color)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
+                }
+                SettingsNote("The watch keeps one person's data. Switching clears the readings history, logged meals and insulin, goals and reminders on this watch, then starts fresh for the new person.")
+            }
+        }
+        .confirmationDialog("Switch to \(pending?.name ?? "")?", isPresented: Binding(
+            get: { pending != nil }, set: { if !$0 { pending = nil } })) {
+            Button("Switch", role: .destructive) {
+                guard let person = pending else { return }
+                pending = nil
+                dismiss()
+                Task { await store.follow(person.id) }
+            }
+        } message: {
+            Text("History, logged events and goals on this watch are cleared.")
+        }
+    }
+
+    private static func initials(_ name: String) -> String {
         name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
     }
 }
