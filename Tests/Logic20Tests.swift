@@ -329,4 +329,33 @@ final class Logic20Tests: XCTestCase {
         XCTAssertEqual(InRangeRun.format(45 * 60), "45m")
         XCTAssertEqual(InRangeRun.format(340 * 60), "5h 40m")
     }
+
+    func testRangePreviewAndEntryFill() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func r(_ minAgo: Double, _ v: Double) -> GlucoseReading {
+            GlucoseReading(mgdl: v, trend: .stable, date: now.addingTimeInterval(-minAgo * 60), isHigh: false, isLow: false)
+        }
+        // Only the last 24 h counts; older and future readings are left out.
+        let history = [r(25 * 60, 300), r(60, 60), r(45, 100), r(30, 150), r(15, 200), r(-5, 300)]
+        let slots = RangePreview.readings(history, now: now)
+        XCTAssertEqual(slots.count, 4)
+        XCTAssertEqual(RangePreview.inRangeShare(slots, low: 70, high: 180), 0.5)
+        // Widening the range moves the share; the limits count as in range.
+        XCTAssertEqual(RangePreview.inRangeShare(slots, low: 60, high: 200), 1)
+        // Too little data: no number.
+        XCTAssertNil(RangePreview.inRangeShare(Array(slots.prefix(3)), low: 70, high: 180))
+        // Fast polling within one 15-minute slot counts once.
+        let dense = (1...10).map { r(Double($0), 120) } + [r(20, 120), r(35, 120), r(50, 250)]
+        XCTAssertEqual(RangePreview.inRangeShare(RangePreview.readings(dense, now: now), low: 70, high: 180), 0.75)
+
+        XCTAssertTrue(EntryFill.cubes(grams: 0) == (0, false))
+        XCTAssertTrue(EntryFill.cubes(grams: 30) == (3, false))
+        XCTAssertTrue(EntryFill.cubes(grams: 35) == (3, true))
+        XCTAssertTrue(EntryFill.cubes(grams: 245) == (24, true))
+        XCTAssertTrue(EntryFill.cubes(grams: 250) == (25, false))
+        XCTAssertTrue(EntryFill.cubes(grams: 900) == (25, false))
+        XCTAssertEqual(EntryFill.penFill(units: 4), 0.1)
+        XCTAssertEqual(EntryFill.penFill(units: 0), 0)
+        XCTAssertEqual(EntryFill.penFill(units: 80), 1)
+    }
 }

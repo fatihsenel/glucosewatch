@@ -112,9 +112,9 @@ struct EventEntryView: View {
     @State private var minutesAgo = 0
     @State private var text = ""
 
-    init(kind: LoggedEvent.Kind) {
+    init(kind: LoggedEvent.Kind, amount: Double? = nil) {
         self.kind = kind
-        _amount = State(initialValue: kind.defaultAmount)
+        _amount = State(initialValue: amount ?? kind.defaultAmount)
     }
 
     var body: some View {
@@ -124,6 +124,7 @@ struct EventEntryView: View {
                     TextField("What happened?", text: $text)
                 } else {
                     amountPicker
+                    EntryFillView(kind: kind, amount: amount)
                 }
 
                 HStack(spacing: 4) {

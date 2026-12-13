@@ -42,6 +42,13 @@ struct RootView: View {
         nil
         #endif
     }
+    private static var entryDemo: LoggedEvent.Kind? {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["ENTRY_DEMO"].flatMap(LoggedEvent.Kind.init(rawValue:))
+        #else
+        nil
+        #endif
+    }
     private static var diagnosticsDemo: Bool {
         #if DEBUG
         ProcessInfo.processInfo.environment["DIAG_DEMO"] == "1"
@@ -73,6 +80,11 @@ struct RootView: View {
                         AlertChartView(title: "", message: "Sample alert text for the screenshot.",
                                        snapshot: store.snapshot, history: store.timeline, unit: store.unit,
                                        kind: GlucoseAlert(rawValue: kind))
+                    }
+                } else if let kind = Self.entryDemo {
+                    // ENTRY_DEMO=meal|insulin, ENTRY_AMOUNT=n (debug builds): the log entry page, for screenshots.
+                    NavigationStack {
+                        EventEntryView(kind: kind, amount: ProcessInfo.processInfo.environment["ENTRY_AMOUNT"].flatMap(Double.init))
                     }
                 } else if store.isSignedIn {
                     DashboardView()
@@ -540,6 +552,12 @@ struct SettingsView: View {
             SettingsCard(title: "Target range") {
                 Toggle(isOn: $store.customRangeEnabled.animation(.snappy)) {
                     SettingsLabel(icon: "scope", color: .green, title: "Custom range")
+                }
+                if let snapshot = store.snapshot {
+                    RangePreviewCard(history: store.history,
+                                     low: store.customRangeEnabled ? store.customLow : snapshot.targetLow,
+                                     high: store.customRangeEnabled ? store.customHigh : snapshot.targetHigh,
+                                     unit: store.unit)
                 }
                 if store.customRangeEnabled {
                     RangeStepper(label: "Low", color: GlucoseRange.low.color,
