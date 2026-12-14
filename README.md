@@ -7,9 +7,9 @@ sensor through a LibreLinkUp follower account (unofficial API).
 
 Not a medical device. Readings can be delayed or wrong.
 
-![Main screen: in range, low, treating a low, wrist down](docs/screens.png)
+![Main screen: in range with the liquid dial, low with frost, high with heat, treating a low, wrist down](docs/screens.png)
 
-![History, stats, daily pattern and the red-only night look](docs/screens-more.png)
+![History, stats, new sensor vs last, daily pattern and the red-only night look](docs/screens-more.png)
 
 ### Complications
 
@@ -25,6 +25,11 @@ Screenshots are from the demo account on a 46 mm simulator. Regenerate with
 **On the wrist**
 - Big dial with the current reading, trend arrow, change over the last minutes
   and how old the reading is. Background turns green / red / amber with the range.
+- The dial fills with liquid at the reading's level: it sways when you tilt the
+  wrist and ripples on each new reading. Frost creeps in from the edges below
+  range and a warm haze rises above it, both fading as the reading comes back.
+- Liquid Glass cards and pills on watchOS 26 (flat cards on earlier versions).
+- Tap or double tap the dial to open the chart.
 - Checks for a new reading right after it is due (about every minute while
   open), with back-off when LibreLinkUp is down and a clear "no signal" state.
 - Wrist-down (always-on) screen with few lit pixels: dial outline, last hour
@@ -35,7 +40,10 @@ Screenshots are from the demo account on a 46 mm simulator. Regenerate with
   or mmol/L.
 
 **Alerts**
-- Low, high, urgent low, fast rise or fall, predicted low, no data.
+- Low, high, urgent low, fast rise or fall, predicted low, optional "high
+  soon", no data.
+- Low, predicted low and fast-fall alerts are time-sensitive, so they break
+  through a Focus. A "Mute alerts" control quiets the rest for an hour.
 - Optional "after exercise" and "active insulin" awareness, separate night
   limits, quiet hours, and distinct haptic patterns per alert.
 - Treating a low: tap **Treated**, log the carbs, and the app counts down to
@@ -47,7 +55,11 @@ Screenshots are from the demo account on a 46 mm simulator. Regenerate with
 - Today's rings (in range, no lows, steady), streaks and badges.
 - Daily pattern (AGP-style), week by hour, steadiest hours, low/high patterns.
 - Meal response and exercise effect from logged meals and workouts.
-- Night summary, morning card, evening recap and a weekly report.
+- Night summary, morning card, evening recap and a weekly report. Nights use
+  real sleep from Apple Health when allowed.
+- Lows treated over 7 days: usual carbs, recovery time and each treatment's
+  curve. Night badges for calm nights.
+- Hourly charts follow the local time when travelling across time zones.
 
 **Logging and sharing**
 - Log meals, insulin and exercise; before-meal reminders learned from habits.
@@ -56,12 +68,22 @@ Screenshots are from the demo account on a 46 mm simulator. Regenerate with
 - Apple Health: save glucose, carbs and insulin; import workouts. All opt-in.
 - Sensor tracking: warm-up, end-of-sensor reminders, and each sensor's
   wear time, gaps and time in range over the last 90 days.
+- New sensor vs last: for the first days of a sensor, time in range, average
+  and lows compared with the same days of the previous one.
+
+**Following more than one person**
+- Pick who to follow; each person's history and logs are kept when switching.
+- A list with everyone's latest reading, low alerts for the others (switchable
+  per person), and a two-person complication.
 
 **Complications and system**
 - Circular, rectangular, inline and corner complications: reading, gauge,
   chart, forecast, today clock, sensor days left, time in range, week mosaic.
 - Smart Stack relevance (watchOS 26), so the reading shows up when it matters.
-- Siri and Shortcuts ("What's my glucose?").
+- Siri and Shortcuts ("What's my glucose?", plus spoken night and day
+  summaries).
+- Control Center controls (watchOS 26): Treat low, Mute alerts, Log carbs,
+  Watch closely.
 - "Watch closely" mode: keeps checking every 2 minutes for up to an hour in
   the background.
 - VoiceOver throughout, with Audio Graphs for the charts; Dynamic Type.
@@ -85,7 +107,8 @@ Screenshots are from the demo account on a 46 mm simulator. Regenerate with
 2. `xcodegen generate` (the `.xcodeproj` is generated from `project.yml`).
 3. In Xcode, set your team on both targets, and change the bundle IDs and the
    App Group (`group.com.fatihsenel.glucosewatch`, also in `Shared/Storage.swift`)
-   to ones you own.
+   to ones you own. The watch app uses the Time Sensitive Notifications
+   capability: turn it on for its App ID.
 4. Run on the watch, sign in with the follower account. Email `demo` shows
    generated data.
 
@@ -128,3 +151,6 @@ required header. Compare with a maintained client such as
   `ASC_KEY_PATH` set (an App Store Connect API key kept outside the repo, App
   Manager role), it signs in with the key instead of the Apple Account in Xcode,
   and fills in TestFlight's "What to test" from the commits since the last build.
+  An App Manager key can't create a new App Store profile, so after adding a
+  capability, upload once with the Apple Account in Xcode (unset the three
+  variables) to let Xcode make the profile; the key works again after that.
