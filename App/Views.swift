@@ -202,7 +202,7 @@ struct SignInView: View {
                             .textContentType(.password)
                     }
                     .padding(6)
-                    .background(RoundedRectangle(cornerRadius: 16).fill(.white.opacity(0.08)))
+                    .cardSurface(cornerRadius: 16, opacity: 0.08)
                 }
 
                 if let error {
@@ -251,7 +251,7 @@ struct SignInView: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
+                    .cardSurface(cornerRadius: 14, opacity: 0.08)
                 }
                 .buttonStyle(.plain)
 
@@ -380,13 +380,13 @@ struct SettingsView: View {
                     menuRow("stethoscope", .gray, "Diagnostics", value: nil) { DiagnosticsView() }
                 }
                 .padding(6)
-                .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
+                .cardSurface(cornerRadius: 14, opacity: 0.08)
 
                 // A quick action, not a setting: one row (what it does is on the Alerts page).
                 if store.alertsEnabled {
                     VStack(alignment: .leading, spacing: 8) { closeWatchRow }
                         .padding(10)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
+                        .cardSurface(cornerRadius: 14, opacity: 0.08)
                 }
 
                 Button(role: .destructive) { confirmSignOut = true } label: {
@@ -832,7 +832,7 @@ struct SettingsView: View {
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
+        .cardSurface(cornerRadius: 14, opacity: 0.08)
     }
 
     @ViewBuilder
@@ -1145,7 +1145,7 @@ private struct SettingsCard<Content: View>: View {
             }
             VStack(alignment: .leading, spacing: 8) { content }
                 .padding(10)
-                .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
+                .cardSurface(cornerRadius: 14, opacity: 0.08)
         }
     }
 }
@@ -1283,7 +1283,7 @@ struct HapticPatternsView: View {
                             Image(systemName: "play.fill").scaledFont(size: 11)
                         }
                         .padding(10)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+                        .cardSurface()
                     }
                     .buttonStyle(.plain)
                 }
@@ -1294,7 +1294,7 @@ struct HapticPatternsView: View {
                         Image(systemName: "play.fill").scaledFont(size: 11)
                     }
                     .padding(10)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+                    .cardSurface()
                 }
                 .buttonStyle(.plain)
             }

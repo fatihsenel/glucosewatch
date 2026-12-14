@@ -60,7 +60,7 @@ private struct TreatmentRow: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+        .cardSurface()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Low treated \(when)" + (treatment.grams.map { ", \(Int($0.rounded())) grams" } ?? ""))
         .accessibilityValue(detail)

@@ -491,7 +491,7 @@ struct WeatherCard: View {
                 }
             }
             .padding(8)
-            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+            .cardSurface()
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Glucose weather today: \(today.title). \(today.caption)")
             .accessibilityValue(days.dropLast().map {
@@ -531,7 +531,7 @@ struct SpiralCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(8)
-            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+            .cardSurface()
             .playWhenSeen(pageVisible: visible, threshold: 0.5) {
                 guard !reduceMotion else { drawn = 1; return }
                 drawn = 0
@@ -714,7 +714,7 @@ struct RangeRunCard: View {
                 Spacer(minLength: 0)
             }
             .padding(8)
-            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+            .cardSurface()
             .playWhenSeen(pageVisible: visible) {
                 guard !shown else { return }
                 if reduceMotion { shown = true } else { withAnimation(.easeOut(duration: 1.1)) { shown = true } }
@@ -812,7 +812,7 @@ struct SensorLifeCard: View {
             Spacer(minLength: 0)
         }
         .padding(RingsCard.narrow ? 8 : 10)
-        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
+        .cardSurface(cornerRadius: 14, opacity: 0.08)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Sensor life")
         .accessibilityValue("\(line1). \(line2)")
@@ -900,7 +900,7 @@ struct LowHistoryCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(8)
-            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+            .cardSurface()
             .playWhenSeen(pageVisible: visible) {
                 guard !shown else { return }
                 if reduceMotion { shown = true } else { withAnimation(.spring(response: 0.5, dampingFraction: 0.7)) { shown = true } }

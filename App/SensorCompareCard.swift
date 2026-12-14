@@ -52,7 +52,7 @@ struct SensorCompareCard: View {
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+        .cardSurface()
         .accessibilityElement(children: .combine)
     }
 

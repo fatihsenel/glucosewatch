@@ -265,7 +265,7 @@ struct GoalCard: View {
             Spacer(minLength: 0)
         }
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
+        .cardSurface(cornerRadius: 14, opacity: 0.08)
         .accessibilityElement(children: .combine)
     }
 }

@@ -782,4 +782,15 @@ final class Logic20Tests: XCTestCase {
         XCTAssertEqual(DeepLink.action(from: DeepLink.logMeal), .logMeal)
         XCTAssertNil(DeepLink.action(from: URL(string: "glucosewatch://treat/high")!))
     }
+
+    func testRangeWeather() {
+        // None in range; starts at 0.3 just past the limit, full 30 below / 80 above.
+        XCTAssertEqual(RangeWeather.frost(100, low: 70), 0)
+        XCTAssertEqual(RangeWeather.heat(150, high: 180), 0)
+        XCTAssertEqual(RangeWeather.frost(69, low: 70), 0.3 + 0.7 / 30, accuracy: 1e-9)
+        XCTAssertEqual(RangeWeather.frost(40, low: 70), 1)
+        XCTAssertEqual(RangeWeather.frost(20, low: 70), 1)
+        XCTAssertEqual(RangeWeather.heat(220, high: 180), 0.65, accuracy: 1e-9)
+        XCTAssertEqual(RangeWeather.heat(400, high: 180), 1)
+    }
 }

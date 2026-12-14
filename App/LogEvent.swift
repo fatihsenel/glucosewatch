@@ -34,7 +34,7 @@ struct LogEventView: View {
                                         .scaledFont(size: 12, weight: .semibold)
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 64)
-                                .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+                                .cardSurface()
                             }
                             .buttonStyle(.plain)
                         }
@@ -53,7 +53,7 @@ struct LogEventView: View {
                                 EventRow(event: event)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(8)
-                                    .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+                                    .cardSurface()
                             }
                             .buttonStyle(.plain)
                         }

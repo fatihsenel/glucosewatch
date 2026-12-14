@@ -393,7 +393,7 @@ struct HeroPage: View {
                         .fixedSize() // one line; the name gives way instead
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Capsule().fill(glance ? .black.opacity(0.85) : tint.opacity(0.22)))
+                        .pillSurface(glance ? .black.opacity(0.85) : tint.opacity(0.22))
                         .foregroundStyle(stale ? .orange : tint)
                     if let sensor = snapshot.sensor {
                         SensorLifeRing(sensor: sensor, now: context.date)
@@ -418,6 +418,11 @@ struct HeroPage: View {
                 DialBox(fixed: !plain) { ZStack {
                     if !plain {
                         // Under the dial, so the markers stay on top of the stream.
+                        if !stale, ringTreatment == nil {
+                            // Behind everything; the low tide takes over while treating.
+                            LiquidDial(mgdl: snapshot.current.mgdl, tint: tint, readingTick: rippleTick)
+                                .padding(dialStyle.lineWidth + 6)
+                        }
                         if !stale {
                             DialFlow(mgdl: snapshot.current.mgdl, trend: snapshot.current.trend,
                                      lineWidth: dialStyle.lineWidth)
@@ -641,6 +646,16 @@ struct HeroPage: View {
             .ignoresSafeArea(.container, edges: .bottom)
             .modifier(HeroBackground(tint: tint, glance: glance, now: context.date,
                                         trend: snapshot.isStale(at: context.date) ? .unknown : snapshot.current.trend))
+            .overlay {
+                FrostOverlay(strength: !stale && !nightRedOnly
+                             ? RangeWeather.frost(snapshot.current.mgdl, low: snapshot.targetLow) : 0)
+            }
+            .background {
+                HeatOverlay(strength: !stale && !nightRedOnly
+                            ? RangeWeather.heat(snapshot.current.mgdl, high: snapshot.targetHigh) : 0)
+            }
+            // Melts or cools off when back in range.
+            .animation(.easeOut(duration: 1.6), value: stale ? 0 : snapshot.current.mgdl)
             .overlay {
                 if sensorReady {
                     SensorReadyBurst { withAnimation(.easeOut(duration: 0.5)) { sensorReady = false } }
@@ -2006,7 +2021,7 @@ struct StatTile: View {
         .accessibilityElement(children: .combine)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.08)))
+        .cardSurface(cornerRadius: 10, opacity: 0.08)
     }
 }
 

@@ -410,7 +410,7 @@ struct RingsCard: View {
             Spacer(minLength: 0)
         }
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
+        .cardSurface(cornerRadius: 14, opacity: 0.08)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Today's rings")
         .accessibilityValue(spoken(rings, rangeTarget: rangeTarget))
@@ -822,7 +822,7 @@ struct HourGridCard: View {
             }
         }
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
+        .cardSurface(cornerRadius: 14, opacity: 0.08)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Week by hour")
         .accessibilityValue(spoken(cells))
@@ -1312,7 +1312,7 @@ private struct SensorBarRow: View {
             }
         }
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.07)))
+        .cardSurface(cornerRadius: 12, opacity: 0.07)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Sensor started \(bar.start.formatted(date: .abbreviated, time: .omitted))")
         .accessibilityValue(spokenValue)
@@ -1380,7 +1380,7 @@ struct SteadinessCard: View {
                     .foregroundStyle(.secondary)
             }
             .padding(8)
-            .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
+            .cardSurface(cornerRadius: 14, opacity: 0.08)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Steadiness today")
             .accessibilityValue("\(level.label), variation \(Int(cv.rounded())) percent")

@@ -37,7 +37,7 @@ struct WeekMosaicCard: View {
                 }
             }
             .padding(8)
-            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+            .cardSurface()
         }
     }
 }
@@ -343,7 +343,7 @@ struct EpisodesCard: View {
                 }
             }
             .padding(8)
-            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+            .cardSurface()
             .accessibilityElement(children: .combine)
 
             if episodes.isEmpty && logged == 0 {
@@ -527,7 +527,7 @@ struct TreatmentsCard: View {
                         Image(systemName: "chevron.right").scaledFont(size: 10, weight: .bold).foregroundStyle(.secondary)
                     }
                     .padding(8)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+                    .cardSurface()
                     .accessibilityElement(children: .combine)
                 }
                 .buttonStyle(.plain)
@@ -653,7 +653,7 @@ private struct TreatmentRow: View {
             .minimumScaleFactor(0.7)
         }
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.06)))
+        .cardSurface(cornerRadius: 12, opacity: 0.06)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Treated \(when)\(item.carbs.map { " with \(Int($0)) grams" } ?? "")")
         .accessibilityValue(item.minutes.map { "Back in range after \($0) minutes" + (item.repeated ? ". A second treatment followed." : "") }
@@ -708,7 +708,7 @@ struct LowFreeCard: View {
                 Spacer(minLength: 0)
             }
             .padding(8)
-            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+            .cardSurface()
             .playWhenSeen(pageVisible: visible) {
                 fill = 0
                 if reduceMotion { fill = next.progress } else {
@@ -1079,7 +1079,7 @@ struct ClockCard: View {
                     .frame(maxWidth: .infinity)
             }
             .padding(8)
-            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+            .cardSurface()
             .contentShape(Rectangle())
             .onTapGesture {
                 yesterday.toggle()
@@ -1238,7 +1238,7 @@ struct BadgesCard: View {
                 }
             }
             .padding(8)
-            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+            .cardSurface()
             .playWhenSeen(pageVisible: visible, threshold: 0.4) {
                 shown = false
                 if reduceMotion { shown = true } else {
@@ -1389,7 +1389,7 @@ struct RidgeCard: View {
                     .padding(.leading, RidgePlot.labelWidth)
                 }
                 .padding(8)
-                .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+                .cardSurface()
                 .playWhenSeen(pageVisible: visible, threshold: 0.4) {
                     progress = 0
                     if reduceMotion { progress = 1 } else {

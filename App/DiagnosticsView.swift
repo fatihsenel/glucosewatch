@@ -244,7 +244,7 @@ struct DiagnosticsView: View {
                     }
                 }
                 .padding(8)
-                .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.06)))
+                .cardSurface(cornerRadius: 14, opacity: 0.06)
             }
         }
         if !entries.isEmpty || !health.isEmpty {
@@ -331,7 +331,7 @@ private struct Card<Content: View>: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 16).fill(.white.opacity(0.08)))
+        .cardSurface(cornerRadius: 16, opacity: 0.08)
     }
 }
 
@@ -357,7 +357,7 @@ private struct Tile: View {
         }
         .padding(.vertical, 5)
         .frame(maxWidth: .infinity)
-        .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.07)))
+        .cardSurface(cornerRadius: 9, opacity: 0.07)
         .accessibilityElement(children: .combine)
     }
 }

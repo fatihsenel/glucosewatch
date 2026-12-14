@@ -100,7 +100,7 @@ private struct MealRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+        .cardSurface()
     }
 
     private var summary: String {
