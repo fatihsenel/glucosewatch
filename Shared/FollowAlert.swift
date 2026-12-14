@@ -75,6 +75,7 @@ enum FollowAlert {
             content.title = title(person, kind: kind, unit: AppGroup.unit)
             content.body = body(person, kind: kind)
             content.sound = .default
+            content.interruptionLevel = .timeSensitive
             content.threadIdentifier = "glucose-follow"
             content.categoryIdentifier = categoryId
             content.userInfo = [userInfoKey: person.id]

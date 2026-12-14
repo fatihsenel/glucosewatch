@@ -81,6 +81,7 @@ enum LowTreatment {
         content.title = "Time to recheck"
         content.body = "\(minutes) min since you treated a low. Check your glucose; if it's still low, treat again."
         content.sound = .default
+        content.interruptionLevel = .timeSensitive
         content.threadIdentifier = "glucose"
         content.categoryIdentifier = GlucoseAlert.low.categoryId
         content.userInfo = ["alert": GlucoseAlert.low.rawValue]
@@ -126,6 +127,7 @@ enum LowTreatment {
             content.title = "Still low · \(value(mgdl))"
             content.body = "Sensor readings lag behind. Confirm with a meter and treat again if needed."
             content.sound = .default
+            content.interruptionLevel = .timeSensitive
             content.categoryIdentifier = GlucoseAlert.low.categoryId
             content.userInfo = ["alert": GlucoseAlert.low.rawValue]
             // Normal low alerts take over again.

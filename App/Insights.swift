@@ -26,6 +26,8 @@ struct StatsPage: View {
     @State private var period = Period.day
     /// Where each card starts in the scroll content, for gentle snapping.
     @State private var cardTops: [CGFloat] = []
+    /// The 90-day archive, for comparing this sensor with the last one.
+    @State private var sensorSlots: [GlucoseReading]?
 
     enum Period: Double, CaseIterable {
         case day = 1, week = 7, twoWeeks = 14
@@ -49,6 +51,8 @@ struct StatsPage: View {
                 RangeRunCard()
                     .cardTop()
                 LowFreeCard()
+                    .cardTop()
+                SensorCompareCard(slots: sensorSlots)
                     .cardTop()
                 NavigationLink(destination: LowTreatmentsView()) { LowHistoryCard() }
                     .cardTop()
@@ -159,6 +163,11 @@ struct StatsPage: View {
             .onPreferenceChange(CardTops.self) { cardTops = $0 }
         }
         .scrollTargetBehavior(CardSnap(tops: cardTops))
+        .task {
+            guard sensorSlots == nil else { return }
+            let recent = timeline
+            sensorSlots = await Task.detached { HistoryStore.slots(days: HistoryStore.archiveDays, recent: recent) }.value
+        }
         .pageBackground(GlucoseRange.inRange.color.opacity(0.6))
         .pageTitle("Stats", icon: "chart.bar.fill", color: GlucoseRange.inRange.color)
     }

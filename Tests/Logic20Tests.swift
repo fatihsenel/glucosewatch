@@ -726,4 +726,60 @@ final class Logic20Tests: XCTestCase {
         XCTAssertEqual(TimeZoneLog.zoneCount(in: DateInterval(start: flight, end: flight.addingTimeInterval(3600)), log: log), 1)
         XCTAssertEqual(TimeZoneLog.zoneCount(in: DateInterval(start: before, end: flight), log: [log[0]]), 1)
     }
+
+    func testSensorComparison() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let day = 86_400.0
+        let prevStart = now.addingTimeInterval(-12 * day), curStart = now.addingTimeInterval(-2 * day)
+        let log = [SensorRecord(serial: "A", activated: prevStart, lifetimeDays: 14, lastSeen: curStart),
+                   SensorRecord(serial: "B", activated: curStart, lifetimeDays: 14, lastSeen: now)]
+        // Last sensor: 120 with one low on its first day; this one reads 150.
+        var slots: [GlucoseReading] = []
+        for i in 0..<(10 * 96) {
+            let d = prevStart.addingTimeInterval(Double(i) * 900)
+            slots.append(GlucoseReading(mgdl: i == 10 || i == 11 ? 60 : 120, trend: .stable, date: d))
+        }
+        for i in 0..<(2 * 96) {
+            slots.append(GlucoseReading(mgdl: 150, trend: .stable, date: curStart.addingTimeInterval(Double(i) * 900)))
+        }
+        let c = SensorComparison.compare(log, slots: slots, low: 70, high: 180, now: now)
+        XCTAssertNotNil(c)
+        // Same span from each start: two days, not the last sensor's ten.
+        XCTAssertEqual(c?.span ?? 0, 2 * day, accuracy: 1)
+        XCTAssertEqual(c?.current.mean ?? 0, 150, accuracy: 0.01)
+        XCTAssertEqual(c?.previous.mean ?? 0, (120 * 190 + 120) / 192, accuracy: 0.01)
+        XCTAssertEqual(c?.previous.lows, 1)
+        XCTAssertEqual(c?.current.lows, 0)
+        XCTAssertEqual(c?.current.inRange, 1)
+        XCTAssertGreaterThanOrEqual(c?.meanDifference ?? 0, SensorComparison.notableMean)
+        // Under a day of readings on the new sensor: nothing to compare yet.
+        XCTAssertNil(SensorComparison.compare(log, slots: slots, low: 70, high: 180,
+                                              now: curStart.addingTimeInterval(0.5 * day)))
+        // One sensor only, or the new one expired.
+        XCTAssertNil(SensorComparison.compare([log[1]], slots: slots, low: 70, high: 180, now: now))
+        XCTAssertNil(SensorComparison.compare(log, slots: slots, low: 70, high: 180, now: now.addingTimeInterval(20 * day)))
+    }
+
+    func testMuteAndControls() {
+        let d = UserDefaults(suiteName: "MuteTests")!
+        d.removePersistentDomain(forName: "MuteTests")
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertNil(AlertMute.until(now: now, defaults: d))
+        AlertMute.mute(now: now, defaults: d)
+        XCTAssertEqual(AlertMute.until(now: now, defaults: d), now.addingTimeInterval(3600))
+        // Ends on its own after an hour.
+        XCTAssertNil(AlertMute.until(now: now.addingTimeInterval(3601), defaults: d))
+        AlertMute.unmute(defaults: d)
+        XCTAssertNil(AlertMute.until(now: now, defaults: d))
+        // Lows break through a Focus and the mute; highs wait.
+        for a in [GlucoseAlert.urgentLow, .low, .predictedLow, .fallingFast] {
+            XCTAssertEqual(a.interruptionLevel, .timeSensitive, a.name)
+        }
+        for a in [GlucoseAlert.high, .predictedHigh, .risingFast] {
+            XCTAssertEqual(a.interruptionLevel, .active, a.name)
+        }
+        XCTAssertEqual(DeepLink.action(from: DeepLink.treatLow), .treatLow)
+        XCTAssertEqual(DeepLink.action(from: DeepLink.logMeal), .logMeal)
+        XCTAssertNil(DeepLink.action(from: URL(string: "glucosewatch://treat/high")!))
+    }
 }

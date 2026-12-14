@@ -12,6 +12,10 @@ enum GlucoseAlert: String, CaseIterable {
 
     var isRate: Bool { self == .fallingFast || self == .risingFast }
 
+    /// The ones that still come through quiet hours also break through a Focus
+    /// and the Mute button; everything else waits like any other app's notice.
+    var interruptionLevel: UNNotificationInterruptionLevel { allowedInQuietHours ? .timeSensitive : .active }
+
     /// Rate alerts and the predicted high fire while in range, so their cooldown
     /// isn't reset on returning to range (a slope hovering at the threshold
     /// would otherwise alert every few minutes).
@@ -473,6 +477,10 @@ enum AlertManager {
             Diagnostics.log(.alertSkipped, "\(alert.name) not sent: quiet hours")
             return nil
         }
+        if let until = AlertMute.until(), !alert.allowedInQuietHours {
+            Diagnostics.log(.alertSkipped, "\(alert.name) not sent: muted until \(until.formatted(date: .omitted, time: .shortened))")
+            return nil
+        }
         if let last = defaults.object(forKey: key(alert)) as? Date,
            Date.now.timeIntervalSince(last) < alert.cooldown {
             Diagnostics.log(.alertSkipped, "\(alert.name) not sent: sent at \(last.formatted(date: .omitted, time: .shortened)), waiting \(Int(alert.cooldown / 60)) min")
@@ -490,6 +498,7 @@ enum AlertManager {
                                   nightLimit: limits.night ? (alert == .low ? limits.low : alert == .high ? limits.high : nil) : nil,
                                   insulinOnBoard: risk.insulin)
         content.sound = .default
+        content.interruptionLevel = alert.interruptionLevel
         content.threadIdentifier = "glucose"
         content.categoryIdentifier = alert.categoryId
         content.userInfo = ["alert": alert.rawValue]
@@ -593,7 +602,10 @@ enum StaleAlert {
             case .backHigh: "Readings are back · still high"
             }
             content.body = "\(unit.format(snapshot.current.mgdl)) \(unit.label) \(snapshot.current.trend.arrow)"
-            if recovery == .backInRange { content.interruptionLevel = .passive } else { content.sound = .default }
+            if recovery == .backInRange { content.interruptionLevel = .passive } else {
+                content.sound = .default
+                content.interruptionLevel = recovery == .backLow ? .timeSensitive : .active
+            }
             content.threadIdentifier = "glucose"
             try? await center.add(UNNotificationRequest(identifier: notificationId, content: content, trigger: nil))
             return
@@ -620,6 +632,8 @@ enum StaleAlert {
                 : "The sensor or phone stopped sending readings. \(last)"
         }
         content.sound = .default
+        // A gap is when a low can go unseen: through a Focus too.
+        content.interruptionLevel = .timeSensitive
         content.threadIdentifier = "glucose"
         let request = UNNotificationRequest(identifier: notificationId, content: content, trigger: nil)
         try? await center.add(request)

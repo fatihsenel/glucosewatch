@@ -116,6 +116,14 @@ struct DashboardView: View {
             if !closeWatch.isActive { closeWatch.start(store: store) }
         case .logMeal:
             loggingMeal = true
+        case .treatLow:
+            // Same as "Treated": the hero shows the recheck countdown, with undo.
+            withAnimation { page = 0 }
+            guard store.treatment == nil else { return }
+            Task {
+                await store.treatLow()
+                WKInterfaceDevice.current().play(.success)
+            }
         case nil:
             break
         }

@@ -1,3 +1,5 @@
+import WidgetKit
+import UserNotifications
 import SwiftUI
 import Charts
 
@@ -560,6 +562,9 @@ struct SettingsView: View {
                                     }
                                     SettingsNote("Only lows, fast falls and no-data alerts sound during quiet hours. Close watch (on the main Settings page) checks every 2 min for up to 1 hour, even with the screen off, and uses more battery.")
                                 }
+                                SettingsCard(title: "Focus and mute") {
+                                    FocusMuteRows()
+                                }
             }
         }
     }
@@ -1033,6 +1038,45 @@ struct FollowingView: View {
 /// A settings detail page: the same background and card spacing as the main page.
 /// A settings caption: its first sentence, with ⓘ for the rest, so detail pages
 /// stay short. A one-sentence note is shown whole.
+/// Whether lows can break through a Focus, and the hour-long mute from
+/// Control Center (with a way to end it early).
+private struct FocusMuteRows: View {
+    @State private var timeSensitiveOff = false
+    @State private var muted: Date? = AlertMute.until()
+
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            VStack(alignment: .leading, spacing: 6) {
+                if let until = muted, until > context.date {
+                    HStack {
+                        SettingsLabel(icon: "bell.slash.fill", color: .orange,
+                                      title: "Muted until \(until.formatted(date: .omitted, time: .shortened))")
+                        Spacer(minLength: 0)
+                    }
+                    Button("Unmute") {
+                        AlertMute.unmute()
+                        muted = nil
+                        if #available(watchOS 26.0, *) { ControlCenter.shared.reloadAllControls() }
+                    }
+                    .tint(.orange)
+                }
+                if timeSensitiveOff {
+                    Label("Time Sensitive is off for Glucose, so a Focus can hold back lows. Turn it on in the Settings app under Notifications.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .scaledFont(size: 11, weight: .semibold)
+                        .foregroundStyle(.orange)
+                }
+                SettingsNote("During a Focus, lows and no-data alerts still come through; highs wait. Low soon and fast falls count as lows. The Mute alerts button in Control Center does the same for an hour.")
+            }
+        }
+        .task {
+            let settings = await UNUserNotificationCenter.current().notificationSettings()
+            timeSensitiveOff = settings.timeSensitiveSetting == .disabled
+            muted = AlertMute.until()
+        }
+    }
+}
+
 private struct SettingsNote: View {
     let text: String
     @State private var showAll = false

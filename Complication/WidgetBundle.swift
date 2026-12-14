@@ -24,6 +24,8 @@ struct GlucoseWidgets: WidgetBundle {
             GlucoseMomentWidget()
             CloseWatchControl()
             LogCarbsControl()
+            TreatLowControl()
+            MuteAlertsControl()
         }
     }
 }
@@ -55,5 +57,39 @@ struct LogCarbsControl: ControlWidget {
         }
         .displayName("Log Carbs")
         .description("Opens Glucose on the meal entry.")
+    }
+}
+
+/// Opens the app and logs a low treatment with your usual fast carbs.
+@available(watchOS 26.0, *)
+struct TreatLowControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "GlucoseTreatLowControl") {
+            ControlWidgetButton(action: OpenURLIntent(DeepLink.treatLow)) {
+                Label("Treat Low", systemImage: "cross.case.fill")
+            }
+        }
+        .displayName("Treat Low")
+        .description("Logs your fast carbs and reminds you to recheck.")
+    }
+}
+
+/// Mutes high and rising alerts for an hour. Lows still alert.
+@available(watchOS 26.0, *)
+struct MuteAlertsControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "GlucoseMuteAlertsControl", provider: Provider()) { muted in
+            ControlWidgetToggle(isOn: muted, action: MuteAlertsIntent()) {
+                Label(muted ? "Muted 1 h" : "Mute Alerts", systemImage: muted ? "bell.slash.fill" : "bell.fill")
+            }
+            .tint(.orange)
+        }
+        .displayName("Mute Alerts")
+        .description("Mutes high and rising alerts for an hour. Lows still alert.")
+    }
+
+    struct Provider: ControlValueProvider {
+        var previewValue: Bool { false }
+        func currentValue() async throws -> Bool { AlertMute.until() != nil }
     }
 }

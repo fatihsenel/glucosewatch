@@ -1149,7 +1149,8 @@ struct SensorHistoryView: View {
     var body: some View {
         TimelineView(.everyMinute) { context in
             let bars = SensorLog.bars(SensorLog.load(), readings: store.timeline, now: context.date)
-            let ranges = SensorRange.shares(bars, slots: HistoryStore.slots(days: 90, now: context.date),
+            let slots = HistoryStore.slots(days: 90, now: context.date)
+            let ranges = SensorRange.shares(bars, slots: slots,
                                             low: store.snapshot?.targetLow ?? 70,
                                             high: store.snapshot?.targetHigh ?? 180)
             ScrollView {
@@ -1163,6 +1164,7 @@ struct SensorHistoryView: View {
                             .frame(height: 12)
                         summary(bars)
                         best(bars, ranges)
+                        SensorCompareCard(slots: slots, always: true)
                         ForEach(bars.reversed()) { bar in
                             SensorBarRow(bar: bar, shares: ranges[bar.start])
                         }
