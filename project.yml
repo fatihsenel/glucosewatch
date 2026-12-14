@@ -93,7 +93,7 @@ targets:
       - Tests
       - Shared
       - path: Complication
-        excludes: [WidgetBundle.swift, Info.plist, "*.entitlements"]
+        excludes: [WidgetBundle.swift, Info.plist, "*.entitlements", "*.xcprivacy"]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.fatihsenel.glucosewatch.tests
