@@ -16,6 +16,7 @@ enum DoctorReport {
         let end: Date
         let report: PeriodReport
         var comparison: PeriodComparison? = nil
+        var a1c: A1cSummary? = nil
     }
 
     /// Writes the PDF and returns its URL, or nil when it couldn't be made.
@@ -105,6 +106,15 @@ private struct SummaryPage: View {
                     SectionTitle("Glucose statistics")
                     StatRow("Average glucose", "\(unit.format(stats.mean)) \(unit.label)")
                     StatRow("Glucose management indicator (GMI)", String(format: "%.1f%%", stats.gmi))
+                    if let a1c = input.a1c {
+                        StatRow("Estimated A1c, 90 days weighted", String(format: "%.1f%%", a1c.percent),
+                                note: a1c.calibration.map { "matched to lab of \($0.date.formatted(date: .abbreviated, time: .omitted))" }
+                                    ?? "GMI, \(Int(a1c.estimate.daysOfData.rounded())) days of data")
+                        if let lab = a1c.lastLab {
+                            StatRow("Last lab A1c", String(format: "%.1f%%", lab.percent),
+                                    note: lab.date.formatted(date: .abbreviated, time: .omitted))
+                        }
+                    }
                     StatRow("Coefficient of variation (CV)", "\(Int(stats.cv.rounded()))%", note: "target ≤ 36%")
                     StatRow("Low episodes (< \(unit.format(input.low)))", "\(report.lowEpisodes)")
                     if let carbs = report.carbsPerDay { StatRow("Carbs logged", "\(Int(carbs.rounded())) g/day") }

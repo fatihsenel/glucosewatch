@@ -28,6 +28,9 @@ struct StatsPage: View {
     @State private var cardTops: [CGFloat] = []
     /// The 90-day archive, for comparing this sensor with the last one.
     @State private var sensorSlots: [GlucoseReading]?
+    @State private var a1cSlots: [GlucoseReading]?
+    @State private var a1c: A1cSummary?
+    @AppStorage(A1cSource.revisionKey, store: AppGroup.defaults) private var a1cRevision = 0
 
     enum Period: Double, CaseIterable {
         case day = 1, week = 7, twoWeeks = 14
@@ -48,6 +51,8 @@ struct StatsPage: View {
                     .cardTop()
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens the time-in-range calendar")
+                A1cCard(slots: a1cSlots, summary: a1c)
+                    .cardTop()
                 RangeRunCard()
                     .cardTop()
                 LowFreeCard()
@@ -167,9 +172,17 @@ struct StatsPage: View {
             guard sensorSlots == nil else { return }
             let recent = timeline
             sensorSlots = await Task.detached { HistoryStore.slots(days: HistoryStore.archiveDays, recent: recent) }.value
+            await loadA1c()
         }
+        .onChange(of: a1cRevision) { Task { await loadA1c() } }
         .pageBackground(GlucoseRange.inRange.color.opacity(0.6))
         .pageTitle("Stats", icon: "chart.bar.fill", color: GlucoseRange.inRange.color)
+    }
+
+    private func loadA1c() async {
+        let slots = A1cSource.slots(sensorSlots), now = snapshot.current.date
+        a1c = await Task.detached { slots.flatMap { A1cSource.summary(slots: $0, now: now) } }.value
+        a1cSlots = slots
     }
 
     private func footnote(_ stats: GlucoseStats, available: Double) -> String {

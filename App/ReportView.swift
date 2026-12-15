@@ -68,7 +68,9 @@ struct ReportView: View {
         let input = DoctorReport.Input(name: snapshot.patientName, unit: store.unit,
                                        low: snapshot.targetLow, high: snapshot.targetHigh,
                                        readings: store.timeline, events: store.events,
-                                       end: report.end, report: report, comparison: comparison)
+                                       end: report.end, report: report, comparison: comparison,
+                                       a1c: A1cSource.slots(HistoryStore.slots(days: A1cEstimate.days, recent: store.timeline))
+                                           .flatMap { A1cSource.summary(slots: $0, now: report.end) })
         pdf = DoctorReport.write(input, to: folder.appendingPathComponent(DataExport.fileName("glucose-report", ext: "pdf", date: report.end)))
         let csvURL = folder.appendingPathComponent(DataExport.fileName("glucose-data", ext: "csv", date: report.end))
         let text = DataExport.csv(readings: store.timeline, events: store.events, from: report.start, to: report.end)

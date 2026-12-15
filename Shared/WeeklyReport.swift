@@ -68,7 +68,7 @@ struct PeriodReport {
 enum WeeklyReport {
     private static let sentKey = "weekly.lastWeek"
 
-    static func text(_ r: PeriodReport, previous: PeriodReport?, unit: GlucoseUnit) -> (title: String, body: String) {
+    static func text(_ r: PeriodReport, previous: PeriodReport?, unit: GlucoseUnit, a1c: Double? = nil) -> (title: String, body: String) {
         var title = "This week · \(r.inRangePercent)% in range"
         if let previous {
             let change = r.inRangePercent - previous.inRangePercent
@@ -76,7 +76,7 @@ enum WeeklyReport {
         }
         var parts = [
             "Avg \(unit.format(r.stats.mean)) \(unit.label)",
-            String(format: "GMI %.1f%%", r.stats.gmi),
+            a1c.map { String(format: "A1c ~%.1f%%", $0) } ?? String(format: "GMI %.1f%%", r.stats.gmi),
             r.lowEpisodes == 0 ? "no lows" : "\(r.lowEpisodes) low\(r.lowEpisodes == 1 ? "" : "s")",
         ]
         if r.daysWithData < r.days { parts.append("data on \(r.daysWithData) of \(r.days) days") }
@@ -101,7 +101,7 @@ enum WeeklyReport {
         let previous = PeriodReport(days: 7, end: now.addingTimeInterval(-7 * 86_400), readings: readings,
                                     low: snapshot.targetLow, high: snapshot.targetHigh, events: events)
 
-        let (title, body) = text(report, previous: previous, unit: AppGroup.unit)
+        let (title, body) = text(report, previous: previous, unit: AppGroup.unit, a1c: A1cSummary.current(now: now)?.percent)
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body

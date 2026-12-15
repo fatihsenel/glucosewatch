@@ -17,6 +17,7 @@ struct GlucoseWidgets: WidgetBundle {
         WeekMosaicWidget()
         SparklineWidget()
         SensorLifeWidget()
+        A1cWidget()
         TodayClockWidget()
         BigNumberWidget()
         WeatherWidget()

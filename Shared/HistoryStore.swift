@@ -36,13 +36,18 @@ enum HistoryStore {
         if let url, let data = try? JSONEncoder().encode(merged) {
             try? data.write(to: url, options: .atomic)
         }
-        updateArchive(with: merged, from: (snapshot.history + [snapshot.current]).map(\.date).min())
+        let from = (snapshot.history + [snapshot.current]).map(\.date).min()
+        updateArchive(with: merged, from: from)
+        // The first time, the daily log takes the whole archive.
+        let daily = DailyLog.load().isEmpty ? slots(days: archiveDays, recent: merged) : GlucoseStats.bucketed(merged, slot: slot)
+        DailyLog.update(with: daily, from: from)
         return merged
     }
 
     static func clear() {
         if let url { try? FileManager.default.removeItem(at: url) }
         if let archiveFile { try? FileManager.default.removeItem(at: archiveFile) }
+        DailyLog.clear()
     }
 
     // MARK: Long-term archive

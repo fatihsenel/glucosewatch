@@ -625,6 +625,7 @@ final class GlucoseStore: ObservableObject {
         EventStore.clear()
         HealthSync.reset()
         RangeGoal.clear()
+        A1cPlan.clear()
         LowTreatment.clear()
         treatment = nil
         SensorReminder.clear()

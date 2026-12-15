@@ -793,4 +793,125 @@ final class Logic20Tests: XCTestCase {
         XCTAssertEqual(RangeWeather.heat(220, high: 180), 0.65, accuracy: 1e-9)
         XCTAssertEqual(RangeWeather.heat(400, high: 180), 1)
     }
+
+    func testA1cEstimate() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func slots(days: Double, _ value: (TimeInterval) -> Double) -> [GlucoseReading] {
+            stride(from: 0.0, to: days * 86_400, by: 900).map { age in
+                GlucoseReading(mgdl: value(age), trend: .unknown, date: now.addingTimeInterval(-age))
+            }
+        }
+        // Flat 154 mg/dL for 90 days is GMI 7.0%, about 53 mmol/mol.
+        let flat = A1cEstimate(slots: slots(days: 90) { _ in 154 }, now: now)!
+        XCTAssertEqual(flat.percent, 3.31 + 0.02392 * 154, accuracy: 1e-9)
+        XCTAssertEqual(flat.mmolPerMol, 53, accuracy: 0.5)
+        XCTAssertEqual(flat.confidence, .good)
+        XCTAssertEqual(flat.coverage, 1, accuracy: 0.01)
+        XCTAssertEqual(flat.monthChange ?? 99, 0, accuracy: 1e-9)
+
+        // The last month counts more than the first: 120 recent, 200 before.
+        let improving = A1cEstimate(slots: slots(days: 90) { $0 < 30 * 86_400 ? 120 : 200 }, now: now)!
+        let plainMean = (120.0 + 200 + 200) / 3
+        XCTAssertLessThan(improving.mean, plainMean)
+        XCTAssertEqual(improving.months.compactMap { $0 }.count, 3)
+        XCTAssertEqual(improving.monthChange!, 0.02392 * (120 - 200), accuracy: 1e-6)
+        XCTAssertEqual(A1cEstimate.weight(age: 0), 1)
+        XCTAssertEqual(A1cEstimate.weight(age: 60 * 86_400), 0.5, accuracy: 1e-9)
+
+        // Short history: early under 14 days, partial until ~60, none under 3.
+        XCTAssertEqual(A1cEstimate(slots: slots(days: 7) { _ in 150 }, now: now)?.confidence, .early)
+        let month = A1cEstimate(slots: slots(days: 30) { _ in 150 }, now: now)!
+        XCTAssertEqual(month.confidence, .partial)
+        XCTAssertNil(month.months[0])
+        XCTAssertNil(month.monthChange)
+        XCTAssertNil(A1cEstimate(slots: slots(days: 2) { _ in 150 }, now: now))
+        // Sparse data over 90 days is partial; slots older than 90 days are ignored.
+        let sparse = slots(days: 90) { _ in 150 }.enumerated().filter { $0.offset % 2 == 0 }.map(\.element)
+        XCTAssertEqual(A1cEstimate(slots: sparse, now: now)?.confidence, .partial)
+        let old = slots(days: 100) { $0 > 90 * 86_400 ? 400 : 150 }
+        XCTAssertEqual(A1cEstimate(slots: old, now: now)!.mean, 150, accuracy: 1e-9)
+    }
+
+    func testA1cPlan() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let day = 86_400.0
+        func slots(days: Double, _ value: (TimeInterval) -> Double) -> [GlucoseReading] {
+            stride(from: 0.0, to: days * day, by: 900).map { age in
+                GlucoseReading(mgdl: value(age), trend: .unknown, date: now.addingTimeInterval(-age))
+            }
+        }
+        let flat = slots(days: 90) { _ in 154 }
+        let gmi154 = A1cEstimate.gmi(154)
+
+        // Calibration: lab 0.4 above GMI, clamped at 1.5, none without 14 days before it.
+        XCTAssertEqual(A1cPlan.offset(lab: gmi154 + 0.4, date: now, slots: flat)!, 0.4, accuracy: 1e-9)
+        XCTAssertEqual(A1cPlan.offset(lab: gmi154 + 3, date: now, slots: flat), 1.5)
+        XCTAssertNil(A1cPlan.offset(lab: 7, date: now, slots: slots(days: 5) { _ in 154 }))
+        // The newest lab with an offset, within a year.
+        let labs = [A1cLab(percent: 7, date: now.addingTimeInterval(-200 * day), offset: 0.2),
+                    A1cLab(percent: 7, date: now.addingTimeInterval(-20 * day), offset: -0.3),
+                    A1cLab(percent: 7, date: now.addingTimeInterval(-5 * day), offset: nil)]
+        XCTAssertEqual(A1cPlan.currentOffset(labs, now: now)?.offset, -0.3)
+        XCTAssertNil(A1cPlan.currentOffset([labs[0]], now: now.addingTimeInterval(200 * day)))
+
+        // Forecast: steady glucose forecasts the same; a better month pulls it down.
+        let lab = now.addingTimeInterval(30 * day)
+        XCTAssertEqual(A1cPlan.forecast(flat, now: now, until: lab, mean: 154)!, gmi154, accuracy: 1e-9)
+        let better = A1cPlan.forecast(flat, now: now, until: lab, mean: 120)!
+        XCTAssertLessThan(better, gmi154)
+        XCTAssertGreaterThan(better, A1cEstimate.gmi(120))
+        XCTAssertNil(A1cPlan.forecast(flat, now: now, until: now.addingTimeInterval(-day), mean: 154))
+        XCTAssertNil(A1cPlan.forecast(flat, now: now, until: now.addingTimeInterval(100 * day), mean: 154))
+
+        // Needed average: without a lab date it's the goal's GMI mean; with one,
+        // keeping it makes the forecast land exactly on the goal.
+        XCTAssertEqual(A1cPlan.neededMean(goal: gmi154, offset: 0, slots: flat, now: now, by: nil), 154, accuracy: 1e-6)
+        XCTAssertEqual(A1cPlan.neededMean(goal: gmi154 + 0.3, offset: 0.3, slots: flat, now: now, by: nil), 154, accuracy: 1e-6)
+        let needed = A1cPlan.neededMean(goal: 6.5, offset: 0, slots: flat, now: now, by: lab)
+        XCTAssertLessThan(needed, (6.5 - 3.31) / 0.02392)
+        XCTAssertEqual(A1cPlan.forecast(flat, now: now, until: lab, mean: needed)!, 6.5, accuracy: 1e-6)
+
+        // Summary: adjusted by the lab, on track when the last 2 weeks are under the needed average.
+        let summary = A1cSummary(slots: flat, now: now, labs: [labs[1]], nextLab: lab, goal: 7.5)!
+        XCTAssertEqual(summary.percent, gmi154 - 0.3, accuracy: 1e-9)
+        XCTAssertEqual(summary.forecast!, gmi154 - 0.3, accuracy: 1e-9)
+        XCTAssertEqual(summary.recentMean!, 154, accuracy: 1e-9)
+        XCTAssertEqual(summary.onTrack, true)
+        XCTAssertEqual(A1cSummary(slots: flat, now: now, labs: [], nextLab: nil, goal: 6)?.onTrack, false)
+        XCTAssertNil(A1cSummary(slots: flat, now: now, labs: [], nextLab: now.addingTimeInterval(-day), goal: nil)?.nextLab)
+        // The weekly notification shows it in place of the week's GMI.
+        let week = PeriodReport(days: 7, end: now, readings: flat, low: 70, high: 180, events: [])!
+        XCTAssertTrue(WeeklyReport.text(week, previous: nil, unit: .mgdl, a1c: 6.84).body.contains("A1c ~6.8%"))
+        XCTAssertTrue(WeeklyReport.text(week, previous: nil, unit: .mgdl).body.contains("GMI 7.0%"))
+    }
+
+    func testDailyLog() {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("daily-\(UUID()).json")
+        let saved = DailyLog.url
+        DailyLog.url = tmp
+        defer { DailyLog.url = saved; try? FileManager.default.removeItem(at: tmp) }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let day = 86_400.0
+        let slots = stride(from: 0.0, to: 120 * day, by: 900).map {
+            GlucoseReading(mgdl: 154, trend: .unknown, date: now.addingTimeInterval(-$0))
+        }
+        // First use takes everything; later updates rewrite only the days touched.
+        DailyLog.update(with: slots, from: now, now: now, calendar: calendar)
+        let days = DailyLog.load()
+        XCTAssertEqual(days.count, 121)
+        XCTAssertEqual(days.last!.mean, 154)
+        let today = calendar.startOfDay(for: now)
+        DailyLog.update(with: [GlucoseReading(mgdl: 200, trend: .unknown, date: now)], from: now, now: now, calendar: calendar)
+        XCTAssertEqual(DailyLog.load().last!, DailyLog.Day(start: today, mean: 200, slots: 1))
+        XCTAssertEqual(DailyLog.load().count, 121)
+        // Weekly trail: weeks with 14+ days behind them, offset applied.
+        let trail = DailyLog.trail(days, now: now, weeks: 20, offset: -0.2)
+        XCTAssertEqual(trail.count, 16)
+        XCTAssertEqual(trail.last!.percent, A1cEstimate.gmi(154) - 0.2, accuracy: 0.01)
+        // Days older than 400 are dropped.
+        DailyLog.update(with: [], from: now, now: now.addingTimeInterval(400 * day), calendar: calendar)
+        XCTAssertLessThan(DailyLog.load().count, 121)
+    }
 }

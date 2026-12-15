@@ -6,10 +6,10 @@ import Foundation
 /// defaults entry, and brings the next person's back.
 enum PersonData {
     /// Files in the App Group folder that belong to the person shown.
-    static let files = ["history.json", "archive.bin", "events.json"]
+    static let files = ["history.json", "archive.bin", "events.json", "daily.json"]
     /// App Group defaults keys that belong to the person shown.
     static let keys = [AppGroup.Keys.snapshot, "goal.days", "rings.celebrated",
-                       "sensor.lastActivated", SensorReady.shownKey]
+                       "sensor.lastActivated", SensorReady.shownKey] + A1cPlan.keys
 
     private static let stashPrefix = "person."
 
