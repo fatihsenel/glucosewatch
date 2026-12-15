@@ -914,4 +914,44 @@ final class Logic20Tests: XCTestCase {
         DailyLog.update(with: [], from: now, now: now.addingTimeInterval(400 * day), calendar: calendar)
         XCTAssertLessThan(DailyLog.load().count, 121)
     }
+
+    func testA1cDriversAndRangeForGoal() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let day = 86_400.0
+        // Nights 210 → 150 over the last month; the rest flat at 140.
+        let slots = stride(from: 0.0, to: 60 * day, by: 900).map { age -> GlucoseReading in
+            let date = now.addingTimeInterval(-age)
+            let night = calendar.component(.hour, from: date) < 6
+            return GlucoseReading(mgdl: night ? (age < 30 * day ? 150 : 210) : 140, trend: .unknown, date: date)
+        }
+        let d = A1cDrivers(slots: slots, now: now, low: 70, high: 180, calendar: calendar)!
+        XCTAssertEqual(d.main?.name, "Night")
+        XCTAssertEqual(d.main!.effect, 0.02392 * -60 / 4, accuracy: 1e-6)
+        XCTAssertEqual(d.change, d.main!.effect, accuracy: 1e-6)
+        XCTAssertEqual(d.headline(unit: .mgdl), "Mostly nights: 60 mg/dL lower on average.")
+        XCTAssertEqual(d.previousAbove, 0.25, accuracy: 0.01)
+        XCTAssertEqual(d.above, 0, accuracy: 1e-9)
+        // Under 7 days of a part in either month: nothing.
+        XCTAssertNil(A1cDrivers(slots: slots.filter { $0.date > now.addingTimeInterval(-35 * day) },
+                                now: now, low: 70, high: 180, calendar: calendar))
+
+        // 2 weeks: 20 h a day at 120, 4 h at 260 (mean ~143). Goal mean 131:
+        // bring the highest down to 180 until the average gets there.
+        let mixed = stride(from: 0.0, to: 14 * day, by: 900).map { age -> GlucoseReading in
+            let date = now.addingTimeInterval(-age)
+            return GlucoseReading(mgdl: calendar.component(.hour, from: date) < 4 ? 260 : 120, trend: .unknown, date: date)
+        }
+        let r = RangeForGoal(slots: mixed, now: now, neededMean: 131, low: 70, high: 180)!
+        XCTAssertEqual(r.hoursNow, 20, accuracy: 0.01)
+        XCTAssertTrue(r.reachable)
+        // Excess (143.3 − 131) × 24 h ÷ 80 per high hour ≈ 3.7 h.
+        XCTAssertEqual(r.extraHours, (143.333 - 131) * 24 / 80, accuracy: 0.1)
+        XCTAssertEqual(r.hoursNeeded, 23.7, accuracy: 0.1)
+        XCTAssertEqual(RangeForGoal(slots: mixed, now: now, neededMean: 150, low: 70, high: 180)!.extraHours, 0)
+        XCTAssertFalse(RangeForGoal(slots: mixed, now: now, neededMean: 110, low: 70, high: 180)!.reachable)
+        let partial = RangeForGoal(slots: mixed, now: now, neededMean: 140, low: 70, high: 180)!
+        XCTAssertEqual(partial.extraHours, (143.333 - 140) * 24 / 80, accuracy: 0.1)
+    }
 }

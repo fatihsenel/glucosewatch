@@ -12,6 +12,8 @@ struct A1cView: View {
     @State private var summary: A1cSummary?
     @State private var labs: [A1cLab] = []
     @State private var points: [(date: Date, percent: Double)] = []
+    @State private var drivers: A1cDrivers?
+    @State private var rangeForGoal: RangeForGoal?
     @State private var loaded = false
     @State private var sheet: Sheet?
     @State private var deleting: A1cLab?
@@ -27,6 +29,7 @@ struct A1cView: View {
             if let s = summary {
                 VStack(alignment: .leading, spacing: 10) {
                     header(s)
+                    if let drivers { driversCard(drivers) }
                     forecast(s, now: now)
                     goal(s)
                     YearChart(points: points, labs: labs, goal: s.goal)
@@ -44,12 +47,18 @@ struct A1cView: View {
         }
         .task(id: revision) {
             let slots = slots
-            let result = await Task.detached { () -> (A1cSummary?, [A1cLab], [(date: Date, percent: Double)]) in
+            let low = store.snapshot?.targetLow ?? 70, high = store.snapshot?.targetHigh ?? 180
+            let result = await Task.detached {
+                () -> (A1cSummary?, [A1cLab], [(date: Date, percent: Double)], A1cDrivers?, RangeForGoal?) in
                 let summary = A1cSource.summary(slots: slots, now: now)
                 let points = DailyLog.trail(A1cSource.days(), now: now, offset: summary?.offset ?? 0)
-                return (summary, A1cSource.labs(slots: slots), points)
+                let drivers = A1cDrivers(slots: slots, now: now, low: low, high: high)
+                let range = summary?.neededMean.flatMap {
+                    RangeForGoal(slots: slots, now: now, neededMean: $0, low: low, high: high)
+                }
+                return (summary, A1cSource.labs(slots: slots), points, drivers, range)
             }.value
-            (summary, labs, points) = result
+            (summary, labs, points, drivers, rangeForGoal) = result
             loaded = true
         }
         .sheet(item: $sheet) { which in
@@ -156,6 +165,9 @@ struct A1cView: View {
                             .scaledFont(size: 10, weight: .semibold)
                             .foregroundStyle(onTrack ? GlucoseRange.inRange.color : .orange)
                     }
+                    if let r = rangeForGoal {
+                        rangeLine(r)
+                    }
                 } else {
                     Label("Set a goal", systemImage: "target")
                         .scaledFont(size: 12, weight: .bold)
@@ -170,6 +182,75 @@ struct A1cView: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint("Changes the A1c goal")
+    }
+
+    /// Time in range now and what the goal needs, as hours a day.
+    private func rangeLine(_ r: RangeForGoal) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Image(systemName: "clock.fill").foregroundStyle(GlucoseRange.inRange.color)
+                Text(String(format: "In range %.1f h a day", r.hoursNow))
+            }
+            .scaledFont(size: 10, weight: .semibold)
+            if r.extraHours >= 0.1 {
+                Text(r.reachable
+                     ? String(format: "About %.1f h more, with highs brought down to %@, gets there: %.0f h a day in range.",
+                              r.extraHours, store.unit.format(store.snapshot?.targetHigh ?? 180), r.hoursNeeded.rounded())
+                     : "Bringing every high into range isn't enough on its own; the in-range average needs to come down too.")
+                    .scaledFont(size: 9)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    /// Last month against the one before, by part of the day.
+    private func driversCard(_ d: A1cDrivers) -> some View {
+        let biggest = max(0.05, d.parts.map { abs($0.effect) }.max() ?? 0)
+        return VStack(alignment: .leading, spacing: 4) {
+            Label("What moved it", systemImage: "arrow.left.arrow.right")
+                .scaledFont(size: 12, weight: .bold)
+            Text(String(format: "%@%.1f vs the month before. %@", d.change >= 0 ? "+" : "−", abs(d.change), d.headline(unit: store.unit)))
+                .scaledFont(size: 10)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(A1cDrivers.partNames.map(\.1), id: \.self) { name in
+                if let part = d.parts.first(where: { $0.name == name }) {
+                    HStack(spacing: 4) {
+                        Text(name)
+                            .scaledFont(size: 10)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 58, alignment: .leading)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        DriverBar(fraction: part.effect / biggest)
+                            .frame(height: 8)
+                        Text(String(format: "%@%.2f", part.effect >= 0 ? "+" : "−", abs(part.effect)))
+                            .scaledFont(size: 10, weight: .semibold, design: .rounded)
+                            .monospacedDigit()
+                            .frame(width: 40, alignment: .trailing)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(String(format: "%@: %@ %.2f points, average %@ from %@", name,
+                                               part.effect >= 0 ? "up" : "down", abs(part.effect),
+                                               store.unit.format(part.mean), store.unit.format(part.previousMean)))
+                }
+            }
+            if abs(d.above - d.previousAbove) >= 0.02 {
+                Text("Time high: \(Int((d.previousAbove * 100).rounded()))% → \(Int((d.above * 100).rounded()))%")
+                    .scaledFont(size: 9, weight: .semibold)
+                    .foregroundStyle(d.above < d.previousAbove ? GlucoseRange.inRange.color : .orange)
+            }
+            if abs(d.below - d.previousBelow) >= 0.01 {
+                Text("Time low: \(Int((d.previousBelow * 100).rounded()))% → \(Int((d.below * 100).rounded()))%")
+                    .scaledFont(size: 9, weight: .semibold)
+                    .foregroundStyle(d.below <= d.previousBelow ? GlucoseRange.inRange.color : .orange)
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface()
     }
 
     private func labList(_ labs: [A1cLab]) -> some View {
@@ -202,6 +283,27 @@ struct A1cView: View {
             .frame(maxWidth: .infinity)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A bar from the middle: left and green for a part that brought A1c down,
+/// right and amber for one that pushed it up.
+private struct DriverBar: View {
+    let fraction: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            let half = geo.size.width / 2
+            let width = max(2, half * min(1, abs(fraction)))
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.1))
+                Rectangle().fill(.white.opacity(0.3)).frame(width: 1).offset(x: half)
+                Capsule()
+                    .fill(fraction < 0 ? GlucoseRange.inRange.color : .orange)
+                    .frame(width: width)
+                    .offset(x: fraction < 0 ? half - width : half)
+            }
+        }
     }
 }
 

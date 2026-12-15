@@ -142,7 +142,8 @@ enum A1cSource {
 
     static var goal: Double? {
         #if DEBUG
-        if demo { return 7.0 }
+        // A1C_GOAL overrides it, to see a goal that isn't on track yet.
+        if demo { return Double(ProcessInfo.processInfo.environment["A1C_GOAL"] ?? "") ?? 7.0 }
         #endif
         return A1cPlan.goal
     }
@@ -178,7 +179,10 @@ enum A1cSource {
         return stride(from: now - 90 * 86_400, to: now, by: 900).map { t in
             let h = t / 3600
             let drift = 25 * (now - t) / (90 * 86_400)
-            return GlucoseReading(mgdl: 140 + drift + 45 * sin(h / 1.7) + 12 * sin(h * 1.3), trend: .unknown,
+            // Nights improved most: 40 higher three months ago.
+            let hour = Calendar.current.component(.hour, from: Date(timeIntervalSince1970: t))
+            let night = hour < 6 ? 40 * (now - t) / (90 * 86_400) : 0
+            return GlucoseReading(mgdl: 140 + drift + night + 45 * sin(h / 1.7) + 12 * sin(h * 1.3), trend: .unknown,
                                   date: Date(timeIntervalSince1970: t))
         }
     }()
