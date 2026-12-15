@@ -38,6 +38,22 @@ struct LogEventView: View {
                             }
                             .buttonStyle(.plain)
                         }
+                        NavigationLink(destination: FingerstickEntryView()) {
+                            VStack(spacing: 4) {
+                                Image(systemName: "drop.fill")
+                                    .scaledFont(size: 18, weight: .bold)
+                                    .foregroundStyle(.black)
+                                    .frame(width: 34, height: 34)
+                                    .background(Circle().fill(Color(red: 1, green: 0.42, blue: 0.45).gradient))
+                                Text("Fingerstick")
+                                    .scaledFont(size: 12, weight: .semibold)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 64)
+                            .cardSurface()
+                        }
+                        .buttonStyle(.plain)
                     }
 
                     let recent = store.events

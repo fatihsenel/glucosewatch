@@ -9,7 +9,7 @@ enum PersonData {
     static let files = ["history.json", "archive.bin", "events.json", "daily.json"]
     /// App Group defaults keys that belong to the person shown.
     static let keys = [AppGroup.Keys.snapshot, "goal.days", "rings.celebrated",
-                       "sensor.lastActivated", SensorReady.shownKey] + A1cPlan.keys
+                       "sensor.lastActivated", SensorReady.shownKey, Fingersticks.key] + A1cPlan.keys
 
     private static let stashPrefix = "person."
 

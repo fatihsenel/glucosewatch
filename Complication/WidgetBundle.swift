@@ -23,6 +23,7 @@ struct GlucoseWidgets: WidgetBundle {
         WeatherWidget()
         if #available(watchOS 26.0, *) {
             GlucoseMomentWidget()
+            A1cMomentWidget()
             CloseWatchControl()
             LogCarbsControl()
             TreatLowControl()

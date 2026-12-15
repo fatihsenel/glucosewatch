@@ -1165,6 +1165,7 @@ struct SensorHistoryView: View {
                         summary(bars)
                         best(bars, ranges)
                         SensorCompareCard(slots: slots, always: true)
+                        FingerstickCard(always: true)
                         ForEach(bars.reversed()) { bar in
                             SensorBarRow(bar: bar, shares: ranges[bar.start])
                         }

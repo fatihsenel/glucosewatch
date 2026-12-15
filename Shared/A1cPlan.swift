@@ -220,4 +220,6 @@ enum DailyLog {
 
 enum A1cWidgetKind {
     static let kind = "GlucoseA1c"
+    /// The Smart Stack card around the lab (watchOS 26).
+    static let moment = "GlucoseA1cMoment"
 }

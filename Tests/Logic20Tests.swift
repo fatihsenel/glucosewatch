@@ -983,4 +983,89 @@ final class Logic20Tests: XCTestCase {
         XCTAssertEqual(DeepLink.action(from: DeepLink.addA1cLab), .addA1cLab)
         XCTAssertNil(DeepLink.page(from: DeepLink.addA1cLab))
     }
+
+    func testA1cLabWeek() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        func day(_ d: Int, _ h: Int = 12) -> Date { cal.date(from: DateComponents(year: 2026, month: 3, day: d, hour: h))! }
+        let lab = day(20, 9)
+        XCTAssertEqual(A1cLabWeek.stage(nextLab: nil, labs: [], now: day(19), calendar: cal), .none)
+        XCTAssertEqual(A1cLabWeek.stage(nextLab: lab, labs: [], now: day(12), calendar: cal), .none)
+        XCTAssertEqual(A1cLabWeek.stage(nextLab: lab, labs: [], now: day(13), calendar: cal), .soon(days: 7))
+        XCTAssertEqual(A1cLabWeek.stage(nextLab: lab, labs: [], now: day(19, 23), calendar: cal), .soon(days: 1))
+        XCTAssertEqual(A1cLabWeek.stage(nextLab: lab, labs: [], now: day(20, 20), calendar: cal), .today)
+        XCTAssertEqual(A1cLabWeek.stage(nextLab: lab, labs: [], now: day(21), calendar: cal), .addResult(lab: lab))
+        XCTAssertEqual(A1cLabWeek.stage(nextLab: lab, labs: [], now: day(31), calendar: cal), .none)
+        // Result in: nothing left to show, before or after.
+        let result = A1cLab(percent: 6.6, date: day(20, 10), offset: nil)
+        XCTAssertEqual(A1cLabWeek.stage(nextLab: lab, labs: [result], now: day(22), calendar: cal), .none)
+        XCTAssertTrue(A1cLabWeek.windows(nextLab: lab, labs: [result], now: day(15), calendar: cal).isEmpty)
+
+        XCTAssertEqual(A1cLabWeek.score(.today), 70)
+        XCTAssertGreaterThan(A1cLabWeek.score(.soon(days: 2)), A1cLabWeek.score(.soon(days: 5)))
+        XCTAssertEqual(A1cLabWeek.score(.none), 0)
+
+        // Each midnight from the week before to the end of the after-days.
+        let changes = A1cLabWeek.changes(nextLab: lab, now: day(1), calendar: cal)
+        XCTAssertEqual(changes.first, day(13, 0))
+        XCTAssertEqual(changes.last, day(31, 0))
+        XCTAssertEqual(changes.count, 19)
+        XCTAssertTrue(A1cLabWeek.changes(nextLab: nil, now: day(1), calendar: cal).isEmpty)
+
+        let windows = A1cLabWeek.windows(nextLab: lab, labs: [], now: day(15), calendar: cal)
+        XCTAssertEqual(windows.count, 2)
+        XCTAssertEqual(windows[0].lowerBound, day(15))
+        XCTAssertEqual(windows[0].upperBound, day(21, 0))
+        XCTAssertEqual(windows[1].upperBound, day(31, 0))
+        XCTAssertEqual(A1cLabWeek.windows(nextLab: lab, labs: [], now: day(25), calendar: cal).count, 1)
+    }
+
+    func testFingersticks() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        let readings = (0..<6).map { GlucoseReading(mgdl: 100 + Double($0) * 5, trend: .unknown, date: t0.addingTimeInterval(Double($0) * 300)) }
+        // Halfway between 110 (10 min) and 115 (15 min).
+        XCTAssertEqual(Fingersticks.sensorValue(at: t0.addingTimeInterval(750), readings: readings)!, 112.5, accuracy: 0.01)
+        XCTAssertEqual(Fingersticks.sensorValue(at: t0.addingTimeInterval(1500 + 300), readings: readings), 125)
+        XCTAssertNil(Fingersticks.sensorValue(at: t0.addingTimeInterval(1500 + 900), readings: readings))
+        XCTAssertEqual(Fingersticks.rate(at: t0.addingTimeInterval(1500), readings: readings)!, 1, accuracy: 0.01)
+
+        let check = Fingersticks.make(meter: 100, date: t0.addingTimeInterval(1500), readings: readings)
+        XCTAssertEqual(check.difference, 25)
+        XCTAssertEqual(check.agrees, false)
+        XCTAssertTrue(check.steady)
+        XCTAssertEqual(Fingerstick(date: t0, meter: 90, sensor: 104, rate: 0).agrees, true)
+        XCTAssertEqual(Fingerstick(date: t0, meter: 200, sensor: 232, rate: 0).agrees, false)
+
+        // Two steady checks reading high; a fast-moving one is left out.
+        let checks = [Fingerstick(date: t0, meter: 120, sensor: 136, rate: 0.2),
+                      Fingerstick(date: t0.addingTimeInterval(3600), meter: 100, sensor: 112, rate: -0.5),
+                      Fingerstick(date: t0.addingTimeInterval(7200), meter: 180, sensor: 140, rate: 3)]
+        let accuracy = SensorAccuracy(checks)!
+        XCTAssertEqual(accuracy.used, 2)
+        XCTAssertEqual(accuracy.bias, 14)
+        XCTAssertEqual(accuracy.leaning, 1)
+        XCTAssertEqual(accuracy.agreement, 1)
+        XCTAssertEqual(accuracy.verdict(unit: .mgdl), "Reads about 14 mg/dL high against your meter.")
+        XCTAssertEqual(SensorAccuracy([checks[0]])!.verdict(unit: .mgdl), "One check: 16 mg/dL high.")
+        XCTAssertNil(SensorAccuracy([checks[2]]))
+
+        // Checks go to the sensor that was on; a sensor ends where the next starts.
+        let log = [SensorRecord(serial: "A", activated: t0.addingTimeInterval(-86_400), lifetimeDays: 15, lastSeen: t0),
+                   SensorRecord(serial: "B", activated: t0.addingTimeInterval(5000), lifetimeDays: 15, lastSeen: t0)]
+        // B's only check was taken while moving fast, so B has nothing to show yet.
+        XCTAssertEqual(Fingersticks.bySensor(checks, log: log).map(\.sensor.serial), ["A"])
+        let later = Fingerstick(date: t0.addingTimeInterval(9000), meter: 150, sensor: 138, rate: 0)
+        let groups = Fingersticks.bySensor(checks + [later], log: log)
+        XCTAssertEqual(groups.map(\.sensor.serial), ["A", "B"])
+        XCTAssertEqual(groups[0].accuracy.used, 2)
+        XCTAssertEqual(groups[1].accuracy.checks.count, 2)
+        XCTAssertEqual(groups[1].accuracy.bias, -12)
+
+        let defaults = UserDefaults(suiteName: "fingerstick-test")!
+        defaults.removePersistentDomain(forName: "fingerstick-test")
+        Fingersticks.save(checks, now: t0, defaults: defaults)
+        XCTAssertEqual(Fingersticks.load(defaults).count, 3)
+        Fingersticks.remove(checks[1], defaults: defaults)
+        XCTAssertEqual(Fingersticks.load(defaults).map(\.meter), [120, 180])
+    }
 }

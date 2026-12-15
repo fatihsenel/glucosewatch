@@ -59,6 +59,8 @@ struct StatsPage: View {
                     .cardTop()
                 SensorCompareCard(slots: sensorSlots)
                     .cardTop()
+                FingerstickCard()
+                    .cardTop()
                 NavigationLink(destination: LowTreatmentsView()) { LowHistoryCard() }
                     .cardTop()
                     .buttonStyle(.plain)

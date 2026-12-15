@@ -627,6 +627,7 @@ final class GlucoseStore: ObservableObject {
         HealthSync.reset()
         RangeGoal.clear()
         A1cPlan.clear()
+        Fingersticks.clear()
         Task { await A1cReminder.sync() }
         LowTreatment.clear()
         treatment = nil

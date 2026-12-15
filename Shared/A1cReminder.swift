@@ -22,11 +22,16 @@ enum A1cReminder {
     /// A lab entered up to this many days before the planned date still counts as that lab.
     static let earlyDays = 7
 
+    /// True until a lab from around `nextLab` (or later) has been added.
+    static func resultMissing(nextLab: Date, labs: [A1cLab], calendar: Calendar = .current) -> Bool {
+        guard let earliest = calendar.date(byAdding: .day, value: -earlyDays, to: calendar.startOfDay(for: nextLab))
+        else { return false }
+        return !labs.contains { $0.date >= earliest }
+    }
+
     static func reminders(nextLab: Date?, labs: [A1cLab], now: Date, calendar: Calendar = .current) -> [Reminder] {
-        guard let nextLab else { return [] }
+        guard let nextLab, resultMissing(nextLab: nextLab, labs: labs, calendar: calendar) else { return [] }
         let day = calendar.startOfDay(for: nextLab)
-        guard let earliest = calendar.date(byAdding: .day, value: -earlyDays, to: day),
-              !labs.contains(where: { $0.date >= earliest }) else { return [] }
         let dateText = nextLab.formatted(.dateTime.month(.abbreviated).day())
         return zip(ids, afterDays).compactMap { id, after -> Reminder? in
             guard let base = calendar.date(byAdding: .day, value: after, to: day),

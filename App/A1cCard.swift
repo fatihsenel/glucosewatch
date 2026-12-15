@@ -125,6 +125,7 @@ enum A1cSource {
         let defaults = AppGroup.defaults
         defaults.set(defaults.integer(forKey: revisionKey) + 1, forKey: revisionKey)
         WidgetCenter.shared.reloadTimelines(ofKind: A1cWidgetKind.kind)
+        if #available(watchOS 26.0, *) { WidgetCenter.shared.invalidateRelevance(ofKind: A1cWidgetKind.moment) }
         Task { await A1cReminder.sync() }
     }
 
