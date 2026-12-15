@@ -2,7 +2,9 @@ import Foundation
 
 /// Milestones earned anywhere in the stored history (the 90-day archive).
 /// Judged on whole days only, so a half-tracked day can't win or lose one.
-enum Badge: String, CaseIterable, Sendable {
+enum Badge: String, CaseIterable, Sendable, Identifiable {
+    var id: String { rawValue }
+
     case tracked7, perfectDay, steadyDay, calmNight, lowFree7, goodWeek, calmNights3, lowFree14, greatWeek,
          lowFreeNights7, tracked30
 
@@ -39,6 +41,31 @@ enum Badge: String, CaseIterable, Sendable {
         case .calmNight: return "A whole night in range"
         case .calmNights3: return "3 nights in range in a row"
         case .lowFreeNights7: return "7 nights in a row without a low"
+        }
+    }
+
+    /// Why it's worth having, for the detail sheet.
+    var about: String {
+        switch self {
+        case .tracked7: return "A full week of readings: enough for patterns and averages to start meaning something."
+        case .perfectDay: return "Every reading of a whole day stayed inside your target range."
+        case .steadyDay: return "Glucose varied little all day. A CV under 20% is very stable; 36% is the usual limit."
+        case .lowFree7: return "A week without dropping below your low limit."
+        case .goodWeek: return "Seven days in a row with 80% or more of the time in range."
+        case .lowFree14: return "Two weeks without dropping below your low limit."
+        case .greatWeek: return "Seven days in a row with 90% or more of the time in range."
+        case .tracked30: return "A month of readings: enough for a solid A1c estimate and reliable patterns."
+        case .calmNight: return "The whole night stayed in range, judged on your sleep from Health or the night hours."
+        case .calmNights3: return "Three nights in a row that stayed in range all night."
+        case .lowFreeNights7: return "A week of nights without a low."
+        }
+    }
+
+    var tierName: String {
+        switch tier {
+        case .bronze: return "Bronze"
+        case .silver: return "Silver"
+        case .gold: return "Gold"
         }
     }
 

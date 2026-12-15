@@ -1192,6 +1192,8 @@ struct BadgesCard: View {
     @State private var shown = false
     /// Bumped whenever the medals pop in: a streak of light crosses each earned one.
     @State private var gleam = 0
+    /// The medal tapped, for its detail sheet.
+    @State private var selected: Badge?
 
     // Always drawn (locked until the history loads), so the load task runs.
     var body: some View {
@@ -1214,9 +1216,13 @@ struct BadgesCard: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 6) {
                     ForEach(Array(Badge.allCases.enumerated()), id: \.element) { i, badge in
                         let has = earned[badge] != nil
-                        Medal(badge: badge, earned: has)
-                            .shimmerSweep(trigger: has ? gleam : 0, delay: 0.35 + Double(i) * 0.08, duration: 0.7)
-                            .frame(width: 34, height: 40)
+                        Button { selected = badge } label: {
+                            Medal(badge: badge, earned: has)
+                                .shimmerSweep(trigger: has ? gleam : 0, delay: 0.35 + Double(i) * 0.08, duration: 0.7)
+                                .frame(width: 34, height: 40)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                             .scaleEffect(has && !shown ? 0.3 : 1)
                             .opacity(has && !shown ? 0 : 1)
                             .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.55)
@@ -1225,6 +1231,7 @@ struct BadgesCard: View {
                             .accessibilityLabel(badge.title)
                             .accessibilityValue(has ? "Earned \(earned[badge]!.formatted(date: .abbreviated, time: .omitted))"
                                                 : "Not yet. \(badge.goal)")
+                            .accessibilityHint("Shows what the badge is for")
                     }
                 }
                 if let next {
@@ -1239,6 +1246,9 @@ struct BadgesCard: View {
             }
             .padding(8)
             .cardSurface()
+            .sheet(item: $selected) { badge in
+                BadgeDetail(badge: badge, earnedOn: earned[badge])
+            }
             .playWhenSeen(pageVisible: visible, threshold: 0.4) {
                 shown = false
                 if reduceMotion { shown = true } else {
@@ -1275,6 +1285,45 @@ struct BadgesCard: View {
         if reduceMotion { shown = true } else {
             withAnimation { shown = true }
             gleam += 1
+        }
+    }
+}
+
+/// A tapped badge: the medal large, what it is and what it takes.
+private struct BadgeDetail: View {
+    let badge: Badge
+    let earnedOn: Date?
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 8) {
+                Medal(badge: badge, earned: earnedOn != nil)
+                    .scaleEffect(1.8)
+                    .frame(width: 70, height: 76)
+                    .padding(.top, 4)
+                Text(badge.title)
+                    .scaledFont(size: 17, weight: .bold, design: .rounded)
+                    .multilineTextAlignment(.center)
+                Text("\(badge.tierName) · \(badge.goal)")
+                    .scaledFont(size: 11, weight: .semibold)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Text(badge.about)
+                    .scaledFont(size: 12)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let earnedOn {
+                    Label("Earned \(earnedOn.formatted(date: .abbreviated, time: .omitted))", systemImage: "checkmark.seal.fill")
+                        .scaledFont(size: 12, weight: .semibold)
+                        .foregroundStyle(GlucoseRange.inRange.color)
+                } else {
+                    Label("Not earned yet", systemImage: "lock.fill")
+                        .scaledFont(size: 12, weight: .semibold)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 6)
         }
     }
 }
