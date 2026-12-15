@@ -69,6 +69,9 @@ struct DashboardView: View {
     @EnvironmentObject private var closeWatch: CloseWatch
     /// The meal entry, opened from the Log Carbs control.
     @State private var loggingMeal = false
+    /// The lab A1c entry, from the result reminder.
+    @State private var labSlots: [GlucoseReading]?
+    @AppStorage(A1cReminder.pendingKey, store: AppGroup.defaults) private var labPending = false
     /// The first-run tour, after a sign-in from the sign-in page.
     @AppStorage(FirstRunTour.key) private var tourPending = false
     /// Visible page, so the Stats page only celebrates while it's on screen.
@@ -116,6 +119,9 @@ struct DashboardView: View {
             if !closeWatch.isActive { closeWatch.start(store: store) }
         case .logMeal:
             loggingMeal = true
+        case .addA1cLab:
+            withAnimation { page = 2 }
+            labSlots = A1cSource.slots(HistoryStore.slots(days: A1cEstimate.days)) ?? []
         case .treatLow:
             // Same as "Treated": the hero shows the recheck countdown, with undo.
             withAnimation { page = 0 }
@@ -169,6 +175,15 @@ struct DashboardView: View {
                 #endif
                 .sheet(isPresented: $loggingMeal) {
                     NavigationStack { EventEntryView(kind: .meal) }
+                }
+                .sheet(isPresented: Binding(get: { labSlots != nil }, set: { if !$0 { labSlots = nil } })) {
+                    LabEntryView(slots: labSlots ?? [], suggested: nil) { A1cSource.changed() }
+                }
+                // A tapped result reminder: open the lab entry once the pages are up.
+                .task(id: labPending) {
+                    guard labPending else { return }
+                    labPending = false
+                    open(DeepLink.addA1cLab)
                 }
                 // Colours are read from Settings, so rebuild the pages when the theme changes.
                 .id(store.theme)

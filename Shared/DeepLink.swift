@@ -16,7 +16,10 @@ enum DeepLink {
     /// Opens the app and logs a low treatment (from the Control Center button).
     static let treatLow = URL(string: "\(scheme)://treat/low")!
 
-    enum Action: Equatable { case closeWatch, logMeal, treatLow }
+    /// Opens the app on the lab A1c entry (from the result reminder).
+    static let addA1cLab = URL(string: "\(scheme)://a1c/lab")!
+
+    enum Action: Equatable { case closeWatch, logMeal, treatLow, addA1cLab }
 
     /// The action a link asks for, or nil for page links and anything that isn't ours.
     static func action(from url: URL) -> Action? {
@@ -25,6 +28,7 @@ enum DeepLink {
         case "closewatch": return .closeWatch
         case "log" where url.lastPathComponent.lowercased() == "meal": return .logMeal
         case "treat" where url.lastPathComponent.lowercased() == "low": return .treatLow
+        case "a1c" where url.lastPathComponent.lowercased() == "lab": return .addA1cLab
         default: return nil
         }
     }

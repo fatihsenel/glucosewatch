@@ -79,10 +79,7 @@ struct A1cView: View {
         .pageBackground(GlucoseRange.inRange.color.opacity(0.5), for: .navigation)
     }
 
-    private func changed() {
-        revision += 1
-        WidgetCenter.shared.reloadTimelines(ofKind: A1cWidgetKind.kind)
-    }
+    private func changed() { A1cSource.changed() }
 
     private func header(_ s: A1cSummary) -> some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -367,7 +364,7 @@ private struct YearChart: View {
     }
 }
 
-private struct LabEntryView: View {
+struct LabEntryView: View {
     @Environment(\.dismiss) private var dismiss
     let slots: [GlucoseReading]
     let suggested: Double?
@@ -435,7 +432,7 @@ private struct NextLabView: View {
                         dismiss()
                     }
                 }
-                Text("Up to 90 days ahead.")
+                Text("Up to 90 days ahead. Two days after it, you get a reminder to add the result.")
                     .scaledFont(size: 9)
                     .foregroundStyle(.secondary)
             }

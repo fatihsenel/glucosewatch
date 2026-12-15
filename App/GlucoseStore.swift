@@ -613,6 +613,7 @@ final class GlucoseStore: ObservableObject {
         history = HistoryStore.load()
         events = EventStore.load()
         goalDays = RangeGoal.load()
+        await A1cReminder.sync()
         WidgetCenter.shared.reloadAllTimelines()
         await refresh(force: true)
         startPolling()
@@ -626,6 +627,7 @@ final class GlucoseStore: ObservableObject {
         HealthSync.reset()
         RangeGoal.clear()
         A1cPlan.clear()
+        Task { await A1cReminder.sync() }
         LowTreatment.clear()
         treatment = nil
         SensorReminder.clear()

@@ -162,6 +162,39 @@ struct DaySummaryIntent: AppIntent {
     }
 }
 
+/// Logs a lab HbA1c result, so the estimate lines up with it.
+struct LogA1cIntent: AppIntent {
+    static let title: LocalizedStringResource = "Log A1c"
+    static let description = IntentDescription("Adds a lab HbA1c result. The estimated A1c is matched to it.")
+
+    @Parameter(title: "Percent", inclusiveRange: (4, 14))
+    var percent: Double
+
+    @Parameter(title: "Date", description: "When the blood was taken. Leave empty for today.")
+    var date: Date?
+
+    static var parameterSummary: some ParameterSummary { Summary("Log A1c of \(\.$percent)% taken \(\.$date)") }
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let day = min(date ?? .now, .now)
+        let slots = HistoryStore.slots(days: A1cEstimate.days)
+        let lab = A1cPlan.addLab(percent: (percent * 10).rounded() / 10, date: day, slots: slots)
+        await MainActor.run { A1cSource.changed() }
+        await A1cReminder.sync()
+        return .result(dialog: IntentDialog(stringLiteral: LogA1cIntent.reply(lab)))
+    }
+
+    static func reply(_ lab: A1cLab) -> String {
+        let logged = String(format: "Logged A1c %.1f%%.", lab.percent)
+        guard let offset = lab.offset else {
+            return logged + " There isn't enough glucose data before it to match the estimate yet."
+        }
+        if abs(offset) < 0.05 { return logged + " It matches the estimate from your glucose." }
+        return logged + String(format: " It's %.1f points %@ than your glucose suggests, so the estimate now allows for that.",
+                               abs(offset), offset > 0 ? "higher" : "lower")
+    }
+}
+
 struct GlucoseShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: GlucoseNowIntent(), phrases: [
@@ -184,6 +217,10 @@ struct GlucoseShortcuts: AppShortcutsProvider {
             "How's my day in \(.applicationName)",
             "\(.applicationName) today",
         ], shortTitle: "Today", systemImageName: "sun.max.fill")
+        AppShortcut(intent: LogA1cIntent(), phrases: [
+            "Log my A1c in \(.applicationName)",
+            "Add A1c result in \(.applicationName)",
+        ], shortTitle: "Log A1c", systemImageName: "drop.circle.fill")
     }
 }
 

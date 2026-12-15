@@ -954,4 +954,33 @@ final class Logic20Tests: XCTestCase {
         let partial = RangeForGoal(slots: mixed, now: now, neededMean: 140, low: 70, high: 180)!
         XCTAssertEqual(partial.extraHours, (143.333 - 140) * 24 / 80, accuracy: 0.1)
     }
+
+    func testA1cReminder() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let now = cal.date(from: DateComponents(year: 2026, month: 3, day: 1, hour: 12))!
+        let lab = cal.date(from: DateComponents(year: 2026, month: 3, day: 20, hour: 9))!
+        XCTAssertTrue(A1cReminder.reminders(nextLab: nil, labs: [], now: now, calendar: cal).isEmpty)
+
+        let both = A1cReminder.reminders(nextLab: lab, labs: [], now: now, calendar: cal)
+        XCTAssertEqual(both.map(\.id), A1cReminder.ids)
+        XCTAssertEqual(both[0].date, cal.date(from: DateComponents(year: 2026, month: 3, day: 22, hour: 18)))
+        XCTAssertEqual(both[1].date, cal.date(from: DateComponents(year: 2026, month: 3, day: 29, hour: 18)))
+        XCTAssertEqual(both[0].title, "Got your A1c result?")
+
+        // An old lab doesn't count; one from around the date (even a few days early) does.
+        let old = A1cLab(percent: 7, date: lab.addingTimeInterval(-90 * 86_400), offset: nil)
+        XCTAssertEqual(A1cReminder.reminders(nextLab: lab, labs: [old], now: now, calendar: cal).count, 2)
+        let early = A1cLab(percent: 7, date: lab.addingTimeInterval(-3 * 86_400), offset: nil)
+        XCTAssertTrue(A1cReminder.reminders(nextLab: lab, labs: [old, early], now: now, calendar: cal).isEmpty)
+        let later = A1cLab(percent: 7, date: lab.addingTimeInterval(2 * 86_400), offset: nil)
+        XCTAssertTrue(A1cReminder.reminders(nextLab: lab, labs: [later], now: now, calendar: cal).isEmpty)
+
+        // Past the first reminder, only the second is left.
+        let after = cal.date(from: DateComponents(year: 2026, month: 3, day: 25))!
+        XCTAssertEqual(A1cReminder.reminders(nextLab: lab, labs: [], now: after, calendar: cal).map(\.id), ["a1c-lab-2"])
+
+        XCTAssertEqual(DeepLink.action(from: DeepLink.addA1cLab), .addA1cLab)
+        XCTAssertNil(DeepLink.page(from: DeepLink.addA1cLab))
+    }
 }

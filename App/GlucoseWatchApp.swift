@@ -147,6 +147,11 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse
     ) async {
         let info = response.notification.request.content.userInfo
+        if info[A1cReminder.userInfoKey] != nil {
+            // Picked up by the dashboard, which may not exist yet on a cold launch.
+            AppGroup.defaults.set(true, forKey: A1cReminder.pendingKey)
+            return
+        }
         if info[FollowAlert.userInfoKey] != nil {
             // Someone else followed: show them, unless it was a snooze.
             if let id = FollowAlert.handle(action: response.actionIdentifier, userInfo: info) {

@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 
 /// Estimated HbA1c from the last 90 days, with a bar for each month. Adjusted
 /// to the last lab result when there is one; the next lab's forecast and the
@@ -117,6 +118,15 @@ enum A1cSource {
 
     /// Bumped when a lab, the next lab date or the goal changes, so cached numbers reload.
     static let revisionKey = "a1c.revision"
+
+    /// A lab, the next lab date or the goal changed: reload the cached numbers,
+    /// the complication and the result reminders.
+    static func changed() {
+        let defaults = AppGroup.defaults
+        defaults.set(defaults.integer(forKey: revisionKey) + 1, forKey: revisionKey)
+        WidgetCenter.shared.reloadTimelines(ofKind: A1cWidgetKind.kind)
+        Task { await A1cReminder.sync() }
+    }
 
     static func summary(slots: [GlucoseReading], now: Date) -> A1cSummary? {
         A1cSummary(slots: slots, now: now, labs: labs(slots: slots), nextLab: nextLab, goal: goal)
