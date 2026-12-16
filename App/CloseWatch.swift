@@ -58,6 +58,7 @@ final class CloseWatch: NSObject, ObservableObject {
             endsAt = nil
             CloseWatchState.endsAt = nil
             WidgetCenter.shared.reloadAllTimelines()
+            RelevanceUpdate.refresh(ReadingCache.load())
         }
     }
 
@@ -90,6 +91,7 @@ extension CloseWatch: WKExtendedRuntimeSessionDelegate {
             // Lets the Smart Stack widget show the countdown and move to the top.
             CloseWatchState.endsAt = endsAt
             WidgetCenter.shared.reloadAllTimelines()
+            RelevanceUpdate.refresh(ReadingCache.load())
             self.startLoop()
         }
     }

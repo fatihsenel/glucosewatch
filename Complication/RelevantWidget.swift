@@ -6,8 +6,8 @@ import RelevanceKit
 
 // watchOS 26 relevant widget: the system shows it in the Smart Stack during a
 // workout, on waking up, and in the windows from `RelevantMoments` (lows, highs,
-// fast changes, a low-treatment recheck, the 2 hours after a meal), without the
-// user adding it.
+// fast changes, coming back into range, "Watch closely", a low-treatment
+// recheck, the 2 hours after a meal), without the user adding it.
 
 @available(watchOS 26.0, *)
 struct GlucoseMomentIntent: WidgetConfigurationIntent {
@@ -30,6 +30,13 @@ struct MomentEntry: RelevanceEntry {
     let minutesToLow: Int?
     let treatment: LowTreatment.Active?
     let meal: LoggedEvent?
+    var closeWatchUntil: Date? = nil
+    /// The next 30 minutes at the current slope.
+    var forecast: [Forecast.Point]? = nil
+    /// When the current low or high stretch started.
+    var outOfRangeSince: Date? = nil
+    /// The range glucose just came back from.
+    var returnedFrom: GlucoseRange? = nil
 }
 
 @available(watchOS 26.0, *)
@@ -40,7 +47,8 @@ struct MomentProvider: RelevanceEntriesProvider {
         let windows = RelevantMoments.windows(
             snapshot: snapshot, recent: HistoryStore.load(), events: EventStore.load(),
             treatment: LowTreatment.active,
-            exercise: snapshot.map { LowRisk.at($0.current.date).sensitive } ?? false)
+            exercise: snapshot.map { LowRisk.at($0.current.date).sensitive } ?? false,
+            closeWatchUntil: CloseWatchState.endsAt)
         var attributes = windows.map {
             WidgetRelevanceAttribute(configuration: GlucoseMomentIntent($0.moment),
                                      context: .date(range: $0.start...$0.end, kind: .default))
@@ -56,10 +64,17 @@ struct MomentProvider: RelevanceEntriesProvider {
         let snapshot = ReadingCache.load()
         let now = Date.now
         var minutesToLow: Int?
+        var forecast: [Forecast.Point]?
+        var since: Date?
+        var returned: GlucoseRange?
         if let snapshot, !snapshot.isStale(at: now) {
-            minutesToLow = LowPrediction.minutesToLow(current: snapshot.current, recent: HistoryStore.load(),
+            let recent = HistoryStore.load()
+            minutesToLow = LowPrediction.minutesToLow(current: snapshot.current, recent: recent,
                                                       low: AlertLimits.limits(snapshot, at: snapshot.current.date).low,
                                                       exercise: LowRisk.at(snapshot.current.date).sensitive)
+            forecast = Forecast.path(current: snapshot.current, recent: recent, now: now)
+            since = RelevantMoments.outOfRangeSince(snapshot, recent: recent)
+            returned = RelevantMoments.returned(snapshot, recent: recent)?.from
         }
         let meal = EventStore.load().last {
             $0.kind == .meal && $0.text != LowTreatment.eventText && $0.date <= now
@@ -67,7 +82,8 @@ struct MomentProvider: RelevanceEntriesProvider {
         }
         return MomentEntry(date: now, moment: configuration.moment.flatMap(RelevantMoment.init(rawValue:)),
                            snapshot: snapshot, unit: AppGroup.unit, minutesToLow: minutesToLow,
-                           treatment: LowTreatment.active, meal: meal)
+                           treatment: LowTreatment.active, meal: meal, closeWatchUntil: CloseWatchState.endsAt,
+                           forecast: forecast, outOfRangeSince: since, returnedFrom: returned)
     }
 
     func placeholder(context: Context) -> MomentEntry {
@@ -90,8 +106,10 @@ struct GlucoseMomentWidget: Widget {
                                    startPoint: .top, endPoint: .bottom)
                 }
         }
+        // Stands in for the user's own chart card rather than showing twice.
+        .associatedKind("GlucoseChart")
         .configurationDisplayName("Glucose Moments")
-        .description("Shows up in the Smart Stack by itself during workouts, lows, highs, after meals and in the morning.")
+        .description("Shows up in the Smart Stack by itself during workouts, lows, highs, after meals, while watching closely and in the morning.")
     }
 }
 
@@ -105,7 +123,9 @@ struct MomentView: View {
             let tint: Color = stale ? .gray : s.widgetColor
             let since = s.current.date.addingTimeInterval(-2 * 3600)
             let points = (s.history + [s.current]).filter { $0.date >= since }.sorted { $0.date < $1.date }
-            let values = points.map { entry.unit.convert($0.mgdl) }
+            // Where it's heading: only for a fresh reading with a trend.
+            let forecast = stale ? [] : (entry.forecast ?? [])
+            let values = (points.map(\.mgdl) + forecast.map(\.mgdl)).map { entry.unit.convert($0) }
             let floor = min(values.min() ?? 0, entry.unit.convert(s.targetLow)) - entry.unit.convert(10)
             let ceiling = max(values.max() ?? 0, entry.unit.convert(s.targetHigh)) + entry.unit.convert(10)
 
@@ -147,6 +167,12 @@ struct MomentView: View {
                         PointMark(x: .value("Time", s.current.date), y: .value("Glucose", entry.unit.convert(s.current.mgdl)))
                             .symbolSize(12)
                             .foregroundStyle(.black)
+                        ForEach(forecast, id: \.date) { p in
+                            LineMark(x: .value("Time", p.date), y: .value("Glucose", entry.unit.convert(p.mgdl)),
+                                     series: .value("Series", "forecast"))
+                                .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [2, 3]))
+                                .foregroundStyle(tint.opacity(0.75))
+                        }
                         if let meal = entry.meal, meal.date >= since {
                             RuleMark(x: .value("Meal", meal.date))
                                 .foregroundStyle(.orange.opacity(0.7))
@@ -156,7 +182,7 @@ struct MomentView: View {
                     .chartXAxis(.hidden)
                     .chartYAxis(.hidden)
                     .chartYScale(domain: floor...ceiling)
-                    .chartXScale(domain: since...s.current.date)
+                    .chartXScale(domain: since...(forecast.last?.date ?? s.current.date))
                     .widgetAccentable()
                 }
             }
@@ -185,7 +211,18 @@ struct MomentView: View {
             }
             .foregroundStyle(theme.low)
         } else if let minutes = entry.minutesToLow {
-            Label("Low in ~\(minutes) min", systemImage: RelevantMoment.predictedLow.symbol).foregroundStyle(theme.low)
+            // A clock time stays true until the next refresh; "in N min" wouldn't.
+            let lowAt = s.current.date.addingTimeInterval(Double(minutes) * 60)
+            HStack(spacing: 3) {
+                Image(systemName: RelevantMoment.predictedLow.symbol)
+                if lowAt > entry.date {
+                    Text("Low by ~")
+                    Text(lowAt, style: .time)
+                } else {
+                    Text("Low soon")
+                }
+            }
+            .foregroundStyle(theme.low)
         } else if let moment = entry.moment {
             switch moment {
             case .meal:
@@ -193,7 +230,23 @@ struct MomentView: View {
                     "After meal" + (m.amount.map { " · \(Int($0.rounded())) g" } ?? "")
                 } ?? "After meal"
                 Label(text, systemImage: moment.symbol).foregroundStyle(.orange)
-            case .low, .high, .fastChange, .predictedLow:
+            case .backInRange where GlucoseRange(s.current.mgdl, low: s.targetLow, high: s.targetHigh) == .inRange:
+                Label(entry.returnedFrom == .high ? "Back from high" : entry.returnedFrom == .low ? "Back from low"
+                        : "Back in range", systemImage: moment.symbol)
+                    .foregroundStyle(theme.inRange)
+            case .closeWatch:
+                if let until = entry.closeWatchUntil, until > entry.date,
+                   GlucoseRange(s.current.mgdl, low: s.targetLow, high: s.targetHigh) == .inRange {
+                    HStack(spacing: 3) {
+                        Image(systemName: moment.symbol)
+                        Text("Watching")
+                        Text(timerInterval: entry.date...until, countsDown: true).monospacedDigit()
+                    }
+                    .foregroundStyle(.cyan)
+                } else {
+                    rangeLabel(s)
+                }
+            case .low, .high, .fastChange, .predictedLow, .backInRange:
                 // The state may have changed since the system picked this moment.
                 rangeLabel(s)
             default:
@@ -208,9 +261,16 @@ struct MomentView: View {
     private func rangeLabel(_ s: GlucoseSnapshot) -> some View {
         let theme = ColorTheme.current
         switch GlucoseRange(s.current.mgdl, low: s.targetLow, high: s.targetHigh) {
-        case .low: Label("Low", systemImage: RelevantMoment.low.symbol).foregroundStyle(theme.low)
-        case .high: Label("High", systemImage: RelevantMoment.high.symbol).foregroundStyle(theme.high)
+        case .low: Label("Low" + duration(s), systemImage: RelevantMoment.low.symbol).foregroundStyle(theme.low)
+        case .high: Label("High" + duration(s), systemImage: RelevantMoment.high.symbol).foregroundStyle(theme.high)
         case .inRange: Label("In range", systemImage: "checkmark.circle.fill").foregroundStyle(theme.inRange)
         }
+    }
+
+    /// " · 1h 20m" for how long it's been low or high, from 10 minutes on.
+    private func duration(_ s: GlucoseSnapshot) -> String {
+        guard let since = entry.outOfRangeSince else { return "" }
+        let minutes = Int(s.current.date.timeIntervalSince(since) / 60)
+        return minutes >= 10 ? " · " + DailyRings.minutesText(minutes) : ""
     }
 }

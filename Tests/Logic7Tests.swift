@@ -78,6 +78,58 @@ final class Logic7Tests: XCTestCase {
             let mw = RelevantMoments.windows(snapshot: ok, recent: [], events: [meal], treatment: nil, now: now)
             check(RelevantMoments.changed(mw, now: now, defaults: d), "meal -> changed")
             check(!RelevantMoments.changed(mw, now: now + 30*60, defaults: d), "meal no periodic extend")
+
+            // Back in range: 20 min low, then gently back up.
+            let lows = (0..<5).map { R(64, now - Double(40 - $0 * 5) * 60) }
+            let recent = lows + [R(72, now - 15*60), R(75, now - 10*60)]
+            let cur = snap(R(77, now - 5*60))
+            let back = RelevantMoments.returned(cur, recent: recent)
+            check(back?.from == .low && back?.date == now - 15*60, "back from low, dated at the first reading back")
+            w = RelevantMoments.windows(snapshot: cur, recent: recent, events: [], treatment: nil, now: now)
+            check(w.map(\.moment) == [.backInRange] && w[0].start == now - 15*60 && w[0].end == now + 5*60,
+                  "back-in-range window: 20 min from the return")
+            check(RelevantMoments.windows(snapshot: cur, recent: recent, events: [], treatment: nil, now: now + 6*60).isEmpty,
+                  "back-in-range window over")
+            let dip = [R(64, now - 25*60), R(64, now - 20*60), R(72, now - 15*60)]
+            check(RelevantMoments.returned(cur, recent: dip) == nil, "short dip isn't a comeback")
+            check(RelevantMoments.returned(snap(R(66, now)), recent: recent) == nil, "still low -> not back")
+
+            // How long it's been high.
+            let highs = [R(120, now - 50*60), R(200, now - 40*60), R(210, now - 20*60)]
+            check(RelevantMoments.outOfRangeSince(snap(R(220, now)), recent: highs) == now - 40*60, "high since first high")
+            check(RelevantMoments.outOfRangeSince(snap(R(220, now)), recent: [R(200, now - 50*60), R(210, now - 25*60)]) == now,
+                  "a gap over 20 min restarts the stretch")
+            check(RelevantMoments.outOfRangeSince(snap(R(120, now)), recent: highs) == nil, "in range -> nil")
+
+            // Watch closely.
+            w = RelevantMoments.windows(snapshot: ok, recent: [], events: [], treatment: nil, closeWatchUntil: now + 30*60, now: now)
+            check(w.map(\.moment) == [.closeWatch] && w[0].end == now + 30*60, "close watch window until its end")
+            check(RelevantMoments.windows(snapshot: ok, recent: [], events: [], treatment: nil,
+                                          closeWatchUntil: now - 60, now: now).isEmpty, "ended close watch -> none")
+            check(RelevantMoments.windows(snapshot: low, recent: [], events: [], treatment: nil,
+                                          closeWatchUntil: now + 30*60, now: now).map(\.moment) == [.low],
+                  "close watch yields to a low: one card, not two")
+            check(RelevantMoments.windows(snapshot: low, recent: [], events: [meal], treatment: nil,
+                                          closeWatchUntil: now + 30*60, now: now).map(\.moment) == [.low, .meal],
+                  "a low with close watch keeps the meal card")
+            check(RelevantMoments.windows(snapshot: ok, recent: [], events: [meal], treatment: nil,
+                                          closeWatchUntil: now + 30*60, now: now).map(\.moment) == [.closeWatch],
+                  "close watch takes the meal's place")
+            check(RelevantMoments.windows(snapshot: stale, recent: [], events: [], treatment: nil,
+                                          closeWatchUntil: now + 30*60, now: now).map(\.moment) == [.closeWatch],
+                  "close watch shows a lost signal")
+            let d2 = UserDefaults(suiteName: "test-relevance2")!; d2.removePersistentDomain(forName: "test-relevance2")
+            let cw = { (at: Date, until: Date) in
+                RelevantMoments.windows(snapshot: ok, recent: [], events: [], treatment: nil, closeWatchUntil: until, now: at)
+            }
+            check(RelevantMoments.changed(cw(now, now + 30*60), now: now, defaults: d2), "close watch -> changed")
+            check(!RelevantMoments.changed(cw(now + 5*60, now + 30*60), now: now + 5*60, defaults: d2),
+                  "close watch: same end, quiet")
+            check(!RelevantMoments.changed(cw(now + 15*60, now + 30*60), now: now + 15*60, defaults: d2),
+                  "close watch: no periodic extend")
+            check(RelevantMoments.changed(cw(now + 16*60, now + 60*60), now: now + 16*60, defaults: d2), "new end -> changed")
+            check(RelevantMoments.primary([.closeWatch, .backInRange, .meal]) == .backInRange, "back in range first")
+            check(RelevantMoments.primary([.closeWatch, .meal, .wakeup]) == .closeWatch, "close watch before meal")
         }
 
         // MARK: Patterns

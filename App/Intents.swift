@@ -256,7 +256,8 @@ enum RelevanceUpdate {
         let windows = RelevantMoments.windows(
             snapshot: snapshot, recent: HistoryStore.load(), events: EventStore.load(),
             treatment: LowTreatment.active,
-            exercise: snapshot.map { LowRisk.at($0.current.date).sensitive } ?? false)
+            exercise: snapshot.map { LowRisk.at($0.current.date).sensitive } ?? false,
+            closeWatchUntil: CloseWatchState.endsAt)
         if RelevantMoments.changed(windows) {
             WidgetCenter.shared.invalidateRelevance(ofKind: "GlucoseMoment")
         }
