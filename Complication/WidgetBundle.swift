@@ -27,6 +27,7 @@ struct GlucoseWidgets: WidgetBundle {
             CloseWatchControl()
             LogCarbsControl()
             TreatLowControl()
+            DriveCheckControl()
             MuteAlertsControl()
         }
     }
@@ -73,6 +74,20 @@ struct TreatLowControl: ControlWidget {
         }
         .displayName("Treat Low")
         .description("Logs your fast carbs and reminds you to recheck.")
+    }
+}
+
+/// Opens the app on "Safe to drive?".
+@available(watchOS 26.0, *)
+struct DriveCheckControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "GlucoseDriveCheckControl") {
+            ControlWidgetButton(action: OpenURLIntent(DeepLink.driveCheck)) {
+                Label("Drive Check", systemImage: "car.fill")
+            }
+        }
+        .displayName("Drive Check")
+        .description("Opens Glucose on whether your glucose looks OK for driving.")
     }
 }
 

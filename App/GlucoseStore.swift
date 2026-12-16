@@ -391,6 +391,7 @@ final class GlucoseStore: ObservableObject {
             await DailySummary.postIfDue()
             await NightSummary.postIfDue()
             await WeeklyReport.postIfDue()
+            await AlertReview.postIfDue()
             await syncHealth()
             goalDays = RangeGoal.record(history, low: fresh.targetLow, high: fresh.targetHigh)
         } catch LLUError.badCredentials {
@@ -628,6 +629,7 @@ final class GlucoseStore: ObservableObject {
         RangeGoal.clear()
         A1cPlan.clear()
         Fingersticks.clear()
+        AlertLog.clear()
         Task { await A1cReminder.sync() }
         LowTreatment.clear()
         treatment = nil

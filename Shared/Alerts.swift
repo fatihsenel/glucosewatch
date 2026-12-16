@@ -403,6 +403,7 @@ enum AlertManager {
               let raw = userInfo["alert"] as? String,
               let alert = GlucoseAlert(rawValue: raw) else { return nil }
         snooze(alert, minutes: minutes)
+        AlertLog.respond(.snoozed, to: alert)
         if alert == .low { snooze(.predictedLow, minutes: minutes) }
         if alert == .high { snooze(.predictedHigh, minutes: minutes) }
         return nil
@@ -505,6 +506,8 @@ enum AlertManager {
         // Same identifier: a new alert replaces the previous one instead of stacking.
         let request = UNNotificationRequest(identifier: notificationId, content: content, trigger: nil)
         try? await UNUserNotificationCenter.current().add(request)
+        AlertLog.record(alert, mgdl: snapshot.current.mgdl,
+                        limit: alert.allowedInQuietHours ? limits.low : limits.high)
         return alert
     }
 

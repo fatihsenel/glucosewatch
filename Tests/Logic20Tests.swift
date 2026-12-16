@@ -1068,4 +1068,125 @@ final class Logic20Tests: XCTestCase {
         Fingersticks.remove(checks[1], defaults: defaults)
         XCTAssertEqual(Fingersticks.load(defaults).map(\.meter), [120, 180])
     }
+
+    func testDriveCheck() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func series(_ start: Double, slope: Double) -> (GlucoseReading, [GlucoseReading]) {
+            let all = (0...6).map { k -> GlucoseReading in
+                let t = Double(k - 6) * 5
+                return GlucoseReading(mgdl: start + slope * t, trend: .stable, date: now.addingTimeInterval(t * 60))
+            }
+            return (all.last!, Array(all.dropLast()))
+        }
+        var (current, recent) = series(130, slope: 0)
+        var c = DriveCheck.check(current: current, recent: recent, unit: .mgdl, now: now)
+        XCTAssertEqual(c.verdict, .ok)
+        XCTAssertEqual(c.detail, "130 and steady. On long drives, check again every 2 hours.")
+
+        (current, recent) = series(85, slope: 0)
+        XCTAssertEqual(DriveCheck.check(current: current, recent: recent, unit: .mgdl, now: now).verdict, .wait)
+
+        (current, recent) = series(130, slope: -1.5)
+        c = DriveCheck.check(current: current, recent: recent, unit: .mgdl, now: now)
+        XCTAssertEqual(c.verdict, .checkFirst)
+        XCTAssertEqual(c.in30!, 85, accuracy: 0.5)
+
+        XCTAssertEqual(DriveCheck.check(current: current, recent: recent, unit: .mgdl,
+                                        now: now.addingTimeInterval(20 * 60)).verdict, .noData)
+        XCTAssertEqual(DriveCheck.check(current: nil, recent: [], unit: .mgdl, now: now).verdict, .noData)
+
+        // A gentle fall is fine, unless exercise makes it likely to keep going.
+        (current, recent) = series(120, slope: -0.5)
+        c = DriveCheck.check(current: current, recent: recent, unit: .mgdl, now: now)
+        XCTAssertEqual(c.verdict, .ok)
+        XCTAssertTrue(c.detail.hasPrefix("120 and drifting down"))
+        c = DriveCheck.check(current: current, recent: recent, risk: LowRisk(exercise: true, insulin: nil), unit: .mgdl, now: now)
+        XCTAssertEqual(c.verdict, .checkFirst)
+        XCTAssertTrue(c.detail.contains("after exercise"))
+
+        // A slow rise says so, so the text matches the forecast.
+        (current, recent) = series(101, slope: 0.6)
+        XCTAssertTrue(DriveCheck.check(current: current, recent: recent, unit: .mgdl, now: now)
+            .detail.hasPrefix("101 and rising slowly"))
+    }
+
+    func testAlertLogAndReview() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let now = cal.date(from: DateComponents(year: 2026, month: 3, day: 8, hour: 23, minute: 30))!
+        let defaults = UserDefaults(suiteName: "alertlog-test")!
+        defaults.removePersistentDomain(forName: "alertlog-test")
+
+        // Snooze and treatment mark the right alert.
+        AlertLog.record(.high, mgdl: 190, limit: 180, now: now.addingTimeInterval(-600), defaults: defaults)
+        AlertLog.record(.predictedLow, mgdl: 95, limit: 70, now: now.addingTimeInterval(-300), defaults: defaults)
+        AlertLog.respond(.snoozed, to: .high, now: now, defaults: defaults)
+        AlertLog.respond(.treated, to: nil, now: now, defaults: defaults)
+        XCTAssertEqual(AlertLog.load(defaults).map(\.response), [.snoozed, .treated])
+        // Old ones drop off.
+        AlertLog.record(.low, mgdl: 60, limit: 70, now: now.addingTimeInterval(40 * 86_400), defaults: defaults)
+        XCTAssertEqual(AlertLog.load(defaults).count, 1)
+
+        // A week of evening highs, mostly snoozed, and Low soon alerts that mostly didn't happen.
+        var records: [AlertRecord] = []
+        for day in 0..<7 {
+            let evening = cal.date(byAdding: .day, value: -day, to: cal.date(bySettingHour: 21, minute: 0, second: 0, of: now)!)!
+            records.append(AlertRecord(date: evening, alert: "high", mgdl: day < 4 ? 190 : 230, limit: 180,
+                                       response: day == 0 ? nil : .snoozed))
+            records.append(AlertRecord(date: evening.addingTimeInterval(3600), alert: "high", mgdl: 188, limit: 180, response: .snoozed))
+            if day % 2 == 0 {
+                records.append(AlertRecord(date: evening.addingTimeInterval(-6 * 3600), alert: "predictedLow", mgdl: 90, limit: 70))
+            }
+        }
+        // Only the newest Low soon went on to a low.
+        let lowSoon = records.filter { $0.alert == "predictedLow" }.max { $0.date < $1.date }!
+        let readings = [GlucoseReading(mgdl: 66, trend: .falling, date: lowSoon.date.addingTimeInterval(20 * 60))]
+
+        let review = AlertReview(records: records, readings: readings, high: 180, unit: .mgdl,
+                                 quietHours: false, now: now, calendar: cal)!
+        XCTAssertEqual(review.total, 18)
+        XCTAssertEqual(review.counts.first?.alert, .high)
+        XCTAssertEqual(review.counts.first?.sent, 14)
+        XCTAssertEqual(review.counts.first?.snoozed, 13)
+        XCTAssertEqual(review.predictedLows, 4)
+        XCTAssertEqual(review.predictedLowsReached, 1)
+        XCTAssertEqual(review.busiest?.start, 21)
+        XCTAssertEqual(review.suggestions.count, 3)
+        XCTAssertEqual(review.suggestions[0], "You snoozed 13 of 14 high alerts. A high limit of 200 would have skipped about 11 of them.")
+        XCTAssertTrue(review.suggestions[1].hasPrefix("3 of 4 Low soon alerts didn't reach low."))
+        XCTAssertTrue(review.suggestions[2].hasPrefix("All of the non-low alerts came between 21:00 and 0:00."))
+        XCTAssertEqual(GlucoseAlert.predictedLow.listName, "Low soon")
+        XCTAssertEqual(review.text.title, "Alerts this week: 18")
+        // With quiet hours on, no quiet-hours tip.
+        XCTAssertEqual(AlertReview(records: records, readings: readings, high: 180, unit: .mgdl,
+                                   quietHours: true, now: now, calendar: cal)!.suggestions.count, 2)
+        XCTAssertNil(AlertReview(records: [], readings: [], high: 180, unit: .mgdl, quietHours: false, now: now))
+    }
+
+    func testAwaySummary() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let lastSeen = now.addingTimeInterval(-6 * 3600)
+        // Every 5 min for 6 h: 120, with a dip to 60 two hours in and a peak of 230 later.
+        let readings = stride(from: 0.0, to: 6 * 3600, by: 300).map { t -> GlucoseReading in
+            let v: Double = (7200...7800).contains(t) ? 60 : (14_400...15_000).contains(t) ? 230 : 120
+            return GlucoseReading(mgdl: v, trend: .stable, date: lastSeen.addingTimeInterval(t + 60))
+        }
+        let treated = LoggedEvent(date: lastSeen.addingTimeInterval(7300), kind: .meal, amount: 15, text: LowTreatment.eventText)
+        let s = AwaySummary(readings: readings, events: [treated], lastSeen: lastSeen, now: now, low: 70, high: 180)!
+        XCTAssertEqual(s.hours, 6, accuracy: 0.01)
+        XCTAssertEqual(s.lows, 1)
+        XCTAssertEqual(s.lowest?.mgdl, 60)
+        XCTAssertEqual(s.highest?.mgdl, 230)
+        XCTAssertEqual(s.treated, 1)
+        XCTAssertEqual(s.headline, "1 low")
+        XCTAssertEqual(s.inRange, 66.0 / 72, accuracy: 0.001)
+
+        XCTAssertNil(AwaySummary(readings: readings, events: [], lastSeen: now.addingTimeInterval(-2 * 3600), now: now, low: 70, high: 180))
+        XCTAssertNil(AwaySummary(readings: readings, events: [], lastSeen: nil, now: now, low: 70, high: 180))
+        XCTAssertNil(AwaySummary(readings: [], events: [], lastSeen: lastSeen, now: now, low: 70, high: 180))
+        let steady = readings.map { GlucoseReading(mgdl: 120, trend: .stable, date: $0.date) }
+        XCTAssertEqual(AwaySummary(readings: steady, events: [], lastSeen: lastSeen, now: now, low: 70, high: 180)!.headline, "All steady")
+
+        XCTAssertEqual(DeepLink.action(from: DeepLink.driveCheck), .driveCheck)
+    }
 }

@@ -76,6 +76,7 @@ enum LowTreatment {
         defaults.set(event.id.uuidString, forKey: eventKey)
         AlertManager.snooze(.low, minutes: minutes)
         AlertManager.snooze(.predictedLow, minutes: minutes)
+        AlertLog.respond(.treated, to: nil, now: date)
 
         let content = UNMutableNotificationContent()
         content.title = "Time to recheck"

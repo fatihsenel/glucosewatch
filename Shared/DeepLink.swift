@@ -19,13 +19,17 @@ enum DeepLink {
     /// Opens the app on the lab A1c entry (from the result reminder).
     static let addA1cLab = URL(string: "\(scheme)://a1c/lab")!
 
-    enum Action: Equatable { case closeWatch, logMeal, treatLow, addA1cLab }
+    /// Opens the app on "Safe to drive?" (from the Control Center button).
+    static let driveCheck = URL(string: "\(scheme)://drive")!
+
+    enum Action: Equatable { case closeWatch, logMeal, treatLow, addA1cLab, driveCheck }
 
     /// The action a link asks for, or nil for page links and anything that isn't ours.
     static func action(from url: URL) -> Action? {
         guard url.scheme?.lowercased() == scheme else { return nil }
         switch url.host?.lowercased() {
         case "closewatch": return .closeWatch
+        case "drive": return .driveCheck
         case "log" where url.lastPathComponent.lowercased() == "meal": return .logMeal
         case "treat" where url.lastPathComponent.lowercased() == "low": return .treatLow
         case "a1c" where url.lastPathComponent.lowercased() == "lab": return .addA1cLab

@@ -108,6 +108,7 @@ enum BackgroundRefresh {
         await DailySummary.postIfDue()
         await NightSummary.postIfDue()
         await WeeklyReport.postIfDue()
+        await AlertReview.postIfDue()
         schedule()
         Diagnostics.log(.backgroundEnd, outcome)
     }

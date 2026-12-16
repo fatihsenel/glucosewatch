@@ -340,6 +340,7 @@ struct SettingsView: View {
     @State private var confirmSignOut = false
     @AppStorage(MorningCard.enabledKey) private var morningCard = true
     @AppStorage(DayEnd.enabledKey) private var dayEndCheer = true
+    @AppStorage(AwaySummary.enabledKey) private var awaySummary = true
     @AppStorage(RangePatterns.key) private var patterns = false
     /// Debug screenshots only: show this page instead of the main one.
     var demoPage: String? = nil
@@ -477,6 +478,14 @@ struct SettingsView: View {
 
     private var alertsPage: some View {
         SettingsDetail(title: "Alerts", icon: "bell.badge.fill", color: .red) {
+            NavigationLink(destination: AlertReviewView()) {
+                SettingsRow(icon: "chart.bar.doc.horizontal.fill", color: .red, title: "Last 7 days") {
+                    Image(systemName: "chevron.right").scaledFont(size: 11, weight: .bold).foregroundStyle(.secondary)
+                }
+                .padding(10)
+                .cardSurface(cornerRadius: 14, opacity: 0.08)
+            }
+            .buttonStyle(.plain)
             SettingsCard(title: "") {
                 Toggle(isOn: $store.alertsEnabled.animation(.snappy)) {
                     SettingsLabel(icon: "bell.badge.fill", color: .red, title: "Low alerts")
@@ -653,6 +662,9 @@ struct SettingsView: View {
                 Toggle(isOn: $dayEndCheer) {
                     SettingsLabel(icon: "party.popper.fill", color: .yellow, title: "Good-day cheer")
                 }
+                Toggle(isOn: $awaySummary) {
+                    SettingsLabel(icon: "clock.arrow.circlepath", color: .teal, title: "While away")
+                }
                 Toggle(isOn: $store.summaryEnabled.animation(.snappy)) {
                     SettingsLabel(icon: "text.badge.checkmark", color: .teal, title: "Evening recap")
                 }
@@ -761,7 +773,7 @@ struct SettingsView: View {
         let (start, end) = NightSummary.hours
         let window = "\(String(format: "%02d", start)):00–\(String(format: "%02d", end)):00"
         let source = store.quietHoursEnabled ? "your quiet hours" : "the default night"
-        return "Night summary covers \(window) (\(source)) and arrives on the first check after it ends."
+        return "Night summary covers \(window) (\(source)) and arrives on the first check after it ends. While away shows what happened when you open the app after 3 hours or more."
     }
 
     @ViewBuilder

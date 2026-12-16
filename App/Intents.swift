@@ -162,6 +162,27 @@ struct DaySummaryIntent: AppIntent {
     }
 }
 
+/// "Can I drive?": the reading, where it's heading, and a plain answer.
+struct DriveCheckIntent: AppIntent {
+    static let title: LocalizedStringResource = "Drive Check"
+    static let description = IntentDescription("Says whether your glucose looks OK for driving, from the latest reading and its trend.")
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        var snapshot = ReadingCache.load()
+        if let s = snapshot, Date.now.timeIntervalSince(s.fetchedAt) > 120,
+           let fresh = try? await GlucoseService.refreshCache(timeout: 6) {
+            snapshot = fresh
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        guard let snapshot else {
+            return .result(dialog: "Open Glucose on your watch and sign in first.")
+        }
+        let check = DriveCheck.check(current: snapshot.current, recent: HistoryStore.load(),
+                                     risk: LowRisk.at(snapshot.current.date), unit: AppGroup.unit)
+        return .result(dialog: IntentDialog(stringLiteral: check.spoken))
+    }
+}
+
 /// Logs a lab HbA1c result, so the estimate lines up with it.
 struct LogA1cIntent: AppIntent {
     static let title: LocalizedStringResource = "Log A1c"
@@ -217,6 +238,10 @@ struct GlucoseShortcuts: AppShortcutsProvider {
             "How's my day in \(.applicationName)",
             "\(.applicationName) today",
         ], shortTitle: "Today", systemImageName: "sun.max.fill")
+        AppShortcut(intent: DriveCheckIntent(), phrases: [
+            "Can I drive in \(.applicationName)",
+            "Drive check in \(.applicationName)",
+        ], shortTitle: "Drive Check", systemImageName: "car.fill")
         AppShortcut(intent: LogA1cIntent(), phrases: [
             "Log my A1c in \(.applicationName)",
             "Add A1c result in \(.applicationName)",

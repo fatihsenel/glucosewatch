@@ -72,6 +72,13 @@ struct DashboardView: View {
     /// The lab A1c entry, from the result reminder.
     @State private var labSlots: [GlucoseReading]?
     @AppStorage(A1cReminder.pendingKey, store: AppGroup.defaults) private var labPending = false
+    /// "Safe to drive?", from the Control Center button.
+    @State private var driveCheck = false
+    /// What happened while the app wasn't looked at, on coming back after a few hours.
+    @State private var away: AwaySummary?
+    @State private var awayFrom: Date?
+    @AppStorage(AwaySummary.enabledKey) private var awayEnabled = true
+    @Environment(\.scenePhase) private var scenePhase
     /// The first-run tour, after a sign-in from the sign-in page.
     @AppStorage(FirstRunTour.key) private var tourPending = false
     /// Visible page, so the Stats page only celebrates while it's on screen.
@@ -119,6 +126,9 @@ struct DashboardView: View {
             if !closeWatch.isActive { closeWatch.start(store: store) }
         case .logMeal:
             loggingMeal = true
+        case .driveCheck:
+            withAnimation { page = 0 }
+            driveCheck = true
         case .addA1cLab:
             withAnimation { page = 2 }
             labSlots = A1cSource.slots(HistoryStore.slots(days: A1cEstimate.days)) ?? []
@@ -173,6 +183,9 @@ struct DashboardView: View {
                     }
                 }
                 #endif
+                .sheet(isPresented: $driveCheck) {
+                    NavigationStack { DriveCheckView() }
+                }
                 .sheet(isPresented: $loggingMeal) {
                     NavigationStack { EventEntryView(kind: .meal) }
                 }
@@ -191,6 +204,10 @@ struct DashboardView: View {
                     if let night = morning {
                         MorningOverlay { finishMorning(night) }
                             .transition(.opacity)
+                    } else if let away {
+                        AwayOverlay(summary: away, unit: store.unit,
+                                    name: Following.people.count > 1 ? snapshot.patientName : nil) { finishAway() }
+                            .transition(.opacity)
                     } else if let cheer {
                         DayEndBurst(cheer: cheer) { finishCheer(cheer) }
                             .transition(.opacity)
@@ -199,7 +216,7 @@ struct DashboardView: View {
                             .transition(.opacity)
                     }
                 }
-                .toolbar(morning == nil && cheer == nil && !tourPending ? .automatic : .hidden, for: .navigationBar)
+                .toolbar(morning == nil && away == nil && cheer == nil && !tourPending ? .automatic : .hidden, for: .navigationBar)
                 #if DEBUG
                 // TOUR_DEMO=1: show the first-run tour; TOUR_DEMO=2 or 3 opens on that card.
                 // Scripted launches (LLU_EMAIL set) without it never show it: an
@@ -209,8 +226,19 @@ struct DashboardView: View {
                     if env["TOUR_DEMO"] != nil { tourPending = true } else if env["LLU_EMAIL"] != nil { tourPending = false }
                 }
                 #endif
-                .onAppear { checkMorning(snapshot) }
+                .onAppear {
+                    noteAway(launch: true)
+                    checkMorning(snapshot)
+                }
                 .onChange(of: snapshot.current.date) { _, _ in checkMorning(snapshot) }
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active {
+                        noteAway(launch: false)
+                        checkMorning(snapshot)
+                    } else if away == nil {
+                        UserDefaults.standard.set(Date.now, forKey: AwaySummary.lastSeenKey)
+                    }
+                }
             } else if store.isLoading || Self.loadingDemo {
                 LoadingHero()
             } else {
@@ -242,7 +270,10 @@ struct DashboardView: View {
 
 extension DashboardView {
     private func checkMorning(_ snapshot: GlucoseSnapshot) {
-        defer { if morning == nil { checkCheer(snapshot) } }
+        defer {
+            if morning != nil { awayFrom = nil } else { checkAway(snapshot) }
+            if morning == nil && away == nil { checkCheer(snapshot) }
+        }
         guard morning == nil, morningEnabled else { return }
         let (start, end) = NightSummary.hours
         guard let night = MorningCard.due(now: .now, start: start, end: end,
@@ -254,6 +285,36 @@ extension DashboardView {
         morning = night
     }
 
+    /// On opening (or raising the wrist), remember when the app was last seen
+    /// if that was long enough ago; the summary waits for fresh readings.
+    private func noteAway(launch: Bool) {
+        var lastSeen = UserDefaults.standard.object(forKey: AwaySummary.lastSeenKey) as? Date
+        #if DEBUG
+        // AWAY_DEMO=1: as if the app was last open 6 hours ago.
+        if launch, ProcessInfo.processInfo.environment["AWAY_DEMO"] == "1" { lastSeen = .now.addingTimeInterval(-6 * 3600) }
+        #endif
+        if let lastSeen, Date.now.timeIntervalSince(lastSeen) >= AwaySummary.minimumAway { awayFrom = lastSeen }
+        UserDefaults.standard.set(Date.now, forKey: AwaySummary.lastSeenKey)
+    }
+
+    private func checkAway(_ snapshot: GlucoseSnapshot) {
+        guard away == nil, cheer == nil, let from = awayFrom else { return }
+        guard awayEnabled else { awayFrom = nil; return }
+        // Wait for this visit's readings, unless they're slow to come.
+        guard !snapshot.isStale() || Date.now.timeIntervalSince(from) > 24 * 3600 else { return }
+        awayFrom = nil
+        guard let summary = AwaySummary(readings: store.timeline, events: store.events, lastSeen: from, now: .now,
+                                        low: snapshot.targetLow, high: snapshot.targetHigh) else { return }
+        page = 0
+        withAnimation(.easeIn(duration: 0.3)) { away = summary }
+    }
+
+    private func finishAway() {
+        UserDefaults.standard.set(Date.now, forKey: AwaySummary.lastSeenKey)
+        withAnimation(.easeOut(duration: 0.4)) { away = nil }
+        if let snapshot = store.snapshot { checkCheer(snapshot) }
+    }
+
     private func finishMorning(_ night: DateInterval) {
         UserDefaults.standard.set(MorningCard.key(night), forKey: MorningCard.shownKey)
         withAnimation(.easeOut(duration: 0.4)) { morning = nil }
@@ -261,6 +322,7 @@ extension DashboardView {
     }
 
     private func checkCheer(_ snapshot: GlucoseSnapshot) {
+        guard away == nil else { return }
         var lastShown = UserDefaults.standard.string(forKey: DayEnd.shownKey)
         #if DEBUG
         // CHEER_DEMO=1: show it again on each launch.
