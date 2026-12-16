@@ -97,6 +97,10 @@ struct AlertReview: Equatable {
     /// The 3-hour block of the day with the most non-low alerts, and its share.
     let busiest: (start: Int, share: Double)?
     let suggestions: [String]
+    /// Alerts per day, oldest first, ending today: low-side and the rest.
+    let daily: [(date: Date, lows: Int, others: Int)]
+    /// Alerts in each 3-hour block of the day (8 blocks from midnight).
+    let blocks: [Int]
 
     static func == (a: AlertReview, b: AlertReview) -> Bool {
         a.total == b.total && a.counts == b.counts && a.predictedLows == b.predictedLows
@@ -128,9 +132,19 @@ struct AlertReview: Equatable {
             readings.contains { $0.date > r.date && $0.date.timeIntervalSince(r.date) <= Self.reachWindow * 60 && $0.mgdl < r.limit }
         }.count
 
+        let today = calendar.startOfDay(for: now)
+        daily = (0..<days).reversed().map { back in
+            let day = calendar.date(byAdding: .day, value: -back, to: today)!
+            let these = week.filter { calendar.isDate($0.date, inSameDayAs: day) }
+            let lows = these.filter { $0.kind?.allowedInQuietHours == true }.count
+            return (day, lows, these.count - lows)
+        }
+        let byBlock = Dictionary(grouping: week) { calendar.component(.hour, from: $0.date) / 3 }
+        blocks = (0..<8).map { byBlock[$0]?.count ?? 0 }
+
         let notLows = week.filter { !($0.kind?.allowedInQuietHours ?? true) }
-        let blocks = Dictionary(grouping: notLows) { calendar.component(.hour, from: $0.date) / 3 }
-        if notLows.count >= 5, let top = blocks.max(by: { $0.value.count < $1.value.count }) {
+        let notLowBlocks = Dictionary(grouping: notLows) { calendar.component(.hour, from: $0.date) / 3 }
+        if notLows.count >= 5, let top = notLowBlocks.max(by: { $0.value.count < $1.value.count }) {
             busiest = (top.key * 3, Double(top.value.count) / Double(notLows.count))
         } else {
             busiest = nil
@@ -143,7 +157,8 @@ struct AlertReview: Equatable {
             let raised = high + 20
             let fewer = week.filter { $0.kind == .high && $0.mgdl < raised }.count
             tips.append("You snoozed \(highs.snoozed) of \(highs.sent) high alerts."
-                        + (fewer > 0 ? " A high limit of \(unit.format(raised)) would have skipped about \(fewer) of them." : ""))
+                        + (fewer > 0 ? " A high limit of \(unit.format(raised)) would have skipped "
+                                       + (fewer == highs.sent ? "all of them." : "about \(fewer) of them.") : ""))
         }
         if predictedLows >= 4, Double(predictedLowsReached) / Double(predictedLows) <= 0.4 {
             tips.append("\(predictedLows - predictedLowsReached) of \(predictedLows) Low soon alerts didn't reach low. Still worth keeping if they help you act early.")

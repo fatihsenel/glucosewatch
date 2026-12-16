@@ -1156,6 +1156,17 @@ final class Logic20Tests: XCTestCase {
         XCTAssertTrue(review.suggestions[1].hasPrefix("3 of 4 Low soon alerts didn't reach low."))
         XCTAssertTrue(review.suggestions[2].hasPrefix("All of the non-low alerts came between 21:00 and 0:00."))
         XCTAssertEqual(GlucoseAlert.predictedLow.listName, "Low soon")
+        // Seven days ending today, adding up to the total; highs all in the 21:00 block.
+        XCTAssertEqual(review.daily.count, 7)
+        XCTAssertEqual(review.daily.reduce(0) { $0 + $1.lows + $1.others }, review.total)
+        XCTAssertEqual(review.blocks.count, 8)
+        XCTAssertEqual(review.blocks.reduce(0, +), review.total)
+        XCTAssertEqual(review.blocks[7], 14)
+        // When every high was under the raised limit, it says so.
+        let allLow = records.map { AlertRecord(date: $0.date, alert: $0.alert, mgdl: $0.alert == "high" ? 190 : $0.mgdl,
+                                               limit: $0.limit, response: $0.response) }
+        XCTAssertTrue(AlertReview(records: allLow, readings: readings, high: 180, unit: .mgdl, quietHours: false,
+                                  now: now, calendar: cal)!.suggestions[0].hasSuffix("would have skipped all of them."))
         XCTAssertEqual(review.text.title, "Alerts this week: 18")
         // With quiet hours on, no quiet-hours tip.
         XCTAssertEqual(AlertReview(records: records, readings: readings, high: 180, unit: .mgdl,

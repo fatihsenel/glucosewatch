@@ -173,69 +173,41 @@ struct AwayOverlay: View {
 
 // MARK: - Alert review
 
-/// The last 7 days of alerts: counts, what was snoozed, and suggestions.
+/// The last 7 days of alerts: a week at a glance, what fired, when, and what to change.
 struct AlertReviewView: View {
     @EnvironmentObject private var store: GlucoseStore
     @State private var review: AlertReview?
     @State private var loaded = false
 
+    private static let lowColor = GlucoseRange.low.color
+    private static let highColor = GlucoseRange.high.color
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 if let review {
-                    Text("\(review.total) alert\(review.total == 1 ? "" : "s") in 7 days")
-                        .scaledFont(size: 16, weight: .heavy, design: .rounded)
-                    VStack(spacing: 4) {
-                        ForEach(review.counts, id: \.alert) { count in
-                            HStack {
-                                Text(count.alert.listName).scaledFont(size: 12)
-                                Spacer(minLength: 4)
-                                if count.snoozed > 0 {
-                                    Text("\(count.snoozed) snoozed").scaledFont(size: 10).foregroundStyle(.secondary)
-                                }
-                                Text("\(count.sent)").scaledFont(size: 14, weight: .bold, design: .rounded)
-                            }
-                            .monospacedDigit()
-                        }
-                    }
-                    .padding(8)
-                    .cardSurface()
-                    if review.predictedLows > 0 {
-                        Text("Low soon: \(review.predictedLowsReached) of \(review.predictedLows) went on to reach low.")
-                            .scaledFont(size: 11)
-                            .foregroundStyle(.secondary)
-                    }
-                    if let busiest = review.busiest {
-                        Text("Busiest: \(busiest.start):00–\((busiest.start + 3) % 24):00, \(Int((busiest.share * 100).rounded()))% of non-low alerts.")
-                            .scaledFont(size: 11)
-                            .foregroundStyle(.secondary)
-                    }
-                    if review.suggestions.isEmpty {
-                        Label("Nothing looks like noise this week.", systemImage: "checkmark.circle.fill")
-                            .scaledFont(size: 12, weight: .semibold)
-                            .foregroundStyle(GlucoseRange.inRange.color)
-                    } else {
-                        ForEach(review.suggestions, id: \.self) { tip in
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Image(systemName: "lightbulb.fill").foregroundStyle(.yellow)
-                                Text(tip).fixedSize(horizontal: false, vertical: true)
-                            }
-                            .scaledFont(size: 12)
-                            .padding(8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .cardSurface()
-                        }
-                    }
+                    overview(review)
+                    breakdown(review)
+                    timing(review)
+                    tips(review)
                     Text("A summary also arrives with the weekly report. Lows always alert, whatever you change.")
                         .scaledFont(size: 9)
                         .foregroundStyle(.secondary)
+                        .padding(.horizontal, 4)
                 } else if loaded {
-                    Text("No alerts in the last 7 days.")
-                        .scaledFont(size: 12)
-                        .foregroundStyle(.secondary)
+                    VStack(spacing: 6) {
+                        Image(systemName: "bell.slash.fill")
+                            .scaledFont(size: 26)
+                            .foregroundStyle(GlucoseRange.inRange.color)
+                        Text("No alerts in the last 7 days.")
+                            .scaledFont(size: 12, weight: .semibold)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 20)
                 }
             }
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 2)
         }
         .pageTitle("Alert review", icon: "bell.badge.fill", color: .red, back: true)
         .task {
@@ -245,6 +217,202 @@ struct AlertReviewView: View {
                             quietHours: UserSettings.quietHoursEnabled)
             }.value
             loaded = true
+        }
+    }
+
+    // MARK: Cards
+
+    private func header(_ title: String, icon: String, color: Color, trailing: String? = nil) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon).foregroundStyle(color)
+            Text(title)
+                .scaledFont(size: 13, weight: .bold, design: .rounded)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            if let trailing {
+                Text(trailing)
+                    .scaledFont(size: 10, weight: .semibold)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    /// Total, a per-day figure, and seven stacked day bars.
+    private func overview(_ r: AlertReview) -> some View {
+        let perDay = Double(r.total) / Double(r.days)
+        let snoozed = r.counts.reduce(0) { $0 + $1.snoozed }
+        let peak = max(r.daily.map { $0.lows + $0.others }.max() ?? 1, 1)
+        return VStack(alignment: .leading, spacing: 6) {
+            header("Last 7 days", icon: "bell.badge.fill", color: .red,
+                   trailing: snoozed > 0 ? "\(snoozed) snoozed" : nil)
+            HStack(alignment: .bottom, spacing: 8) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("\(r.total)")
+                        .scaledFont(size: 30, weight: .heavy, design: .rounded)
+                        .foregroundStyle(Color.red.gradient)
+                    Text(String(format: "%.1f a day", perDay))
+                        .scaledFont(size: 10, weight: .semibold)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                HStack(alignment: .bottom, spacing: 3) {
+                    ForEach(Array(r.daily.enumerated()), id: \.offset) { i, day in
+                        VStack(spacing: 2) {
+                            VStack(spacing: 1) {
+                                Capsule().fill(Self.highColor)
+                                    .frame(height: barHeight(day.others, peak: peak))
+                                Capsule().fill(Self.lowColor)
+                                    .frame(height: barHeight(day.lows, peak: peak))
+                            }
+                            .frame(width: 8, height: 34, alignment: .bottom)
+                            .background(alignment: .bottom) {
+                                Capsule().fill(.white.opacity(0.08)).frame(width: 8, height: 34)
+                            }
+                            Text(day.date.formatted(.dateTime.weekday(.narrow)))
+                                .scaledFont(size: 8, weight: i == r.daily.count - 1 ? .bold : .medium)
+                                .foregroundStyle(i == r.daily.count - 1 ? .primary : .secondary)
+                        }
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+            .monospacedDigit()
+        }
+        .padding(10)
+        .cardSurface()
+    }
+
+    private func barHeight(_ n: Int, peak: Int) -> CGFloat {
+        n == 0 ? 0 : max(3, 34 * CGFloat(n) / CGFloat(peak))
+    }
+
+    /// Each alert kind with a bar: solid for answered, faded for snoozed.
+    private func breakdown(_ r: AlertReview) -> some View {
+        let most = max(r.counts.first?.sent ?? 1, 1)
+        return VStack(alignment: .leading, spacing: 7) {
+            header("What fired", icon: "list.bullet", color: .secondary)
+            ForEach(r.counts, id: \.alert) { count in
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 5) {
+                        Image(systemName: count.alert.symbol)
+                            .scaledFont(size: 11)
+                            .foregroundStyle(count.alert.color)
+                            .frame(width: 14)
+                        Text(count.alert.listName)
+                            .scaledFont(size: 12, weight: .semibold)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text("\(count.sent)")
+                            .scaledFont(size: 14, weight: .bold, design: .rounded)
+                    }
+                    GeometryReader { geo in
+                        let full = geo.size.width * CGFloat(count.sent) / CGFloat(most)
+                        let snoozedWidth = full * CGFloat(count.snoozed) / CGFloat(max(count.sent, 1))
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(.white.opacity(0.08))
+                            Capsule().fill(count.alert.color.opacity(0.35)).frame(width: full)
+                            Capsule().fill(count.alert.color).frame(width: max(full - snoozedWidth, 0))
+                        }
+                    }
+                    .frame(height: 5)
+                    .padding(.leading, 19)
+                    if count.snoozed > 0 {
+                        Text("\(count.snoozed) snoozed")
+                            .scaledFont(size: 9, weight: .medium)
+                            .foregroundStyle(.secondary)
+                            .padding(.leading, 19)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .monospacedDigit()
+        .padding(10)
+        .cardSurface()
+    }
+
+    /// When alerts came, by 3-hour block, and how often Low soon was right.
+    @ViewBuilder
+    private func timing(_ r: AlertReview) -> some View {
+        let peak = max(r.blocks.max() ?? 1, 1)
+        let top = r.blocks.firstIndex(of: r.blocks.max() ?? 0) ?? 0
+        VStack(alignment: .leading, spacing: 6) {
+            header("When", icon: "clock.fill", color: .orange,
+                   trailing: r.busiest.map { "Busiest \($0.start):00–\(($0.start + 3) % 24):00" })
+            HStack(alignment: .bottom, spacing: 4) {
+                ForEach(0..<r.blocks.count, id: \.self) { i in
+                    VStack(spacing: 2) {
+                        RoundedRectangle(cornerRadius: 2.5)
+                            .fill(i == top ? Color.orange : .white.opacity(r.blocks[i] == 0 ? 0.12 : 0.35))
+                            .frame(width: 10, height: r.blocks[i] == 0 ? 3 : max(5, 28 * CGFloat(r.blocks[i]) / CGFloat(peak)))
+                            .frame(height: 28, alignment: .bottom)
+                        Text(i % 2 == 0 ? "\(i * 3)" : " ")
+                            .scaledFont(size: 8, weight: .medium)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .accessibilityHidden(true)
+            if r.predictedLows > 0 {
+                Divider().opacity(0.4)
+                HStack(spacing: 8) {
+                    ZStack {
+                        Circle().stroke(.white.opacity(0.12), lineWidth: 4)
+                        Circle()
+                            .trim(from: 0, to: CGFloat(r.predictedLowsReached) / CGFloat(r.predictedLows))
+                            .stroke(Self.lowColor, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        Image(systemName: "clock.fill")
+                            .scaledFont(size: 9)
+                            .foregroundStyle(Self.lowColor)
+                    }
+                    .frame(width: 26, height: 26)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Low soon")
+                            .scaledFont(size: 12, weight: .semibold)
+                        Text("\(r.predictedLowsReached) of \(r.predictedLows) went on to reach low")
+                            .scaledFont(size: 10)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .monospacedDigit()
+        .padding(10)
+        .cardSurface()
+    }
+
+    @ViewBuilder
+    private func tips(_ r: AlertReview) -> some View {
+        if r.suggestions.isEmpty {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.seal.fill").foregroundStyle(GlucoseRange.inRange.color)
+                Text("Nothing looks like noise this week.")
+                    .scaledFont(size: 12, weight: .semibold)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .cardSurface()
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                header("Try this", icon: "lightbulb.fill", color: .yellow,
+                       trailing: r.suggestions.count > 1 ? "\(r.suggestions.count) ideas" : nil)
+                ForEach(Array(r.suggestions.enumerated()), id: \.offset) { i, tip in
+                    if i > 0 { Divider().opacity(0.4) }
+                    Text(tip)
+                        .scaledFont(size: 12)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.yellow.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+            .cardSurface()
         }
     }
 }
