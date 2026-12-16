@@ -304,6 +304,9 @@ struct DailyRings: Equatable {
     let lowFree: Double
     /// Any slot below the low today: the low-free ring can't close.
     var hadLow = false
+    /// Separate dips below the low today, and the 15-minute slots they covered.
+    var lowDips = 0
+    var lowSlots = 0
     /// Slots that changed ≤ `steadyChange` from the one before, out of `steadyTarget`.
     let steady: Double
 
@@ -316,6 +319,11 @@ struct DailyRings: Equatable {
 
     var lowFreeClosed: Bool { lowFree >= 1 && !hadLow }
     var allClosed: Bool { range >= 1 && lowFreeClosed && steady >= 1 }
+
+    /// "15m", "1h 30m".
+    static func minutesText(_ minutes: Int) -> String {
+        minutes < 60 ? "\(minutes)m" : minutes % 60 == 0 ? "\(minutes / 60)h" : "\(minutes / 60)h \(minutes % 60)m"
+    }
 
     /// Hours each ring has counted (15-minute slots).
     static func hours(_ progress: Double, target: Double) -> Double { progress * target / 4 }
@@ -332,10 +340,20 @@ struct DailyRings: Equatable {
         where b.date.timeIntervalSince(a.date) <= 15 * 60 + 1 && abs(b.mgdl - a.mgdl) <= steadyChange {
             steady += 1
         }
+        // A dip is a run of low slots; a slot back in range (or a gap) ends it.
+        var dips = 0
+        var previousLow: GlucoseReading?
+        for slot in slots {
+            guard slot.mgdl < low else { previousLow = nil; continue }
+            if let previousLow, slot.date.timeIntervalSince(previousLow.date) <= 15 * 60 + 1 {} else { dips += 1 }
+            previousLow = slot
+        }
         let rangeTarget = max(Double(goal) / 100 * 96, 1)
         return DailyRings(range: Double(inRange) / rangeTarget,
                           lowFree: Double(lowFree) / Double(lowFreeTarget),
                           hadLow: lowFree < slots.count,
+                          lowDips: dips,
+                          lowSlots: slots.count - lowFree,
                           steady: Double(steady) / Double(steadyTarget))
     }
 

@@ -348,6 +348,8 @@ private struct DayCurve: View {
 extension EnvironmentValues {
     /// True while the Stats page is the one on screen (pages next to it are preloaded).
     @Entry var statsVisible = false
+    /// True while this page of the dashboard is the one on screen.
+    @Entry var pageVisible = false
 }
 
 /// Range, low-free and steady rings for today; a small burst when all three close.
@@ -395,7 +397,17 @@ struct RingsCard: View {
                 if rings.hadLow {
                     HStack(spacing: 4) {
                         Circle().fill(Self.lowFreeColor).frame(width: 6, height: 6)
-                        Text("Low today").scaledFont(size: 10, weight: .semibold).lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(GlucoseRange.low.color)
+                        Text(rings.lowDips > 1 ? "\(rings.lowDips) lows" : "Low today")
+                            .scaledFont(size: 10, weight: .semibold).lineLimit(1).minimumScaleFactor(0.7)
+                            .foregroundStyle(GlucoseRange.low.color)
+                        Spacer(minLength: 2)
+                        // How long below the low, so the row has a number like the others.
+                        Text(DailyRings.minutesText(rings.lowSlots * 15))
+                            .scaledFont(size: 11, weight: .bold, design: .rounded)
+                            .monospacedDigit()
+                            .foregroundStyle(GlucoseRange.low.color)
+                            .fixedSize()
+                            .layoutPriority(1)
                     }
                 } else {
                     row("No lows", hours: DailyRings.hours(rings.lowFree, target: Double(DailyRings.lowFreeTarget)),
@@ -476,7 +488,7 @@ struct RingsCard: View {
     private func spoken(_ r: DailyRings, rangeTarget: Double) -> String {
         func h(_ v: Double) -> String { String(format: "%.1f hours", v) }
         var parts = ["\(h(DailyRings.hours(r.range, target: rangeTarget))) in range of \(h(rangeTarget / 4))"]
-        parts.append(r.hadLow ? "a low today" : "\(h(DailyRings.hours(r.lowFree, target: Double(DailyRings.lowFreeTarget)))) low-free")
+        parts.append(r.hadLow ? "\(r.lowDips > 1 ? "\(r.lowDips) lows" : "a low") today, \(r.lowSlots * 15) minutes below" : "\(h(DailyRings.hours(r.lowFree, target: Double(DailyRings.lowFreeTarget)))) low-free")
         parts.append("\(h(DailyRings.hours(r.steady, target: Double(DailyRings.steadyTarget)))) steady")
         if r.allClosed { parts.append("all closed") }
         return parts.joined(separator: ", ")

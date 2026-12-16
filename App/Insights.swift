@@ -367,6 +367,8 @@ struct PatternPage: View {
     @State private var selected: AGPBin?
     @State private var crown = 0.0
     @FocusState private var crownFocused: Bool
+    /// 0 → 1 as the chart draws in on each visit.
+    @State private var reveal: CGFloat = 0
 
     var body: some View {
         let since = snapshot.current.date.addingTimeInterval(-AGP.days * 86_400)
@@ -390,13 +392,13 @@ struct PatternPage: View {
                              yEnd: .value("P95", unit.convert(bin.p95)),
                              series: .value("Band", "outer"))
                         .interpolationMethod(.catmullRom)
-                        .foregroundStyle(tint.opacity(0.18))
+                        .foregroundStyle(tint.opacity(0.18 * reveal))
                     AreaMark(x: .value("Hour", bin.hour),
                              yStart: .value("P25", unit.convert(bin.p25)),
                              yEnd: .value("P75", unit.convert(bin.p75)),
                              series: .value("Band", "inner"))
                         .interpolationMethod(.catmullRom)
-                        .foregroundStyle(tint.opacity(0.38))
+                        .foregroundStyle(tint.opacity(0.38 * reveal))
                     LineMark(x: .value("Hour", bin.hour), y: .value("Median", unit.convert(bin.p50)))
                         .interpolationMethod(.catmullRom)
                         .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
@@ -426,6 +428,7 @@ struct PatternPage: View {
             }
             .chartXScale(domain: 0...24)
             .chartYScale(domain: floor...ceiling)
+            .chartPlotStyle { $0.drawIn(reveal) }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Daily pattern, \(Int(days.rounded())) days")
             .accessibilityValue(Spoken.pattern(bins, unit: unit))
@@ -511,6 +514,7 @@ struct PatternPage: View {
         .padding(.horizontal, 4)
         .pageBackground(tint)
         .pageTitle("Pattern", icon: "clock.fill", color: tint)
+        .modifier(DrawInTrigger(progress: $reveal))
     }
 
     private func hourOfDay(_ date: Date) -> Double {

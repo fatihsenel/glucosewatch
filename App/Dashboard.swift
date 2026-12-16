@@ -157,11 +157,13 @@ struct DashboardView: View {
                     ChartPage(snapshot: snapshot, timeline: store.timeline, events: store.events, unit: store.unit,
                               flight: flight)
                         .tag(1)
+                        .environment(\.pageVisible, page == 1)
                     StatsPage(snapshot: snapshot, timeline: store.timeline, unit: store.unit)
                         .tag(2)
                         .environment(\.statsVisible, page == 2)
                     PatternPage(snapshot: snapshot, timeline: store.timeline, events: store.events, unit: store.unit)
                         .tag(3)
+                        .environment(\.pageVisible, page == 3)
                 }
                 .tabViewStyle(.verticalPage)
                 .onChange(of: page) { old, new in
@@ -1466,6 +1468,8 @@ struct ChartPage: View {
     /// The chart's lean while the Crown scrubs it, in degrees; settles back to 0.
     /// The tapped episode's panel, growing out of its marker (screen point).
     @State private var panel: (episode: Episodes.Episode, point: CGPoint, open: Bool)?
+    /// 0 → 1 as the curve draws in on each visit.
+    @State private var reveal: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -1507,10 +1511,6 @@ struct ChartPage: View {
         let carbCurve = store.onBoardEnabled ? ChartLayers.curve(from: since, to: end) { store.carbsOnBoard(at: $0) } : nil
         // Usual range for these hours; only on the live view, where "today" is what's compared.
         let usualPoints = isLive ? (usual?.points(from: since, to: end) ?? []) : []
-        // The legend sits bottom-left; it moves up when an episode marker is in that corner.
-        // With "usual" in it the legend spans most of the bottom edge, so any marker moves it up.
-        let legendCorner = since.addingTimeInterval(end.timeIntervalSince(since) * (usualPoints.isEmpty ? 0.4 : 1.0))
-        let legendUp = episodes.contains { $0.start.addingTimeInterval($0.length / 2) < legendCorner }
         let insulinScale = max(insulinCurve?.map(\.value).max() ?? 0, 2)
         let carbScale = max(carbCurve?.map(\.value).max() ?? 0, 20)
 
@@ -1532,7 +1532,7 @@ struct ChartPage: View {
                              yEnd: .value("Usual high", min(unit.convert(p.range.upperBound), ceiling)),
                              series: .value("Series", "usual"))
                         .interpolationMethod(.catmullRom)
-                        .foregroundStyle(.white.opacity(0.10))
+                        .foregroundStyle(.white.opacity(0.07))
                 }
 
                 ForEach(episodes, id: \.start) { e in
@@ -1569,8 +1569,8 @@ struct ChartPage: View {
                         series: .value("Series", "yesterday")
                     )
                     .interpolationMethod(.catmullRom)
-                    .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                    .foregroundStyle(.white.opacity(0.28))
+                    .lineStyle(StrokeStyle(lineWidth: 1.2, lineCap: .round))
+                    .foregroundStyle(.white.opacity(0.24))
                 }
 
                 // The last hour glows softly, brightening toward now, so the
@@ -1859,37 +1859,6 @@ struct ChartPage: View {
                 guard selected != nil, timeline.indices.contains(index), timeline[index] != selected else { return }
                 move(to: timeline[index])
             }
-            .overlay(alignment: legendUp ? .topLeading : .bottomLeading) {
-                if (!yesterday.isEmpty || !usualPoints.isEmpty || insulinCurve != nil || carbCurve != nil) && selected == nil
-                    && !(legendUp && !isLive) {
-                    HStack(spacing: 4) {
-                        if !yesterday.isEmpty {
-                            Capsule().fill(.white.opacity(0.35)).frame(width: 8, height: 2)
-                            Text("yesterday")
-                        }
-                        if !usualPoints.isEmpty {
-                            RoundedRectangle(cornerRadius: 1).fill(.white.opacity(0.25)).frame(width: 8, height: 5)
-                            Text("usual")
-                        }
-                        if insulinCurve != nil {
-                            Image(systemName: "syringe.fill").foregroundStyle(LoggedEvent.Kind.insulin.color)
-                        }
-                        if carbCurve != nil {
-                            Image(systemName: "fork.knife").foregroundStyle(LoggedEvent.Kind.meal.color)
-                        }
-                    }
-                    .scaledFont(size: 8, weight: .medium)
-                    .foregroundStyle(.white.opacity(0.6))
-                    // Backed, so it reads over the curves and limit lines beneath it.
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(.black.opacity(0.6)))
-                    .padding(.leading, 2)
-                    .padding(legendUp ? .top : .bottom, legendUp ? 24 : 18)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                }
-            }
             .overlay(alignment: .topLeading) {
                 if !isLive {
                     Button { clearSelection() } label: {
@@ -1918,7 +1887,39 @@ struct ChartPage: View {
                     AxisValueLabel().font(.system(size: 9))
                 }
             }
+            .chartPlotStyle { $0.drawIn(reveal) }
             .animation(.smooth, value: hours)
+
+            // The key sits under the chart, not on it, so nothing covers the curve.
+            if !yesterday.isEmpty || !usualPoints.isEmpty || insulinCurve != nil || carbCurve != nil {
+                HStack(spacing: 8) {
+                    if !yesterday.isEmpty {
+                        HStack(spacing: 3) {
+                            Capsule().fill(.white.opacity(0.4)).frame(width: 9, height: 2)
+                            Text("yesterday")
+                        }
+                    }
+                    if !usualPoints.isEmpty {
+                        HStack(spacing: 3) {
+                            RoundedRectangle(cornerRadius: 1.5).fill(.white.opacity(0.25)).frame(width: 9, height: 6)
+                            Text("usual")
+                        }
+                    }
+                    if insulinCurve != nil {
+                        Image(systemName: "syringe.fill").foregroundStyle(LoggedEvent.Kind.insulin.color)
+                    }
+                    if carbCurve != nil {
+                        Image(systemName: "fork.knife").foregroundStyle(LoggedEvent.Kind.meal.color)
+                    }
+                }
+                .scaledFont(size: 9, weight: .medium)
+                .foregroundStyle(.white.opacity(0.55))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 4)
+                .padding(.top, -4)
+                .opacity(selected == nil ? 1 : 0)
+                .accessibilityHidden(true)
+            }
 
             HStack(spacing: 4) {
                 ForEach([3, 6, 12], id: \.self) { h in
@@ -1948,6 +1949,7 @@ struct ChartPage: View {
             }
         }
         .sheet(isPresented: $logging) { LogEventView() }
+        .modifier(DrawInTrigger(progress: $reveal))
         .onChange(of: events.map(\.id)) { old, new in
             let added = Set(new).subtracting(old)
             guard !reduceMotion, !added.isEmpty,

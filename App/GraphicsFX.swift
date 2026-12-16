@@ -950,3 +950,39 @@ struct LowHistoryCard: View {
         }
     }
 }
+
+// MARK: - Draw-in
+
+extension View {
+    /// Reveals a chart's plot from left to right as `progress` goes 0 → 1.
+    /// The mask reaches past the plot, so the end dot and its glow aren't clipped.
+    func drawIn(_ progress: CGFloat) -> some View {
+        mask(alignment: .topLeading) {
+            GeometryReader { geo in
+                Rectangle()
+                    .frame(width: (geo.size.width + 40) * progress, height: geo.size.height + 80)
+                    .offset(x: -10, y: -40)
+            }
+        }
+    }
+}
+
+/// Drives a draw-in each time a page comes on screen; skipped with Reduce Motion.
+struct DrawInTrigger: ViewModifier {
+    @Binding var progress: CGFloat
+    @Environment(\.pageVisible) private var visible
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.task(id: visible) {
+            guard visible, !reduceMotion else {
+                // Off screen it waits empty, so the next visit draws in again.
+                progress = reduceMotion ? 1 : 0
+                return
+            }
+            guard progress < 1 else { return }
+            try? await Task.sleep(for: .milliseconds(60))
+            withAnimation(.easeOut(duration: 0.9)) { progress = 1 }
+        }
+    }
+}
