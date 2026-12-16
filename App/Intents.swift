@@ -183,6 +183,25 @@ struct DriveCheckIntent: AppIntent {
     }
 }
 
+struct BedtimeCheckIntent: AppIntent {
+    static let title: LocalizedStringResource = "Bedtime Check"
+    static let description = IntentDescription("Says how likely a low looks tonight, from your glucose now, insulin, exercise and recent nights.")
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        var snapshot = ReadingCache.load()
+        if let s = snapshot, Date.now.timeIntervalSince(s.fetchedAt) > 120,
+           let fresh = try? await GlucoseService.refreshCache(timeout: 6) {
+            snapshot = fresh
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        guard let snapshot else {
+            return .result(dialog: "Open Glucose on your watch and sign in first.")
+        }
+        let check = BedtimeCheck.current(snapshot, readings: HistoryStore.load(), events: EventStore.load())
+        return .result(dialog: IntentDialog(stringLiteral: check.spoken))
+    }
+}
+
 /// Logs a lab HbA1c result, so the estimate lines up with it.
 struct LogA1cIntent: AppIntent {
     static let title: LocalizedStringResource = "Log A1c"
@@ -242,6 +261,10 @@ struct GlucoseShortcuts: AppShortcutsProvider {
             "Can I drive in \(.applicationName)",
             "Drive check in \(.applicationName)",
         ], shortTitle: "Drive Check", systemImageName: "car.fill")
+        AppShortcut(intent: BedtimeCheckIntent(), phrases: [
+            "Bedtime check in \(.applicationName)",
+            "Will I go low tonight in \(.applicationName)",
+        ], shortTitle: "Bedtime Check", systemImageName: "moon.zzz.fill")
         AppShortcut(intent: LogA1cIntent(), phrases: [
             "Log my A1c in \(.applicationName)",
             "Add A1c result in \(.applicationName)",
@@ -257,7 +280,7 @@ enum RelevanceUpdate {
             snapshot: snapshot, recent: HistoryStore.load(), events: EventStore.load(),
             treatment: LowTreatment.active,
             exercise: snapshot.map { LowRisk.at($0.current.date).sensitive } ?? false,
-            closeWatchUntil: CloseWatchState.endsAt)
+            closeWatchUntil: CloseWatchState.endsAt, sensor: snapshot?.sensor)
         if RelevantMoments.changed(windows) {
             WidgetCenter.shared.invalidateRelevance(ofKind: "GlucoseMoment")
         }

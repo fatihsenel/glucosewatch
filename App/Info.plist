@@ -34,7 +34,7 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Reads your workouts to add them to the glucose chart, and your sleep to find your nights.</string>
+	<string>Reads your workouts to add them to the glucose chart, your sleep to find your nights, and your heart rate to show it during lows.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>Saves glucose readings, carbs and insulin you log to Apple Health.</string>
 	<key>WKApplication</key>

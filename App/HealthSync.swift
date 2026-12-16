@@ -11,6 +11,7 @@ enum HealthSync {
     private static let carbsType = HKQuantityType(.dietaryCarbohydrates)
     private static let insulinType = HKQuantityType(.insulinDelivery)
     private static let sleepType = HKCategoryType(.sleepAnalysis)
+    private static let heartRateType = HKQuantityType(.heartRate)
     private static let mgdl = HKUnit.gramUnit(with: .milli).unitDivided(by: .literUnit(with: .deci))
 
     private static let glucoseWatermarkKey = "health.glucoseWatermark"
@@ -21,7 +22,8 @@ enum HealthSync {
         guard isAvailable else { return }
         try? await store.requestAuthorization(
             toShare: [glucoseType, carbsType, insulinType],
-            read: [glucoseType, HKObjectType.workoutType(), sleepType]
+            read: UserSettings.healthHeartRate ? [glucoseType, HKObjectType.workoutType(), sleepType, heartRateType]
+                : [glucoseType, HKObjectType.workoutType(), sleepType]
         )
     }
 
@@ -157,6 +159,32 @@ enum HealthSync {
         case .mixedCardio: return "Cardio"
         default: return "Workout"
         }
+    }
+
+    // MARK: Heart rate
+
+    /// Heart rate samples in the interval, oldest first. Empty when the setting
+    /// is off, nothing was measured, or reading isn't allowed (Health doesn't
+    /// say which).
+    static func heartRates(from start: Date, to end: Date) async -> [LowHeartRate.Sample] {
+        #if DEBUG
+        // HR_DEMO=1: a resting 64 bpm that climbs to ~90 during the last hour.
+        if ProcessInfo.processInfo.environment["HR_DEMO"] == "1" {
+            return stride(from: start.timeIntervalSince1970, through: end.timeIntervalSince1970, by: 300).map { t in
+                let date = Date(timeIntervalSince1970: t)
+                return LowHeartRate.Sample(date: date, bpm: end.timeIntervalSince(date) < 3600 ? 91 : 64)
+            }
+        }
+        #endif
+        guard UserSettings.healthHeartRate, isAvailable else { return [] }
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: end)
+        let descriptor = HKSampleQueryDescriptor(
+            predicates: [.quantitySample(type: heartRateType, predicate: predicate)],
+            sortDescriptors: [SortDescriptor(\.startDate)]
+        )
+        guard let samples = try? await descriptor.result(for: store) else { return [] }
+        let unit = HKUnit.count().unitDivided(by: .minute())
+        return samples.map { LowHeartRate.Sample(date: $0.startDate, bpm: $0.quantity.doubleValue(for: unit)) }
     }
 
     // MARK: Sleep

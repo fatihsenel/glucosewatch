@@ -366,7 +366,11 @@ struct RingsCard: View {
         let low = store.snapshot?.targetLow ?? 70
         let high = store.snapshot?.targetHigh ?? 180
         let goal = store.rangeGoal
-        let rings = Self.rings(store.timeline, low: low, high: high, goal: goal)
+        // Likely pressure lows from last night don't open the low ring.
+        let today = store.timeline.filter { $0.date >= Calendar.current.startOfDay(for: .now).addingTimeInterval(-3600) }
+        let pressure = PressureLow.episodes(today, low: low, events: store.events)
+            .filter { Calendar.current.isDateInToday($0.start) }
+        let rings = Self.rings(PressureLow.removing(pressure, from: store.timeline), low: low, high: high, goal: goal)
         let rangeTarget = Double(goal) / 100 * 96
         // Smaller rings on 40–41 mm screens, so the labels keep their words.
         let box: CGFloat = Self.narrow ? 46 : 56
@@ -413,6 +417,14 @@ struct RingsCard: View {
                     row("No lows", hours: DailyRings.hours(rings.lowFree, target: Double(DailyRings.lowFreeTarget)),
                         closed: rings.lowFreeClosed, color: Self.lowFreeColor)
                 }
+                if !pressure.isEmpty {
+                    Label(pressure.count == 1 ? "1 pressure low left out" : "\(pressure.count) pressure lows left out",
+                          systemImage: "bed.double.fill")
+                        .scaledFont(size: 8)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
                 row("Steady", hours: DailyRings.hours(rings.steady, target: Double(DailyRings.steadyTarget)),
                     closed: rings.steady >= 1, color: Self.steadyColor)
                 Text(rings.allClosed ? "All closed today" : "Hours today")
@@ -425,7 +437,8 @@ struct RingsCard: View {
         .cardSurface(cornerRadius: 14, opacity: 0.08)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Today's rings")
-        .accessibilityValue(spoken(rings, rangeTarget: rangeTarget))
+        .accessibilityValue(spoken(rings, rangeTarget: rangeTarget)
+                            + (pressure.isEmpty ? "" : ". \(pressure.count) likely pressure low\(pressure.count == 1 ? "" : "s") left out"))
         .task(id: Pair(rings: rings, visible: visible)) {
             // Only while on screen: the flag is spent once a day.
             guard visible, DailyRings.shouldCelebrate(rings) else { return }
@@ -1081,6 +1094,11 @@ struct NightSkyView: View {
                                     .shadow(color: GlucoseRange.low.color, radius: 4)
                             }
                     }
+                    ForEach(report.pressureLows, id: \.start) { p in
+                        RuleMark(x: .value("Pressure", p.start))
+                            .foregroundStyle(.white.opacity(0.4))
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                    }
                     PointMark(x: .value("Time", report.lowest.date), y: .value("Glucose", report.lowest.mgdl))
                         .symbolSize(30)
                         .foregroundStyle(GlucoseRange(report.lowest.mgdl, low: low, high: high).color)
@@ -1124,10 +1142,11 @@ struct NightSkyView: View {
 
     private func summary(_ r: NightReport, unit: GlucoseUnit) -> String {
         let percent = "\(Int((r.inRange * 100).rounded()))% in range"
+        let pressure = r.pressureLows.isEmpty ? "" : " · \(r.pressureLows.count) likely pressure"
         switch r.lowEpisodes.count {
-        case 0: return "\(percent) · no lows"
-        case 1: return "\(percent) · 1 low"
-        default: return "\(percent) · \(r.lowEpisodes.count) lows"
+        case 0: return "\(percent) · no lows" + pressure
+        case 1: return "\(percent) · 1 low" + pressure
+        default: return "\(percent) · \(r.lowEpisodes.count) lows" + pressure
         }
     }
 }

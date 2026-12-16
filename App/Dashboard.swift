@@ -74,6 +74,8 @@ struct DashboardView: View {
     @AppStorage(A1cReminder.pendingKey, store: AppGroup.defaults) private var labPending = false
     /// "Safe to drive?", from the Control Center button.
     @State private var driveCheck = false
+    /// The bedtime check, from the Control Center button or the Smart Stack.
+    @State private var bedtimeCheck = false
     /// What happened while the app wasn't looked at, on coming back after a few hours.
     @State private var away: AwaySummary?
     @State private var awayFrom: Date?
@@ -129,6 +131,9 @@ struct DashboardView: View {
         case .driveCheck:
             withAnimation { page = 0 }
             driveCheck = true
+        case .bedtimeCheck:
+            withAnimation { page = 0 }
+            bedtimeCheck = true
         case .addA1cLab:
             withAnimation { page = 2 }
             labSlots = A1cSource.slots(HistoryStore.slots(days: A1cEstimate.days)) ?? []
@@ -187,6 +192,9 @@ struct DashboardView: View {
                 #endif
                 .sheet(isPresented: $driveCheck) {
                     NavigationStack { DriveCheckView() }
+                }
+                .sheet(isPresented: $bedtimeCheck) {
+                    NavigationStack { BedtimeCheckView() }
                 }
                 .sheet(isPresented: $loggingMeal) {
                     NavigationStack { EventEntryView(kind: .meal) }
@@ -474,7 +482,12 @@ struct HeroPage: View {
                         .padding(.vertical, 2)
                         .pillSurface(glance ? .black.opacity(0.85) : tint.opacity(0.22))
                         .foregroundStyle(stale ? .orange : tint)
-                    if let sensor = snapshot.sensor {
+                    if let heart = store.heartRate, LowHeartRate.latest([heart], now: context.date) != nil {
+                        // During a low the heart's own signal matters more than sensor life.
+                        HeartPill(sample: heart, now: context.date)
+                            .padding(glance ? 2 : 0)
+                            .background(Capsule().fill(.black.opacity(glance ? 0.85 : 0)))
+                    } else if let sensor = snapshot.sensor {
                         SensorLifeRing(sensor: sensor, now: context.date)
                             .padding(glance ? 2 : 0)
                             .background(Circle().fill(.black.opacity(glance ? 0.85 : 0)))
@@ -2607,5 +2620,32 @@ struct HeroStatusRow: View {
         }
         .scaledFont(size: size, weight: .medium, design: .rounded)
         .lineLimit(1)
+    }
+}
+
+/// Heart rate next to a low reading: "♥ 96", with its age once it's a few minutes old.
+struct HeartPill: View {
+    let sample: LowHeartRate.Sample
+    let now: Date
+
+    var body: some View {
+        let age = Int(now.timeIntervalSince(sample.date) / 60)
+        HStack(spacing: 2) {
+            Image(systemName: "heart.fill")
+                .scaledFont(size: 9, weight: .bold)
+                .foregroundStyle(.pink)
+                .symbolEffect(.pulse, options: .repeating)
+            Text("\(Int(sample.bpm.rounded()))")
+                .scaledFont(size: 11, weight: .bold, design: .rounded)
+                .monospacedDigit()
+            if age >= 3 {
+                Text("\(age)m")
+                    .scaledFont(size: 8)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Heart rate \(Int(sample.bpm.rounded())) beats a minute" + (age >= 3 ? ", \(age) minutes ago" : ""))
     }
 }

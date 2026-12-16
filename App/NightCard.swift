@@ -84,6 +84,12 @@ struct NightCard: View {
                     PointMark(x: .value("Time", report.lowest.date), y: .value("Glucose", report.lowest.mgdl))
                         .foregroundStyle(GlucoseRange(report.lowest.mgdl, low: low, high: high).color)
                         .symbolSize(30)
+                    // Likely pressure lows: marked, but not counted.
+                    ForEach(report.pressureLows, id: \.start) { p in
+                        RuleMark(x: .value("Pressure", p.start))
+                            .foregroundStyle(.white.opacity(0.45))
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                    }
                 }
                 .chartPlotStyle { plot in
                     // From the dark of the night to the first light of morning.
@@ -125,6 +131,12 @@ struct NightCard: View {
                 Text(caption(report, unit: unit, time: time))
                     .scaledFont(size: 9)
                     .foregroundStyle(.secondary)
+                if !report.pressureLows.isEmpty {
+                    Label(PressureLow.note(report.pressureLows, unit: unit), systemImage: "bed.double.fill")
+                        .scaledFont(size: 9)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             } else {
                 Text("Not enough readings from last night. The watch needs readings for at least half the night.")
                     .scaledFont(size: 10)

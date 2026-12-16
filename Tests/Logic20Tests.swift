@@ -330,6 +330,220 @@ final class Logic20Tests: XCTestCase {
         XCTAssertEqual(InRangeRun.format(340 * 60), "5h 40m")
     }
 
+    func testInRangeWeekBestAndRecord() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func r(_ hoursAgo: Double, _ v: Double) -> GlucoseReading {
+            GlucoseReading(mgdl: v, trend: .stable, date: now.addingTimeInterval(-hoursAgo * 3600), isHigh: false, isLow: false)
+        }
+        func stretch(from: Double, to: Double, _ v: Double = 120) -> [GlucoseReading] {
+            stride(from: from, through: to, by: -0.25).map { r($0, v) }
+        }
+        // 9 days ago: a 10 h stretch (outside the week); 3 days ago: 6 h; now: 2 h.
+        let tl = stretch(from: 9 * 24 + 10, to: 9 * 24) + [r(9 * 24 - 0.25, 200)]
+            + stretch(from: 3 * 24 + 6, to: 3 * 24) + [r(3 * 24 - 0.25, 200)]
+            + stretch(from: 2, to: 0)
+        let week = InRangeRun.bestThisWeek(tl, low: 70, high: 180, now: now)
+        XCTAssertEqual(week?.length, 6 * 3600, "week best ignores older stretches")
+        // A stretch crossing the week's edge counts only its part inside it.
+        let edge = stretch(from: 7 * 24 + 3, to: 7 * 24 - 2)
+        XCTAssertEqual(InRangeRun.bestThisWeek(edge, low: 70, high: 180, now: now)?.length, 2 * 3600)
+
+        // Best day: highest percent with enough data; ties to the latest day.
+        func key(_ daysAgo: Int) -> String { RangeGoal.key(now.addingTimeInterval(-Double(daysAgo) * 86_400), calendar: cal) }
+        var days: [String: DayResult] = [:]
+        for (ago, pct, slots) in [(1, 80, 96), (2, 92, 96), (3, 95, 20), (4, 92, 90), (9, 99, 96)] {
+            days[key(ago)] = DayResult(day: key(ago), percent: pct, slots: slots)
+        }
+        let best = InRangeRun.bestDay(days, now: now, calendar: cal)
+        XCTAssertEqual(best?.percent, 92)
+        XCTAssertEqual(best.map { cal.isDate($0.date, inSameDayAs: now.addingTimeInterval(-2 * 86_400)) }, true,
+                       "tie goes to the latest day; thin days and older ones don't count")
+        XCTAssertNil(InRangeRun.bestDay([:], now: now, calendar: cal))
+
+        // Record: seeded silently, a growing stretch keeps its status, a longer new one is a record.
+        let a = InRangeRun.Run(start: now - 10 * 3600, end: now - 5 * 3600)
+        let seeded = InRangeRecord.next(nil, longest: a, now: now)
+        XCTAssertEqual(seeded?.length, 5 * 3600)
+        XCTAssertNil(seeded?.beatenAt, "first record is not news")
+        let grown = InRangeRecord.next(seeded, longest: InRangeRun.Run(start: a.start, end: now), now: now)
+        XCTAssertEqual(grown?.length, 10 * 3600)
+        XCTAssertNil(grown?.beatenAt, "the seeded stretch growing stays quiet")
+        let b = InRangeRun.Run(start: now - 4 * 3600, end: now)
+        XCTAssertEqual(InRangeRecord.next(grown, longest: b, now: now), grown, "shorter doesn't replace it")
+        let c = InRangeRun.Run(start: now - 11 * 3600, end: now)
+        let beaten = InRangeRecord.next(grown, longest: c, now: now)
+        XCTAssertEqual(beaten?.beatenAt, now)
+        XCTAssertEqual(beaten?.isNew(now: now + 3600, calendar: cal), true)
+        XCTAssertEqual(beaten?.isNew(now: now + 2 * 86_400, calendar: cal), false)
+        let longer = InRangeRecord.next(beaten, longest: InRangeRun.Run(start: c.start, end: now + 3600), now: now + 3600)
+        XCTAssertEqual(longer?.beatenAt, now, "keeps the time it was first beaten")
+        // A tiny first stretch is seeded, but beating it needs an hour.
+        let tiny = InRangeRecord.next(nil, longest: InRangeRun.Run(start: now - 900, end: now), now: now)
+        XCTAssertNil(InRangeRecord.next(tiny, longest: InRangeRun.Run(start: now, end: now + 1800), now: now)?.beatenAt)
+
+        let d = UserDefaults(suiteName: "test-record")!; d.removePersistentDomain(forName: "test-record")
+        XCTAssertNil(InRangeRecord.update(tl, low: 70, high: 180, now: now, defaults: d)?.beatenAt)
+        XCTAssertEqual(InRangeRecord.load(d)?.length, 10 * 3600)
+    }
+
+    func testPressureLows() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        func r(_ min: Double, _ v: Double) -> GlucoseReading {
+            GlucoseReading(mgdl: v, trend: .stable, date: t0.addingTimeInterval(min * 60), isHigh: false, isLow: false)
+        }
+        let night: (Date) -> Bool = { _ in true }
+        func episodes(_ tl: [GlucoseReading], events: [LoggedEvent] = [], isNight: @escaping (Date) -> Bool = night) -> [PressureLow.Episode] {
+            PressureLow.episodes(tl, low: 70, events: events, isNight: isNight)
+        }
+
+        // Sparse (15-min graph points): one reading dips and the next is back.
+        let sparse = [r(0, 120), r(15, 118), r(30, 60), r(45, 115), r(60, 120)]
+        XCTAssertEqual(episodes(sparse), [PressureLow.Episode(start: t0 + 30 * 60, end: t0 + 30 * 60, lowest: 60)])
+
+        // Dense (1-min): a 10-minute plunge, 15 minutes down, back up in 10.
+        var dense: [GlucoseReading] = (0...20).map { r(Double($0), 120) }
+        dense += (1...10).map { r(20 + Double($0), 120 - 6.5 * Double($0)) }       // to 55 at 30
+        dense += (1...15).map { r(30 + Double($0), 55) }                           // until 45
+        dense += (1...10).map { r(45 + Double($0), 55 + 6 * Double($0)) }          // to 115 at 55
+        let found = episodes(dense)
+        XCTAssertEqual(found.count, 1)
+        XCTAssertEqual(found.first?.lowest, 55)
+
+        // Real lows stay lows: a slow slide…
+        let slide = (0...80).map { r(Double($0), 120 - Double($0) * 0.8) } + (1...20).map { r(80 + Double($0), 56 + Double($0) * 3) }
+        XCTAssertTrue(episodes(slide).isEmpty, "slow fall is a real low")
+        // …a fast drop that stays down…
+        let stays = [r(0, 120), r(15, 118), r(30, 60), r(45, 58), r(60, 62), r(75, 66), r(90, 64), r(105, 110)]
+        XCTAssertTrue(episodes(stays).isEmpty, "down for 45+ min is a real low")
+        // …one that doesn't come back…
+        XCTAssertTrue(episodes([r(0, 120), r(15, 118), r(30, 60), r(45, 75), r(60, 78)]).isEmpty, "no bounce")
+        // …one with carbs logged…
+        let treated = LoggedEvent(date: t0 + 35 * 60, kind: .meal, amount: 15)
+        XCTAssertTrue(episodes(sparse, events: [treated]).isEmpty, "treated low is real")
+        XCTAssertEqual(episodes(sparse, events: [LoggedEvent(date: t0 + 3 * 3600, kind: .meal, amount: 40)]).count, 1,
+                       "a meal much later doesn't matter")
+        // …and anything in the day.
+        XCTAssertTrue(episodes(sparse, isNight: { _ in false }).isEmpty, "daytime is never a pressure low")
+        // A drop from low-ish isn't one either (from 80 to 60).
+        XCTAssertTrue(episodes([r(0, 82), r(15, 80), r(30, 60), r(45, 85)]).isEmpty)
+
+        // Removing leaves the readings around it.
+        let cleaned = PressureLow.removing(episodes(sparse), from: sparse)
+        XCTAssertEqual(cleaned.map(\.mgdl), [120, 118, 115, 120])
+
+        // Night report: not a low, not the lowest, but listed.
+        let nightTl = (0..<32).map { r(Double($0) * 15, 120) }.map { $0.date == t0 + 4 * 3600 ? r(240, 58) : $0 }
+        let span = DateInterval(start: t0, duration: 8 * 3600)
+        let report = NightSummary.report(nightTl, night: span, low: 70, high: 180, events: [])
+        XCTAssertEqual(report?.lowEpisodes, [])
+        XCTAssertEqual(report?.pressureLows.count, 1)
+        XCTAssertEqual(report?.lowest.mgdl, 120)
+        XCTAssertTrue(NightSummary.text(report!, unit: .mgdl).body.contains("1 likely pressure low"))
+        XCTAssertEqual(NightSummary.report(nightTl, night: span, low: 70, high: 180,
+                                           events: [LoggedEvent(date: t0 + 4 * 3600, kind: .meal, amount: 15)])?.lowEpisodes.count, 1,
+                       "treated: a real low in the report")
+        XCTAssertTrue(PressureLow.note(report!.pressureLows, unit: .mgdl).hasPrefix("1 likely pressure low (58 at "))
+
+        // Alert review: its low alert is counted apart.
+        let records = [AlertRecord(date: t0 + 240 * 60 + 30, alert: GlucoseAlert.low.rawValue, mgdl: 58, limit: 70, response: nil),
+                       AlertRecord(date: t0 + 7 * 3600, alert: GlucoseAlert.high.rawValue, mgdl: 200, limit: 180, response: nil)]
+        let review = AlertReview(records: records, readings: nightTl, high: 180, unit: .mgdl, quietHours: false,
+                                 isNight: night, now: t0 + 8 * 3600)
+        XCTAssertEqual(review?.pressureAlerts, 1)
+        XCTAssertEqual(review?.total, 1)
+        XCTAssertEqual(review?.counts.map(\.alert), [.high])
+        XCTAssertTrue(review?.suggestions.contains { $0.contains("lying on the sensor") } == true)
+        let dayReview = AlertReview(records: records, readings: nightTl, high: 180, unit: .mgdl, quietHours: false,
+                                    isNight: { _ in false }, now: t0 + 8 * 3600)
+        XCTAssertEqual(dayReview?.pressureAlerts, 0)
+        XCTAssertEqual(dayReview?.total, 2)
+    }
+
+    func testBedtimeCheck() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func r(_ min: Double, _ v: Double) -> GlucoseReading {
+            GlucoseReading(mgdl: v, trend: .stable, date: now.addingTimeInterval(min * 60), isHigh: false, isLow: false)
+        }
+        func night(lows: Int) -> NightReport {
+            let start = now - 86_400
+            return NightReport(start: start, end: start + 8 * 3600, inRange: 0.9, average: 120, lowest: r(-1000, 100),
+                               highest: r(-1000, 150), lowEpisodes: Array(repeating: start, count: lows), highHours: 0,
+                               cv: 20, coverage: 1, slots: [])
+        }
+        let quiet = Array(repeating: night(lows: 0), count: 14)
+        let steady = (0...30).map { r(Double(-$0), 140) }
+        func check(_ value: Double, recent: [GlucoseReading]? = nil, risk: LowRisk = .none, exercised: Bool = false,
+                   nights: [NightReport] = quiet) -> BedtimeCheck {
+            BedtimeCheck.check(current: r(0, value), recent: recent ?? steady, risk: risk, exercisedToday: exercised,
+                               pastNights: nights, nightLow: 70, alertsOn: true, unit: .mgdl, now: now)
+        }
+
+        let calm = check(140)
+        XCTAssertEqual(calm.level, .calm)
+        XCTAssertEqual(calm.title, "Looks calm tonight")
+        XCTAssertTrue(calm.reasons.isEmpty)
+        XCTAssertTrue(calm.detail.hasSuffix("Low alerts stay on overnight."))
+
+        // Close to the night low counts twice; within 50 once.
+        XCTAssertEqual(check(95).level, .some)
+        XCTAssertEqual(check(110).level, .calm)
+        XCTAssertEqual(check(110, exercised: true).level, .some)
+        XCTAssertEqual(check(110, exercised: true).reasons.first, "110 leaves less room than 120 would.")
+
+        // Falling toward the low, with insulin working and lows most nights: higher.
+        let falling = (0...30).map { r(Double(-$0), 130 + Double($0) * 1.5) }
+        let many = (0..<14).map { night(lows: $0 < 6 ? 1 : 0) }
+        let worst = check(130, recent: falling, risk: LowRisk(exercise: false, insulin: 2.5), nights: many)
+        XCTAssertEqual(worst.level, .higher)
+        XCTAssertTrue(worst.reasons.contains("2.5 u of insulin still working."))
+        XCTAssertTrue(worst.reasons.contains("Lows on 6 of your last 14 nights."))
+        XCTAssertEqual(worst.reasons.first, "Falling to about 85 in 30 min, close to your night low of 70.")
+        // Falling but staying well clear: one point, said plainly.
+        let gentle = (0...30).map { r(Double(-$0), 200 + Double($0) * 1.0) }
+        XCTAssertEqual(check(200, recent: gentle).reasons, ["Falling to about 170 in 30 min."])
+        XCTAssertEqual(worst.nightsWithLows, 6)
+
+        // Too few nights: history isn't counted.
+        let few = (0..<3).map { _ in night(lows: 1) }
+        XCTAssertFalse(check(140, nights: few).reasons.contains { $0.hasPrefix("Lows on") })
+        XCTAssertEqual(check(140, nights: few).level, .calm)
+
+        // No recent reading.
+        let old = BedtimeCheck.check(current: r(-30, 140), recent: [], risk: .none, exercisedToday: false,
+                                     pastNights: quiet, nightLow: 70, alertsOn: false, unit: .mgdl, now: now)
+        XCTAssertEqual(old.level, .noData)
+        XCTAssertFalse(check(140).spoken.isEmpty)
+        XCTAssertEqual(DeepLink.action(from: DeepLink.bedtimeCheck), .bedtimeCheck)
+    }
+
+    func testLowHeartRate() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        func hr(_ min: Double, _ bpm: Double) -> LowHeartRate.Sample { .init(date: t0.addingTimeInterval(min * 60), bpm: bpm) }
+        // Resting 62 for the hour before; up to 85 in the low.
+        let calmThenUp = stride(from: -60.0, through: -10, by: 5).map { hr($0, 62) } + [hr(5, 80), hr(12, 85)]
+        XCTAssertEqual(LowHeartRate.rise(at: t0, samples: calmThenUp), 23)
+        XCTAssertNil(LowHeartRate.rise(at: t0, samples: [hr(-30, 60), hr(5, 90)]), "too little before")
+        XCTAssertNil(LowHeartRate.rise(at: t0, samples: stride(from: -60.0, through: -10, by: 5).map { hr($0, 62) }), "nothing during")
+
+        // Two lows a day apart: one rose, one didn't.
+        let day = 1440.0
+        let flat = stride(from: day - 60, through: day - 10, by: 5).map { hr($0, 70) } + [hr(day + 5, 74)]
+        let f = LowHeartRate.finding(lows: [t0, t0 + day * 60], samples: calmThenUp + flat, events: [])
+        XCTAssertEqual(f, LowHeartRate.Finding(lows: 2, rose: 1, typicalRise: 23))
+        XCTAssertTrue(LowHeartRate.note(f!).hasPrefix("Your heart rate rose during 1 of 2 lows, typically by 23 bpm."))
+
+        // A workout right before a low: left out, so too few to say anything.
+        let run = LoggedEvent(date: t0 - 50 * 60, kind: .exercise, amount: 40)
+        XCTAssertNil(LowHeartRate.finding(lows: [t0, t0 + day * 60], samples: calmThenUp + flat, events: [run]))
+        XCTAssertTrue(LowHeartRate.note(.init(lows: 3, rose: 0, typicalRise: 0)).hasPrefix("Your heart rate stayed about the same"))
+
+        // Live value: only while recent.
+        XCTAssertEqual(LowHeartRate.latest([hr(-20, 70), hr(-4, 88)], now: t0)?.bpm, 88)
+        XCTAssertNil(LowHeartRate.latest([hr(-11, 88)], now: t0))
+    }
+
     func testRangePreviewAndEntryFill() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         func r(_ minAgo: Double, _ v: Double) -> GlucoseReading {

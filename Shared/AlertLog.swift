@@ -101,11 +101,13 @@ struct AlertReview: Equatable {
     let daily: [(date: Date, lows: Int, others: Int)]
     /// Alerts in each 3-hour block of the day (8 blocks from midnight).
     let blocks: [Int]
+    /// Low-side alerts during likely pressure lows: left out of everything above.
+    let pressureAlerts: Int
 
     static func == (a: AlertReview, b: AlertReview) -> Bool {
         a.total == b.total && a.counts == b.counts && a.predictedLows == b.predictedLows
             && a.predictedLowsReached == b.predictedLowsReached && a.suggestions == b.suggestions
-            && a.busiest?.start == b.busiest?.start
+            && a.busiest?.start == b.busiest?.start && a.pressureAlerts == b.pressureAlerts
     }
 
     /// Minutes after a predicted low to look for it actually happening.
@@ -113,10 +115,18 @@ struct AlertReview: Equatable {
 
     /// nil with no alerts in the period.
     init?(records: [AlertRecord], readings: [GlucoseReading], high: Double, unit: GlucoseUnit,
-          quietHours: Bool, now: Date = .now, days: Int = 7, calendar: Calendar = .current) {
+          quietHours: Bool, events: [LoggedEvent] = [], isNight: (Date) -> Bool = PressureLow.isNight,
+          now: Date = .now, days: Int = 7, calendar: Calendar = .current) {
         let since = now.addingTimeInterval(-Double(days) * 86_400)
-        let week = records.filter { $0.date >= since && $0.date <= now && $0.kind != nil }
-        guard !week.isEmpty else { return nil }
+        let all = records.filter { $0.date >= since && $0.date <= now && $0.kind != nil }
+        guard !all.isEmpty else { return nil }
+        // Low alerts during a likely pressure low are counted apart: they were
+        // right to fire, but they're not lows to plan around.
+        let lowLimits = Set(all.filter { $0.kind == .low || $0.kind == .urgentLow }.map(\.limit))
+        let nearby = readings.filter { $0.date >= since.addingTimeInterval(-3600) }
+        let pressure = lowLimits.flatMap { PressureLow.episodes(nearby, low: $0, events: events, isNight: isNight) }
+        let week = all.filter { r in !(r.kind?.allowedInQuietHours == true && pressure.contains { $0.contains(r.date) }) }
+        pressureAlerts = all.count - week.count
         self.days = days
         total = week.count
         counts = GlucoseAlert.allCases.compactMap { alert in
@@ -172,6 +182,10 @@ struct AlertReview: Equatable {
             let lead = busiest.share >= 0.95 ? "All" : busiest.share >= 0.65 ? "Most" : "Half"
             tips.append("\(lead) of the non-low alerts came between \(busiest.start):00 and \(end):00. Quiet hours there would hold them; lows still come through.")
         }
+        if pressureAlerts > 0 {
+            tips.append("\(pressureAlerts) low alert\(pressureAlerts == 1 ? "" : "s") came during a fast night drop that went straight back up, "
+                        + "likely from lying on the sensor. Left out of the counts above. Sleeping off the sensor's arm can help.")
+        }
         suggestions = tips
     }
 
@@ -194,7 +208,8 @@ struct AlertReview: Equatable {
         let weekKey = "\(week.yearForWeekOfYear ?? 0)-W\(week.weekOfYear ?? 0)"
         guard AppGroup.defaults.string(forKey: sentKey) != weekKey, let snapshot = ReadingCache.load(),
               let review = AlertReview(records: AlertLog.load(), readings: HistoryStore.load(), high: snapshot.targetHigh,
-                                       unit: AppGroup.unit, quietHours: UserSettings.quietHoursEnabled, now: now)
+                                       unit: AppGroup.unit, quietHours: UserSettings.quietHoursEnabled,
+                                       events: EventStore.load(), now: now)
         else { return }
         let content = UNMutableNotificationContent()
         (content.title, content.body) = review.text

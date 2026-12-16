@@ -130,6 +130,23 @@ final class Logic7Tests: XCTestCase {
             check(RelevantMoments.changed(cw(now + 16*60, now + 60*60), now: now + 16*60, defaults: d2), "new end -> changed")
             check(RelevantMoments.primary([.closeWatch, .backInRange, .meal]) == .backInRange, "back in range first")
             check(RelevantMoments.primary([.closeWatch, .meal, .wakeup]) == .closeWatch, "close watch before meal")
+
+            // Sensor: its end from 3 h before, a new one's warm-up end for 20 min.
+            let ending = SensorInfo(serial: nil, activated: now - 14*86_400 + 2*H)
+            w = RelevantMoments.windows(snapshot: ok, recent: [], events: [], treatment: nil, sensor: ending, now: now)
+            check(w.map(\.moment) == [.sensor] && w[0].start == now - H && w[0].end == now + 2.5*H, "sensor end window")
+            let later = SensorInfo(serial: nil, activated: now - 10*86_400)
+            w = RelevantMoments.windows(snapshot: ok, recent: [], events: [], treatment: nil, sensor: later, now: now)
+            check(w.map(\.moment) == [.sensor] && w[0].start == later.expires - 3*H, "sensor end window booked ahead")
+            check(RelevantMoments.windows(snapshot: ok, recent: [], events: [], treatment: nil,
+                                          closeWatchUntil: now + 30*60, sensor: later, now: now).map(\.moment) == [.sensor, .closeWatch],
+                  "a sensor window ahead doesn't block close watch")
+            let fresh = SensorInfo(serial: nil, activated: now - 30*60)
+            w = RelevantMoments.windows(snapshot: ok, recent: [], events: [], treatment: nil, sensor: fresh, now: now)
+            check(w.map(\.moment) == [.sensor] && w[0].start == now + 30*60 && w[0].end == now + 50*60, "warm-up end window")
+            let ended = SensorInfo(serial: nil, activated: now - 15*86_400)
+            check(RelevantMoments.windows(snapshot: ok, recent: [], events: [], treatment: nil, sensor: ended, now: now).isEmpty,
+                  "long-ended sensor -> none")
         }
 
         // MARK: Patterns

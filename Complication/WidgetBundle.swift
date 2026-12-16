@@ -28,6 +28,7 @@ struct GlucoseWidgets: WidgetBundle {
             LogCarbsControl()
             TreatLowControl()
             DriveCheckControl()
+            BedtimeCheckControl()
             MuteAlertsControl()
         }
     }
@@ -88,6 +89,20 @@ struct DriveCheckControl: ControlWidget {
         }
         .displayName("Drive Check")
         .description("Opens Glucose on whether your glucose looks OK for driving.")
+    }
+}
+
+/// Opens the app on the bedtime check.
+@available(watchOS 26.0, *)
+struct BedtimeCheckControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "GlucoseBedtimeCheckControl") {
+            ControlWidgetButton(action: OpenURLIntent(DeepLink.bedtimeCheck)) {
+                Label("Bedtime Check", systemImage: "moon.zzz.fill")
+            }
+        }
+        .displayName("Bedtime Check")
+        .description("Opens Glucose on how likely a low looks tonight.")
     }
 }
 

@@ -70,14 +70,20 @@ final class Logic4Tests: XCTestCase {
             let v: Double = (i >= 12 && i <= 13) ? 64 : 110
             nr.append(GlucoseReading(mgdl: v, trend: .stable, date: d))
         }
-        let rep = NightSummary.report(nr, night: night, low: 70, high: 180)!
+        // Treated, so it stays a real low (untreated, this quick dip and bounce
+        // would count as a likely pressure low).
+        let treat = [LoggedEvent(date: at(8, 2, 10), kind: .meal, amount: 15)]
+        check("untreated quick dip -> pressure low",
+              NightSummary.report(nr, night: night, low: 70, high: 180, events: [])!.pressureLows.count == 1)
+        let rep = NightSummary.report(nr, night: night, low: 70, high: 180, events: treat)!
         check("report: one low episode", rep.lowEpisodes.count == 1)
         check("report: lowest 64 at 02:01", rep.lowest.mgdl == 64 && rep.lowest.date == at(8, 2, 1))
         check("report: in range 30/32", abs(rep.inRange - 30.0 / 32) < 0.001)
         check("report: full coverage", abs(rep.coverage - 1) < 0.001)
         check("sparse night gives nil", NightSummary.report(Array(nr.prefix(10)), night: night, low: 70, high: 180) == nil)
         check("readings outside night ignored",
-              NightSummary.report(nr + [GlucoseReading(mgdl: 40, trend: .stable, date: at(8, 8))], night: night, low: 70, high: 180)!.lowest.mgdl == 64)
+              NightSummary.report(nr + [GlucoseReading(mgdl: 40, trend: .stable, date: at(8, 8))], night: night, low: 70, high: 180,
+                                  events: treat)!.lowest.mgdl == 64)
         let t = NightSummary.text(rep, unit: .mgdl)
         print("  ", t.title, "|", t.body)
 

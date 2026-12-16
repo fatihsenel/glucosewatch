@@ -5,7 +5,7 @@ import Foundation
 /// Workouts and waking up are detected by the system; the moments here come
 /// from the latest reading and what's been logged.
 enum RelevantMoment: String, CaseIterable, Sendable {
-    case workout, wakeup, low, predictedLow, high, fastChange, treatment, meal, backInRange, closeWatch
+    case workout, wakeup, low, predictedLow, high, fastChange, treatment, meal, backInRange, closeWatch, sensor, bedtime
 
     var title: String {
         switch self {
@@ -19,6 +19,8 @@ enum RelevantMoment: String, CaseIterable, Sendable {
         case .meal: return "After meal"
         case .backInRange: return "Back in range"
         case .closeWatch: return "Watching closely"
+        case .sensor: return "Sensor"
+        case .bedtime: return "Bedtime check"
         }
     }
 
@@ -34,6 +36,8 @@ enum RelevantMoment: String, CaseIterable, Sendable {
         case .meal: return "fork.knife"
         case .backInRange: return "checkmark.circle.fill"
         case .closeWatch: return "eye.fill"
+        case .sensor: return "sensor.fill"
+        case .bedtime: return "moon.zzz.fill"
         }
     }
 }
@@ -51,6 +55,11 @@ enum RelevantMoments {
     static let mealWindow: TimeInterval = 2 * 3600
     /// The countdown stays up a little past the recheck time.
     static let treatmentGrace: TimeInterval = 10 * 60
+    /// A sensor's end shows from this long before it…
+    static let sensorEndLead: TimeInterval = 3 * 3600
+    /// …until a little after, and a new one's warm-up end for this long.
+    static let sensorAfter: TimeInterval = 30 * 60
+    static let sensorReadyFor: TimeInterval = 20 * 60
 
     /// Date-based windows at `now`. No glucose state for a stale reading: an old
     /// number shouldn't jump to the top of the stack. Close watch still counts
@@ -59,7 +68,8 @@ enum RelevantMoments {
     /// more specific is going on (and takes the meal's place).
     static func windows(snapshot: GlucoseSnapshot?, recent: [GlucoseReading], events: [LoggedEvent],
                         treatment: LowTreatment.Active?, exercise: Bool = false,
-                        closeWatchUntil: Date? = nil, now: Date = .now) -> [RelevanceWindow] {
+                        closeWatchUntil: Date? = nil, sensor: SensorInfo? = nil,
+                        now: Date = .now) -> [RelevanceWindow] {
         var result: [RelevanceWindow] = []
         if let treatment, treatment.recheckAt.addingTimeInterval(treatmentGrace) > now {
             result.append(RelevanceWindow(moment: .treatment, start: treatment.startedAt,
@@ -77,8 +87,18 @@ enum RelevantMoments {
                                               end: back.date.addingTimeInterval(stateWindow)))
             }
         }
+        // Sensor windows can lie ahead: the system holds them until then.
+        if let sensor {
+            if sensor.warmupEnds.addingTimeInterval(sensorReadyFor) > now {
+                result.append(RelevanceWindow(moment: .sensor, start: sensor.warmupEnds,
+                                              end: sensor.warmupEnds.addingTimeInterval(sensorReadyFor)))
+            } else if sensor.expires.addingTimeInterval(sensorAfter) > now {
+                result.append(RelevanceWindow(moment: .sensor, start: sensor.expires.addingTimeInterval(-sensorEndLead),
+                                              end: sensor.expires.addingTimeInterval(sensorAfter)))
+            }
+        }
         let closeWatch = closeWatchUntil.flatMap { $0 > now ? $0 : nil }
-        if let closeWatch, result.isEmpty {
+        if let closeWatch, !result.contains(where: { $0.start <= now && $0.end > now }) {
             result.append(RelevanceWindow(moment: .closeWatch, start: now, end: closeWatch))
         }
         if !result.contains(where: { $0.moment == .closeWatch }), let meal = events.last(where: {
@@ -142,7 +162,7 @@ enum RelevantMoments {
     /// The most pressing moment, when several are relevant at once.
     static func primary(_ moments: [RelevantMoment]) -> RelevantMoment? {
         let order: [RelevantMoment] = [.low, .predictedLow, .treatment, .fastChange, .high, .backInRange,
-                                       .closeWatch, .workout, .meal, .wakeup]
+                                       .sensor, .closeWatch, .workout, .bedtime, .meal, .wakeup]
         return order.first { moments.contains($0) }
     }
 
@@ -160,7 +180,7 @@ enum RelevantMoments {
                         defaults: UserDefaults = AppGroup.defaults) -> Bool {
         // Fixed windows are re-sent only when they change; glucose states also
         // every `extendAfter` while they last.
-        let fixed: Set<RelevantMoment> = [.meal, .treatment, .backInRange, .closeWatch]
+        let fixed: Set<RelevantMoment> = [.meal, .treatment, .backInRange, .closeWatch, .sensor]
         let signature = windows.map { w in
             // Close watch starts "now" on every call: only its end says it changed.
             w.moment == .closeWatch ? "\(w.moment.rawValue)@\(Int(w.end.timeIntervalSince1970))"

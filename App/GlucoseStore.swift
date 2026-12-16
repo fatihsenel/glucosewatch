@@ -222,6 +222,24 @@ final class GlucoseStore: ObservableObject {
     @Published var healthSleep = UserSettings.healthSleep {
         didSet { UserSettings.healthSleep = healthSleep; healthToggled(healthSleep) }
     }
+    @Published var healthHeartRate = UserSettings.healthHeartRate {
+        didSet {
+            UserSettings.healthHeartRate = healthHeartRate
+            healthToggled(healthHeartRate)
+            if !healthHeartRate { heartRate = nil }
+        }
+    }
+    /// The latest heart rate while the reading is low (with the setting on).
+    @Published private(set) var heartRate: LowHeartRate.Sample?
+
+    /// Heart rate is only fetched, and shown, during a low.
+    func updateHeartRate(_ snapshot: GlucoseSnapshot) async {
+        let limits = AlertLimits.limits(snapshot, at: snapshot.current.date)
+        guard snapshot.current.mgdl < limits.low, !snapshot.isStale() else { heartRate = nil; return }
+        let now = Date.now
+        heartRate = LowHeartRate.latest(await HealthSync.heartRates(from: now.addingTimeInterval(-LowHeartRate.maxAge), to: now),
+                                        now: now)
+    }
     /// Glucose samples in Health today, for the Settings readout.
     @Published private(set) var healthGlucoseToday: Int?
 
@@ -394,6 +412,8 @@ final class GlucoseStore: ObservableObject {
             await AlertReview.postIfDue()
             await syncHealth()
             goalDays = RangeGoal.record(history, low: fresh.targetLow, high: fresh.targetHigh)
+            InRangeRecord.update(history, low: fresh.targetLow, high: fresh.targetHigh)
+            await updateHeartRate(fresh)
         } catch LLUError.badCredentials {
             // Keep history and logs: the user signs in again from the banner.
             Diagnostics.log(.refreshError, Diagnostics.describe(LLUError.badCredentials))

@@ -37,6 +37,8 @@ struct MomentEntry: RelevanceEntry {
     var outOfRangeSince: Date? = nil
     /// The range glucose just came back from.
     var returnedFrom: GlucoseRange? = nil
+    /// Only for the bedtime moment.
+    var bedtime: BedtimeCheck? = nil
 }
 
 @available(watchOS 26.0, *)
@@ -48,7 +50,7 @@ struct MomentProvider: RelevanceEntriesProvider {
             snapshot: snapshot, recent: HistoryStore.load(), events: EventStore.load(),
             treatment: LowTreatment.active,
             exercise: snapshot.map { LowRisk.at($0.current.date).sensitive } ?? false,
-            closeWatchUntil: CloseWatchState.endsAt)
+            closeWatchUntil: CloseWatchState.endsAt, sensor: snapshot?.sensor)
         var attributes = windows.map {
             WidgetRelevanceAttribute(configuration: GlucoseMomentIntent($0.moment),
                                      context: .date(range: $0.start...$0.end, kind: .default))
@@ -57,6 +59,8 @@ struct MomentProvider: RelevanceEntriesProvider {
                                                    context: .fitness(.workoutActive)))
         attributes.append(WidgetRelevanceAttribute(configuration: GlucoseMomentIntent(.wakeup),
                                                    context: .sleep(.wakeup)))
+        attributes.append(WidgetRelevanceAttribute(configuration: GlucoseMomentIntent(.bedtime),
+                                                   context: .sleep(.bedtime)))
         return WidgetRelevance(attributes)
     }
 
@@ -80,10 +84,13 @@ struct MomentProvider: RelevanceEntriesProvider {
             $0.kind == .meal && $0.text != LowTreatment.eventText && $0.date <= now
                 && now.timeIntervalSince($0.date) < RelevantMoments.mealWindow
         }
-        return MomentEntry(date: now, moment: configuration.moment.flatMap(RelevantMoment.init(rawValue:)),
+        let moment = configuration.moment.flatMap(RelevantMoment.init(rawValue:))
+        let bedtime = moment == .bedtime
+            ? BedtimeCheck.current(snapshot, readings: HistoryStore.load(), events: EventStore.load(), now: now) : nil
+        return MomentEntry(date: now, moment: moment,
                            snapshot: snapshot, unit: AppGroup.unit, minutesToLow: minutesToLow,
                            treatment: LowTreatment.active, meal: meal, closeWatchUntil: CloseWatchState.endsAt,
-                           forecast: forecast, outOfRangeSince: since, returnedFrom: returned)
+                           forecast: forecast, outOfRangeSince: since, returnedFrom: returned, bedtime: bedtime)
     }
 
     func placeholder(context: Context) -> MomentEntry {
@@ -98,7 +105,7 @@ struct GlucoseMomentWidget: Widget {
         RelevanceConfiguration(kind: "GlucoseMoment", provider: MomentProvider()) { entry in
             MomentView(entry: entry)
                 .nightFace(entry.date)
-                .widgetURL(DeepLink.history)
+                .widgetURL(entry.moment == .bedtime ? DeepLink.bedtimeCheck : DeepLink.history)
                 .containerBackground(for: .widget) {
                     // Grey while readings are missing: the colour would be old news.
                     let stale = entry.snapshot?.isStale(at: entry.date) ?? true
@@ -109,7 +116,7 @@ struct GlucoseMomentWidget: Widget {
         // Stands in for the user's own chart card rather than showing twice.
         .associatedKind("GlucoseChart")
         .configurationDisplayName("Glucose Moments")
-        .description("Shows up in the Smart Stack by itself during workouts, lows, highs, after meals, while watching closely and in the morning.")
+        .description("Shows up in the Smart Stack by itself during workouts, lows, highs, after meals, while watching closely, at bedtime and in the morning.")
     }
 }
 
@@ -196,7 +203,10 @@ struct MomentView: View {
     @ViewBuilder
     private func header(_ s: GlucoseSnapshot, stale: Bool) -> some View {
         let theme = ColorTheme.current
-        if stale {
+        if entry.moment == .sensor, s.sensor != nil {
+            // An ended sensor explains the missing data better than "No data".
+            sensorLabel(s)
+        } else if stale {
             Label("No data · \(ReadingAge.outage(entry.date.timeIntervalSince(s.current.date)))",
                   systemImage: "antenna.radiowaves.left.and.right.slash").foregroundStyle(.orange)
         } else if let t = entry.treatment, entry.moment == .treatment || entry.moment == .low {
@@ -234,6 +244,16 @@ struct MomentView: View {
                 Label(entry.returnedFrom == .high ? "Back from high" : entry.returnedFrom == .low ? "Back from low"
                         : "Back in range", systemImage: moment.symbol)
                     .foregroundStyle(theme.inRange)
+            case .sensor:
+                sensorLabel(s)
+            case .bedtime:
+                if let b = entry.bedtime, b.level != .noData {
+                    Label(b.level == .calm ? "Bedtime · calm" : b.level == .some ? "Bedtime · some risk" : "Bedtime · low risk up",
+                          systemImage: moment.symbol)
+                        .foregroundStyle(b.level == .calm ? theme.inRange : b.level == .some ? .yellow : theme.low)
+                } else {
+                    Label(moment.title, systemImage: moment.symbol).foregroundStyle(.indigo)
+                }
             case .closeWatch:
                 if let until = entry.closeWatchUntil, until > entry.date,
                    GlucoseRange(s.current.mgdl, low: s.targetLow, high: s.targetHigh) == .inRange {
@@ -264,6 +284,29 @@ struct MomentView: View {
         case .low: Label("Low" + duration(s), systemImage: RelevantMoment.low.symbol).foregroundStyle(theme.low)
         case .high: Label("High" + duration(s), systemImage: RelevantMoment.high.symbol).foregroundStyle(theme.high)
         case .inRange: Label("In range", systemImage: "checkmark.circle.fill").foregroundStyle(theme.inRange)
+        }
+    }
+
+    @ViewBuilder
+    private func sensorLabel(_ s: GlucoseSnapshot) -> some View {
+        if let sensor = s.sensor {
+            switch sensor.status(at: entry.date) {
+            case .active where entry.date < sensor.warmupEnds.addingTimeInterval(RelevantMoments.sensorReadyFor):
+                Label("Sensor ready", systemImage: "checkmark.circle.fill").foregroundStyle(ColorTheme.current.inRange)
+            case .expired:
+                Label("Sensor ended", systemImage: RelevantMoment.sensor.symbol).foregroundStyle(.red)
+            case .warmingUp(let remaining):
+                Label("Warming up · \(SensorInfo.format(remaining))", systemImage: "hourglass").foregroundStyle(.yellow)
+            case .active:
+                HStack(spacing: 3) {
+                    Image(systemName: RelevantMoment.sensor.symbol)
+                    Text("Sensor ends")
+                    Text(sensor.expires, style: .time)
+                }
+                .foregroundStyle(.orange)
+            }
+        } else {
+            rangeLabel(s)
         }
     }
 

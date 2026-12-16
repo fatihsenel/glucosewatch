@@ -87,6 +87,19 @@ struct StatsPage: View {
                     .cardTop()
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens last night on a larger chart")
+                NavigationLink(destination: BedtimeCheckView()) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "moon.zzz.fill").foregroundStyle(.indigo)
+                        Text("Bedtime check")
+                            .scaledFont(size: 13, weight: .semibold, design: .rounded)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").scaledFont(size: 10, weight: .bold).foregroundStyle(.secondary)
+                    }
+                    .padding(10)
+                    .cardSurface(cornerRadius: 14, opacity: 0.08)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("How likely a low looks tonight")
                 PatternsCard()
                     .cardTop()
                 HourGridCard(timeline: timeline, low: snapshot.targetLow, high: snapshot.targetHigh)

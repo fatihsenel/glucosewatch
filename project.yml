@@ -50,7 +50,7 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: com.fatihsenel.glucosewatch
             CFBundleURLSchemes: [glucosewatch]
-        NSHealthShareUsageDescription: Reads your workouts to add them to the glucose chart, and your sleep to find your nights.
+        NSHealthShareUsageDescription: Reads your workouts to add them to the glucose chart, your sleep to find your nights, and your heart rate to show it during lows.
         NSHealthUpdateUsageDescription: Saves glucose readings, carbs and insulin you log to Apple Health.
     entitlements:
       path: App/GlucoseWatch.entitlements

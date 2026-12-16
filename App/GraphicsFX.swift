@@ -663,6 +663,10 @@ struct RangeRunCard: View {
             let low = snapshot.targetLow, high = snapshot.targetHigh
             let run = InRangeRun.current(store.timeline, low: low, high: high, now: now)
             let best = InRangeRun.bestToday(store.timeline, low: low, high: high, now: now)
+            let week = InRangeRun.bestThisWeek(store.timeline, low: low, high: high, now: now)
+            let bestDay = InRangeRun.bestDay(store.goalDays, now: now)
+            let record = InRangeRecord.load()
+            let isRecord = Self.isRecord(record, now: now)
             let length = run?.length ?? 0
             let fill = min(length / Self.fullRing, 1)
             let green = GlucoseRange.inRange.color
@@ -686,11 +690,20 @@ struct RangeRunCard: View {
                 .padding(3)
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("In range, no break")
-                        .scaledFont(size: 10, weight: .semibold, design: .rounded)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                    if isRecord {
+                        Label("New record" + (record.map { " · " + InRangeRun.format($0.length) } ?? ""),
+                              systemImage: "trophy.fill")
+                            .scaledFont(size: 10, weight: .bold, design: .rounded)
+                            .foregroundStyle(.yellow)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    } else {
+                        Text("In range, no break")
+                            .scaledFont(size: 10, weight: .semibold, design: .rounded)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
                     if run != nil {
                         Text(InRangeRun.format(length))
                             .scaledFont(size: 20, weight: .heavy, design: .rounded)
@@ -710,6 +723,28 @@ struct RangeRunCard: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
+                    if let week, week.length > max(best, length) + 60 {
+                        Text("Week best \(InRangeRun.format(week.length)) · \(week.end.formatted(.dateTime.weekday(.abbreviated)))")
+                            .scaledFont(size: 9)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    if let bestDay {
+                        Text("Best day \(bestDay.date.formatted(.dateTime.weekday(.abbreviated))) · \(bestDay.percent)% in range")
+                            .scaledFont(size: 9)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    if let record, !isRecord, record.length >= InRangeRecord.minimum,
+                       record.length > (week?.length ?? 0) + 60 {
+                        Text("Record \(InRangeRun.format(record.length))")
+                            .scaledFont(size: 9)
+                            .foregroundStyle(.yellow.opacity(0.8))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -721,9 +756,37 @@ struct RangeRunCard: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("In range without a break")
-            .accessibilityValue(run != nil ? InRangeRun.format(length) + (best > length + 60 ? ", best today \(InRangeRun.format(best))" : "")
-                                : "not now" + (best > 0 ? ", best today \(InRangeRun.format(best))" : ""))
+            .accessibilityValue(Self.spoken(run: run, length: length, best: best, week: week, bestDay: bestDay, isRecord: isRecord))
         }
+    }
+}
+
+extension RangeRunCard {
+    static func isRecord(_ record: InRangeRecord?, now: Date) -> Bool {
+        #if DEBUG
+        // Screenshots: RECORD_DEMO=1 shows the new-record state.
+        if ProcessInfo.processInfo.environment["RECORD_DEMO"] == "1" { return true }
+        #endif
+        return record?.isNew(now: now) == true
+    }
+
+    static func spoken(run: InRangeRun.Run?, length: TimeInterval, best: TimeInterval, week: InRangeRun.Run?,
+                       bestDay: (date: Date, percent: Int)?, isRecord: Bool) -> String {
+        var parts: [String] = []
+        if isRecord { parts.append("New record") }
+        let bestText = "best today \(InRangeRun.format(best))"
+        if run != nil {
+            parts.append(InRangeRun.format(length))
+            if best > length + 60 { parts.append(bestText) }
+        } else {
+            parts.append("not now")
+            if best > 0 { parts.append(bestText) }
+        }
+        if let week { parts.append("week best \(InRangeRun.format(week.length))") }
+        if let bestDay {
+            parts.append("best day \(bestDay.date.formatted(.dateTime.weekday(.wide))) \(bestDay.percent) percent")
+        }
+        return parts.joined(separator: ", ")
     }
 }
 

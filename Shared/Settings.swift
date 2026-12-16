@@ -239,6 +239,12 @@ enum UserSettings {
         set { defaults.set(newValue, forKey: "healthSleep") }
     }
 
+    /// Read heart rate from Health, to show it during lows.
+    static var healthHeartRate: Bool {
+        get { bool("healthHeartRate", default: false) }
+        set { defaults.set(newValue, forKey: "healthHeartRate") }
+    }
+
     /// Separate low/high alert limits during the night hours.
     static var nightLimitsEnabled: Bool {
         get { bool("nightLimitsEnabled", default: false) }

@@ -178,6 +178,7 @@ struct AlertReviewView: View {
     @EnvironmentObject private var store: GlucoseStore
     @State private var review: AlertReview?
     @State private var loaded = false
+    @State private var heart: LowHeartRate.Finding?
 
     private static let lowColor = GlucoseRange.low.color
     private static let highColor = GlucoseRange.high.color
@@ -189,6 +190,7 @@ struct AlertReviewView: View {
                     overview(review)
                     breakdown(review)
                     timing(review)
+                    if let heart { heartCard(heart) }
                     tips(review)
                     Text("A summary also arrives with the weekly report. Lows always alert, whatever you change.")
                         .scaledFont(size: 9)
@@ -211,12 +213,23 @@ struct AlertReviewView: View {
         }
         .pageTitle("Alert review", icon: "bell.badge.fill", color: .red, back: true)
         .task {
-            let high = store.snapshot?.targetHigh ?? 180, unit = store.unit
+            let high = store.snapshot?.targetHigh ?? 180, unit = store.unit, events = store.events
             review = await Task.detached {
                 AlertReview(records: AlertLog.load(), readings: HistoryStore.load(), high: high, unit: unit,
-                            quietHours: UserSettings.quietHoursEnabled)
+                            quietHours: UserSettings.quietHoursEnabled, events: events)
             }.value
             loaded = true
+            // Heart rate around this week's lows (likely pressure lows left out).
+            let low = store.snapshot?.targetLow ?? 70, now = Date.now
+            let since = now.addingTimeInterval(-7 * 86_400)
+            let samples = await HealthSync.heartRates(from: since.addingTimeInterval(-3600), to: now)
+            guard !samples.isEmpty else { return }
+            heart = await Task.detached {
+                let readings = HistoryStore.load().filter { $0.date >= since }
+                let pressure = PressureLow.episodes(readings, low: low, events: events)
+                let lows = GlucoseStats.lowEpisodes(PressureLow.removing(pressure, from: readings), low: low)
+                return LowHeartRate.finding(lows: lows, samples: samples, events: events)
+            }.value
         }
     }
 
@@ -254,6 +267,13 @@ struct AlertReviewView: View {
                     Text(String(format: "%.1f a day", perDay))
                         .scaledFont(size: 10, weight: .semibold)
                         .foregroundStyle(.secondary)
+                    if r.pressureAlerts > 0 {
+                        Label("\(r.pressureAlerts) more in pressure lows", systemImage: "bed.double.fill")
+                            .scaledFont(size: 8)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
                 }
                 Spacer(minLength: 0)
                 HStack(alignment: .bottom, spacing: 3) {
@@ -383,6 +403,27 @@ struct AlertReviewView: View {
         }
         .monospacedDigit()
         .padding(10)
+        .cardSurface()
+    }
+
+    private func heartCard(_ f: LowHeartRate.Finding) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            header("Heart rate in lows", icon: "heart.fill", color: .pink,
+                   trailing: "\(f.rose) of \(f.lows)")
+            HStack(spacing: 3) {
+                ForEach(0..<f.lows, id: \.self) { i in
+                    Image(systemName: i < f.rose ? "heart.fill" : "heart")
+                        .scaledFont(size: 11)
+                        .foregroundStyle(i < f.rose ? Color.pink : Color.secondary)
+                }
+            }
+            .accessibilityHidden(true)
+            Text(LowHeartRate.note(f))
+                .scaledFont(size: 11)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface()
     }
 

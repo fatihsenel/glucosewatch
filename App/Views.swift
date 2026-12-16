@@ -715,6 +715,9 @@ struct SettingsView: View {
                 Toggle(isOn: $store.healthSleep) {
                     SettingsLabel(icon: "bed.double.fill", color: .indigo, title: "Use my sleep")
                 }
+                Toggle(isOn: $store.healthHeartRate) {
+                    SettingsLabel(icon: "waveform.path.ecg", color: .pink, title: "Heart rate in lows")
+                }
                 if store.healthGlucose {
                     if let count = store.healthGlucoseToday {
                         SettingsNote("\(count) glucose readings in Health today")
@@ -726,6 +729,7 @@ struct SettingsView: View {
                 }
                 SettingsNote("Only save glucose if this account follows you, and the Libre app isn't already writing to Health.")
                 SettingsNote("Use my sleep: last night, the night badges and the morning summary follow when you actually slept, from the watch's sleep tracking or a sleep app. Without a recorded sleep they use the night hours.")
+                SettingsNote("Heart rate in lows: shows your heart rate next to a low reading, and the alert review says whether it tends to rise during lows. Read on the watch only.")
             }
 
             SettingsCard(title: "Battery") {

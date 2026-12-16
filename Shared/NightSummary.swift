@@ -19,6 +19,9 @@ struct NightReport: Equatable, Sendable {
     let coverage: Double
     /// 15-minute averages, for the card's chart.
     let slots: [GlucoseReading]
+    /// Lows that looked like lying on the sensor: not in `lowEpisodes`, the
+    /// stats or the lowest value.
+    var pressureLows: [PressureLow.Episode] = []
 
     enum Stability: String { case steady, moderate, variable }
 
@@ -72,8 +75,13 @@ enum NightSummary {
     }
 
     static func report(_ readings: [GlucoseReading], night: DateInterval,
-                       low: Double, high: Double) -> NightReport? {
-        let raw = readings.filter { $0.date >= night.start && $0.date < night.end }.sorted { $0.date < $1.date }
+                       low: Double, high: Double, events: [LoggedEvent] = EventStore.load()) -> NightReport? {
+        let all = readings.filter { $0.date >= night.start && $0.date < night.end }.sorted { $0.date < $1.date }
+        // The bounce can come after the night ends, so look a little past it.
+        let around = readings.filter { $0.date >= night.start.addingTimeInterval(-PressureLow.baselineFrom)
+            && $0.date < night.end.addingTimeInterval(PressureLow.bounceWithin) }
+        let pressure = PressureLow.episodes(around, low: low, events: events, isNight: { night.contains($0) })
+        let raw = PressureLow.removing(pressure, from: all)
         let slots = GlucoseStats.bucketed(raw)
         let expected = night.duration / (15 * 60)
         guard expected > 0, Double(slots.count) / expected >= minimumCoverage,
@@ -89,7 +97,8 @@ enum NightSummary {
             highHours: Double(slots.filter { $0.mgdl > high }.count) * 0.25,
             cv: stats.cv,
             coverage: min(1, Double(slots.count) / expected),
-            slots: slots
+            slots: slots,
+            pressureLows: pressure
         )
     }
 
@@ -103,6 +112,10 @@ enum NightSummary {
         } else {
             let n = r.lowEpisodes.count
             parts.append("\(n) low\(n == 1 ? "" : "s"), lowest \(unit.format(r.lowest.mgdl)) at \(time(r.lowest.date))")
+        }
+        if !r.pressureLows.isEmpty {
+            let n = r.pressureLows.count
+            parts.append("\(n) likely pressure low\(n == 1 ? "" : "s")")
         }
         if r.highHours >= 0.5 { parts.append(String(format: "%.1f h high", r.highHours)) }
         parts.append(r.stability.rawValue)
