@@ -2402,49 +2402,239 @@ struct ConnectionProblemView: View {
 struct SignalHelpView: View {
     @EnvironmentObject private var store: GlucoseStore
 
+    /// Where readings stop on their way from the sensor to the watch.
+    enum Break: Equatable {
+        case none
+        /// The server is current but has nothing new: sensor → phone → upload.
+        case upstream
+        /// The watch hasn't reached the server lately.
+        case watch
+        case unknown
+    }
+
+    static func breakPoint(_ snapshot: GlucoseSnapshot, state: SignalCheck.State, now: Date) -> Break {
+        if state == .ok { return .none }
+        if state.phoneSide { return .upstream }
+        return now.timeIntervalSince(snapshot.fetchedAt) > SignalCheck.serverFresh ? .watch : .unknown
+    }
+
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             ScrollView {
                 if let snapshot = store.snapshot {
                     let state = SignalCheck.state(snapshot, now: context.date)
-                    let time = { (d: Date) in d.formatted(date: .omitted, time: .shortened) }
-                    let minutes = Int(context.date.timeIntervalSince(snapshot.current.date) / 60)
+                    let point = Self.breakPoint(snapshot, state: state, now: context.date)
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(headline(state))
-                            .font(.headline)
-                        if state == .ok {
-                            Text("The newest reading is from \(time(snapshot.current.date)).")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        } else if state.phoneSide {
-                            Text("LibreLinkUp answered at \(time(snapshot.fetchedAt)), but its newest reading is from \(time(snapshot.current.date)) (\(minutes) min old). The phone isn't sending readings, so the problem is between the sensor and the phone.")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        } else {
-                            Text("The newest reading is from \(time(snapshot.current.date)) (\(minutes) min old). The watch last reached LibreLinkUp at \(time(snapshot.fetchedAt)).")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                        if state != .ok {
-                            Text("Check").font(.caption).bold().padding(.top, 2)
-                            tip("iphone.radiowaves.left.and.right", "Phone within a few metres of the sensor")
-                            tip("dot.radiowaves.left.and.right", "Bluetooth on")
-                            tip("app.badge", "Libre app running (not force-quit)")
-                            tip("wifi", "Phone online")
-                            tip("exclamationmark.triangle", "Sensor error or end shown in the Libre app")
-                        }
+                        hero(snapshot, state: state, now: context.date)
+                        chain(point, color: color(state))
+                        if point != .none { checklist(point) }
                         Button {
                             Task { await store.refresh(force: true) }
                         } label: {
-                            if store.isLoading { ProgressView() } else { Text("Check Now") }
+                            HStack(spacing: 5) {
+                                if store.isLoading {
+                                    ProgressView().frame(width: 16, height: 16)
+                                } else {
+                                    Image(systemName: "arrow.clockwise")
+                                }
+                                Text(store.isLoading ? "Checking…" : "Check now")
+                            }
+                            .scaledFont(size: 13, weight: .semibold)
+                            .frame(maxWidth: .infinity)
                         }
+                        .tint(color(state))
                         .disabled(store.isLoading)
-                        .padding(.top, 4)
                         Text("Last checked \(time(snapshot.fetchedAt))")
-                            .font(.caption2).foregroundStyle(.secondary)
+                            .scaledFont(size: 9)
+                            .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity)
                     }
+                    .padding(.horizontal, 2)
                 }
             }
         }
-        .navigationTitle("Sensor")
+        .pageTitle("Sensor", icon: "sensor.fill", color: .orange, back: true)
+    }
+
+    // MARK: Cards
+
+    /// How long it has been, the last value (faded), and one line on why.
+    private func hero(_ snapshot: GlucoseSnapshot, state: SignalCheck.State, now: Date) -> some View {
+        let tint = color(state)
+        let minutes = max(Int(now.timeIntervalSince(snapshot.current.date) / 60), 0)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                Image(systemName: state == .ok ? "dot.radiowaves.left.and.right"
+                                               : "antenna.radiowaves.left.and.right.slash")
+                    .foregroundStyle(tint)
+                    .symbolEffect(.pulse, options: .repeating, isActive: state != .ok)
+                Text(headline(state))
+                    .scaledFont(size: 13, weight: .bold, design: .rounded)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(age(minutes))
+                        .scaledFont(size: 30, weight: .heavy, design: .rounded)
+                        .foregroundStyle(tint.gradient)
+                        .contentTransition(.numericText())
+                    Text(state == .ok ? "since the last reading" : "without a new reading")
+                        .scaledFont(size: 10, weight: .semibold)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text(store.unit.format(snapshot.current.mgdl))
+                        .scaledFont(size: 18, weight: .bold, design: .rounded)
+                        .foregroundStyle(state == .ok ? .primary : .secondary)
+                    Text("at \(time(snapshot.current.date))")
+                        .scaledFont(size: 9)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .monospacedDigit()
+            Text(detail(snapshot, state: state))
+                .scaledFont(size: 11)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(tint.opacity(state == .ok ? 0 : 0.1), in: RoundedRectangle(cornerRadius: 12))
+        .cardSurface()
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Sensor → phone → cloud → watch, with the broken link marked.
+    private func chain(_ point: Break, color: Color) -> some View {
+        let stops: [(String, String)] = [("sensor.fill", "Sensor"), ("iphone", "Phone"),
+                                         ("cloud.fill", "Server"), ("applewatch", "Watch")]
+        // Links: 0 sensor→phone, 1 phone→server, 2 server→watch.
+        func broken(_ link: Int) -> Bool {
+            switch point {
+            case .none: false
+            case .upstream: link < 2
+            case .watch: link == 2
+            case .unknown: true
+            }
+        }
+        // With the server out of reach, the links before it can't be checked.
+        func known(_ link: Int) -> Bool { point != .watch || link == 2 }
+        func reached(_ stop: Int) -> Bool {
+            switch point {
+            case .none: true
+            case .upstream: stop >= 2
+            case .watch: stop < 3
+            case .unknown: false
+            }
+        }
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 0) {
+                ForEach(0..<stops.count, id: \.self) { i in
+                    VStack(spacing: 3) {
+                        Image(systemName: stops[i].0)
+                            .scaledFont(size: 13, weight: .semibold)
+                            .foregroundStyle(reached(i) ? Color.white : color)
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(reached(i) ? Color.white.opacity(0.12) : color.opacity(0.22)))
+                        Text(stops[i].1)
+                            .scaledFont(size: 8, weight: .medium)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                    if i < stops.count - 1 {
+                        link(broken: broken(i), known: known(i), color: color)
+                            .padding(.bottom, 13)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
+            Text(where_(point))
+                .scaledFont(size: 11, weight: .semibold)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface()
+    }
+
+    private func link(broken: Bool, known: Bool, color: Color) -> some View {
+        ZStack {
+            if broken {
+                Line()
+                    .stroke(color.opacity(0.8), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [2, 4]))
+                    .frame(height: 2)
+                Image(systemName: "xmark")
+                    .scaledFont(size: 7, weight: .black)
+                    .foregroundStyle(.black)
+                    .frame(width: 12, height: 12)
+                    .background(Circle().fill(color))
+            } else {
+                Capsule().fill(known ? GlucoseRange.inRange.color.opacity(0.7) : .white.opacity(0.2))
+                    .frame(height: 2)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 2)
+    }
+
+    /// What to check, only for the side that's broken.
+    private func checklist(_ point: Break) -> some View {
+        let phone: [(String, String)] = [
+            ("iphone.radiowaves.left.and.right", "Phone within a few metres of the sensor"),
+            ("dot.radiowaves.left.and.right", "Bluetooth on"),
+            ("app.badge", "Libre app open in the background, not force-quit"),
+            ("wifi", "Phone online"),
+            ("exclamationmark.triangle", "No sensor error or end in the Libre app"),
+        ]
+        let watch: [(String, String)] = [
+            ("wifi", "Watch on Wi-Fi, or near its phone"),
+            ("airplane", "Airplane mode off"),
+            ("arrow.triangle.2.circlepath", "Tap Check now to try again"),
+        ]
+        let items = point == .upstream ? phone : point == .watch ? watch : watch + phone
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 5) {
+                Image(systemName: "checklist").foregroundStyle(.yellow)
+                Text("Check")
+                    .scaledFont(size: 13, weight: .bold, design: .rounded)
+            }
+            ForEach(Array(items.enumerated()), id: \.offset) { i, item in
+                if i > 0 { Divider().opacity(0.4) }
+                HStack(alignment: .top, spacing: 7) {
+                    Image(systemName: item.0)
+                        .scaledFont(size: 11)
+                        .foregroundStyle(.yellow)
+                        .frame(width: 16)
+                    Text(item.1)
+                        .scaledFont(size: 12)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.yellow.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+        .cardSurface()
+    }
+
+    // MARK: Text
+
+    private func time(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
+
+    private func age(_ minutes: Int) -> String {
+        minutes < 60 ? "\(minutes) min" : "\(minutes / 60)h \(minutes % 60)m"
+    }
+
+    private func color(_ state: SignalCheck.State) -> Color {
+        switch state {
+        case .ok: GlucoseRange.inRange.color
+        case .late: .yellow
+        case .lost: .orange
+        }
     }
 
     private func headline(_ state: SignalCheck.State) -> String {
@@ -2456,10 +2646,30 @@ struct SignalHelpView: View {
         }
     }
 
-    private func tip(_ symbol: String, _ text: String) -> some View {
-        Label(text, systemImage: symbol)
-            .font(.footnote)
-            .labelStyle(.titleAndIcon)
+    private func detail(_ snapshot: GlucoseSnapshot, state: SignalCheck.State) -> String {
+        if state == .ok { return "New readings normally arrive about once a minute." }
+        if state.phoneSide {
+            return "LibreLinkUp answered at \(time(snapshot.fetchedAt)) but has nothing newer. The phone isn't sending readings."
+        }
+        return "The watch last reached LibreLinkUp at \(time(snapshot.fetchedAt))."
+    }
+
+    private func where_(_ point: Break) -> String {
+        switch point {
+        case .none: "Everything is connected."
+        case .upstream: "Readings stop before the server: between the sensor and the phone."
+        case .watch: "The server is likely fine: the watch can't reach it."
+        case .unknown: "Not sure where readings stop yet."
+        }
+    }
+}
+
+private struct Line: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { p in
+            p.move(to: CGPoint(x: rect.minX, y: rect.midY))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        }
     }
 }
 
