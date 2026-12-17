@@ -86,3 +86,65 @@ struct ReadingTimeView: View {
         state.isOK ? ColorTheme.current.color(.inRange) : state.color
     }
 }
+
+// MARK: - Speed
+
+/// How fast glucose is changing, as a speedometer: a gauge from falling fast
+/// to rising fast, with the rate per minute in the middle.
+struct SpeedWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "GlucoseSpeed", provider: GlucoseProvider()) { entry in
+            SpeedWidgetView(entry: entry)
+                .nightFace(entry.date)
+                .widgetURL(DeepLink.speed)
+                .containerBackground(for: .widget) { Color.clear }
+        }
+        .configurationDisplayName("Speed")
+        .description("How fast glucose is rising or falling, per minute, on a dial.")
+        .supportedFamilies([.accessoryCircular, .accessoryCorner, .accessoryInline])
+    }
+}
+
+struct SpeedWidgetView: View {
+    let entry: GlucoseEntry
+    @Environment(\.widgetFamily) private var family
+
+    private static let zones = Gradient(colors: [.red, .orange, .green, .yellow, .orange])
+
+    var body: some View {
+        let reading = entry.snapshot.flatMap { SpeedDial.reading($0, recent: $0.history, now: entry.date) }
+        let text = reading.map { SpeedDial.format($0.rate, unit: entry.unit) } ?? "--"
+        switch family {
+        case .accessoryInline:
+            if let reading {
+                Text("\(text) \(SpeedDial.unitLabel(entry.unit)) · \(reading.zone.label)")
+            } else {
+                Text("Speed --")
+            }
+        case .accessoryCorner:
+            Text(text)
+                .font(.system(size: 16, weight: .bold, design: .rounded))
+                .widgetLabel {
+                    Gauge(value: reading?.position ?? 0.5) { Text("Speed") }
+                        .tint(Self.zones)
+                }
+        default:
+            Gauge(value: reading?.position ?? 0.5) {
+                Image(systemName: "gauge.with.needle")
+            } currentValueLabel: {
+                Text(text)
+                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .minimumScaleFactor(0.6)
+            } minimumValueLabel: {
+                Image(systemName: "arrow.down").font(.system(size: 7, weight: .bold))
+            } maximumValueLabel: {
+                Image(systemName: "arrow.up").font(.system(size: 7, weight: .bold))
+            }
+            .gaugeStyle(.accessoryCircular)
+            .tint(Self.zones)
+            .opacity(reading == nil ? 0.5 : 1)
+            .accessibilityLabel("Speed")
+            .accessibilityValue(reading.map { "\($0.zone.label), \(text) per minute" } ?? "No recent reading")
+        }
+    }
+}

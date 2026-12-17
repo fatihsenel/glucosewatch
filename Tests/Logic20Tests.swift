@@ -1525,4 +1525,75 @@ final class Logic20Tests: XCTestCase {
         XCTAssertFalse(FocusHold.isOn(now: t0 + 60, defaults: defaults))
         XCTAssertEqual(DeepLink.action(from: DeepLink.signal), .signal)
     }
+
+    func testGoalLadder() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let today = cal.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000)) + 12 * 3600
+        func days(_ percents: [Int]) -> [String: DayResult] {
+            var out: [String: DayResult] = [:]
+            for (k, p) in percents.enumerated() {
+                let key = RangeGoal.key(today - Double(k + 1) * 86_400, calendar: cal)
+                out[key] = DayResult(day: key, percent: p, slots: 96)
+            }
+            return out
+        }
+        // 13 of 14 days met 70%, typically ~80%: raise to 75.
+        let strong = days([82, 78, 80, 85, 76, 81, 79, 83, 77, 80, 84, 66, 80, 81])
+        let up = GoalLadder.suggestion(days: strong, goal: 70, today: today, calendar: cal)!
+        XCTAssertEqual(up.direction, .raise)
+        XCTAssertEqual(up.to, 75)
+        XCTAssertEqual(up.met, 13)
+        XCTAssertEqual(up.typical, 80)
+        XCTAssertEqual(up.streakAtNew, 11, "today has no data; 11 days at 75%+ back to the 66")
+        XCTAssertEqual(up.text, "You met 70% on 13 of the last 14 days, typically 80%. At 75% your streak would be 11 days.")
+        // Waved off or just changed: quiet for two weeks.
+        XCTAssertNil(GoalLadder.suggestion(days: strong, goal: 70, today: today, dismissedAt: today - 86_400, calendar: cal))
+        XCTAssertNil(GoalLadder.suggestion(days: strong, goal: 70, today: today, changedAt: today - 13 * 86_400, calendar: cal))
+        XCTAssertNotNil(GoalLadder.suggestion(days: strong, goal: 70, today: today, changedAt: today - 15 * 86_400, calendar: cal))
+        XCTAssertNil(GoalLadder.suggestion(days: days(Array(repeating: 97, count: 14)), goal: 90, today: today, calendar: cal),
+                     "already at the top")
+        XCTAssertEqual(GoalLadder.suggestion(days: strong, goal: 90, today: today, calendar: cal)?.to, 85,
+                       "90% met on no days: ease")
+        // Met every day, but only just: no raise.
+        XCTAssertNil(GoalLadder.suggestion(days: days(Array(repeating: 72, count: 14)), goal: 70, today: today, calendar: cal))
+        // Rough stretch: ease.
+        let rough = days([55, 62, 71, 58, 60, 49, 63, 66, 72, 59, 61, 57, 64])
+        let down = GoalLadder.suggestion(days: rough, goal: 70, today: today, calendar: cal)!
+        XCTAssertEqual(down.direction, .ease)
+        XCTAssertEqual(down.to, 65)
+        XCTAssertEqual(down.met, 2)
+        XCTAssertNil(GoalLadder.suggestion(days: days(Array(repeating: 30, count: 14)), goal: 50, today: today, calendar: cal),
+                     "already at the bottom")
+        XCTAssertNil(GoalLadder.suggestion(days: days([80, 80, 80, 80, 80, 80, 80, 80, 80]), goal: 70, today: today,
+                                           calendar: cal), "nine days are too few")
+    }
+
+    func testSpeedDial() {
+        XCTAssertEqual(SpeedDial.Zone(-2.5), .fallingFast)
+        XCTAssertEqual(SpeedDial.Zone(-1.5), .falling)
+        XCTAssertEqual(SpeedDial.Zone(0.4), .steady)
+        XCTAssertEqual(SpeedDial.Zone(1), .steady)
+        XCTAssertEqual(SpeedDial.Zone(1.6), .rising)
+        XCTAssertEqual(SpeedDial.Zone(2.4), .risingFast)
+        XCTAssertEqual(SpeedDial.Reading(rate: 0, measured: true).position, 0.5)
+        XCTAssertEqual(SpeedDial.Reading(rate: -9, measured: true).position, 0)
+        XCTAssertEqual(SpeedDial.Reading(rate: 1.5, measured: true).position, 0.75)
+        XCTAssertEqual(SpeedDial.Reading(rate: 1.4, measured: true).in15, 21, accuracy: 0.001)
+        XCTAssertEqual(SpeedDial.format(-1.44, unit: .mgdl), "−1.4")
+        XCTAssertEqual(SpeedDial.format(1.44, unit: .mmol), "+0.08")
+        XCTAssertEqual(SpeedDial.format(0.01, unit: .mgdl), "0.0")
+
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        let history = (0..<4).map { GlucoseReading(mgdl: 100 + Double($0) * 10, trend: .rising, date: t0 + Double($0) * 300) }
+        let snap = GlucoseSnapshot(current: history.last!, history: history, targetLow: 70, targetHigh: 180,
+                                   patientName: "T", fetchedAt: t0 + 900)
+        let r = SpeedDial.reading(snap, recent: history, now: t0 + 960)!
+        XCTAssertTrue(r.measured)
+        XCTAssertEqual(r.rate, 2, accuracy: 0.01)
+        XCTAssertEqual(SpeedDial.reading(snap, recent: [], now: t0 + 960), SpeedDial.Reading(rate: 1.5, measured: false),
+                       "falls back to the arrow")
+        XCTAssertNil(SpeedDial.reading(snap, recent: history, now: t0 + 3 * 3600), "stale")
+        XCTAssertEqual(DeepLink.action(from: DeepLink.speed), .speed)
+    }
 }

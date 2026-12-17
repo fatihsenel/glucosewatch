@@ -65,6 +65,7 @@ final class GlucoseStore: ObservableObject {
     @Published var rangeGoal = UserSettings.rangeGoal {
         didSet {
             UserSettings.rangeGoal = rangeGoal
+            if rangeGoal != oldValue { GoalLadder.noteChange() }
             WidgetCenter.shared.reloadAllTimelines()
         }
     }

@@ -28,7 +28,10 @@ enum DeepLink {
     /// Opens the app on what's wrong with the readings (Reading Time complication).
     static let signal = URL(string: "\(scheme)://signal")!
 
-    enum Action: Equatable { case closeWatch, logMeal, treatLow, addA1cLab, driveCheck, bedtimeCheck, signal }
+    /// Opens the app on the speed dial (Speed complication).
+    static let speed = URL(string: "\(scheme)://speed")!
+
+    enum Action: Equatable { case closeWatch, logMeal, treatLow, addA1cLab, driveCheck, bedtimeCheck, signal, speed }
 
     /// The action a link asks for, or nil for page links and anything that isn't ours.
     static func action(from url: URL) -> Action? {
@@ -38,6 +41,7 @@ enum DeepLink {
         case "drive": return .driveCheck
         case "bedtime": return .bedtimeCheck
         case "signal": return .signal
+        case "speed": return .speed
         case "log" where url.lastPathComponent.lowercased() == "meal": return .logMeal
         case "treat" where url.lastPathComponent.lowercased() == "low": return .treatLow
         case "a1c" where url.lastPathComponent.lowercased() == "lab": return .addA1cLab

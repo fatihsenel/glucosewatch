@@ -51,6 +51,7 @@ struct StatsPage: View {
                     .cardTop()
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens the time-in-range calendar")
+                GoalLadderCard()
                 A1cCard(slots: a1cSlots, summary: a1c)
                     .cardTop()
                 RangeRunCard()
@@ -623,5 +624,76 @@ struct CardSnap: ScrollTargetBehavior {
         guard let nearest = ahead.min(by: { abs($0 - y) < abs($1 - y) }),
               abs(nearest - y) <= reach, nearest <= end else { return }
         target.rect.origin.y = nearest
+    }
+}
+
+// MARK: - Goal ladder
+
+/// Offers to move the daily goal after two strong weeks, or a rough stretch.
+struct GoalLadderCard: View {
+    @EnvironmentObject private var store: GlucoseStore
+    @State private var hidden = false
+
+    var body: some View {
+        if !hidden, let s = suggestion {
+            let raise = s.direction == .raise
+            let tint: Color = raise ? GlucoseRange.inRange.color : .teal
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 5) {
+                    Image(systemName: raise ? "arrow.up.forward.circle.fill" : "arrow.down.forward.circle.fill")
+                        .foregroundStyle(tint)
+                    Text(s.title)
+                        .scaledFont(size: 13, weight: .bold, design: .rounded)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text("\(s.from)% → \(s.to)%")
+                        .scaledFont(size: 10, weight: .bold, design: .rounded)
+                        .foregroundStyle(tint)
+                        .lineLimit(1)
+                }
+                Text(s.text)
+                    .scaledFont(size: 11)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 6) {
+                    Button {
+                        withAnimation(.snappy) {
+                            store.rangeGoal = s.to
+                            hidden = true
+                        }
+                        WKInterfaceDevice.current().play(.success)
+                    } label: {
+                        Text("Set \(s.to)%")
+                            .scaledFont(size: 12, weight: .bold, design: .rounded)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .tint(tint)
+                    Button {
+                        GoalLadder.dismiss()
+                        withAnimation(.snappy) { hidden = true }
+                    } label: {
+                        Text("Not now")
+                            .scaledFont(size: 12, weight: .semibold)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+            .cardSurface()
+            .transition(.opacity.combined(with: .scale(scale: 0.95)))
+        }
+    }
+
+    private var suggestion: GoalLadder.Suggestion? {
+        #if DEBUG
+        if let demo = ProcessInfo.processInfo.environment["LADDER_DEMO"] {
+            return demo == "ease"
+                ? GoalLadder.Suggestion(direction: .ease, from: 70, to: 65, met: 3, days: 13, typical: 61, streakAtNew: 1)
+                : GoalLadder.Suggestion(direction: .raise, from: 70, to: 75, met: 13, days: 14, typical: 81, streakAtNew: 9)
+        }
+        #endif
+        return GoalLadder.current(days: store.goalDays, goal: store.rangeGoal)
     }
 }

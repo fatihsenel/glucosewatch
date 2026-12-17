@@ -77,6 +77,7 @@ struct DashboardView: View {
     /// The bedtime check, from the Control Center button or the Smart Stack.
     @State private var bedtimeCheck = false
     @State private var signalHelp = false
+    @State private var speedDial = false
     /// What happened while the app wasn't looked at, on coming back after a few hours.
     @State private var away: AwaySummary?
     @State private var awayFrom: Date?
@@ -138,6 +139,9 @@ struct DashboardView: View {
         case .signal:
             withAnimation { page = 0 }
             signalHelp = true
+        case .speed:
+            withAnimation { page = 0 }
+            speedDial = true
         case .addA1cLab:
             withAnimation { page = 2 }
             labSlots = A1cSource.slots(HistoryStore.slots(days: A1cEstimate.days)) ?? []
@@ -202,6 +206,9 @@ struct DashboardView: View {
                 }
                 .sheet(isPresented: $signalHelp) {
                     NavigationStack { SignalHelpView() }
+                }
+                .sheet(isPresented: $speedDial) {
+                    NavigationStack { SpeedDialView() }
                 }
                 .sheet(isPresented: $loggingMeal) {
                     NavigationStack { EventEntryView(kind: .meal) }
@@ -421,6 +428,7 @@ struct HeroPage: View {
     @State private var backFrom: GlucoseRange = .high
     /// Bumped on each new reading: the plain styles (no dial marker to ripple) pulse the number.
     @State private var readingPulse = 0
+    @State private var speedDial = false
     /// Bumped on each new reading: a ring spreads out from the number, on every style.
     @State private var rippleTick = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -651,6 +659,7 @@ struct HeroPage: View {
                 .accessibilityValue(stale ? "" : deltaText)
                 .accessibilityAddTraits(openChart == nil ? .updatesFrequently : [.updatesFrequently, .isButton])
                 .accessibilityHint(openChart == nil ? "" : "Opens the chart")
+                .accessibilityAction(named: "Show speed") { if !stale { speedDial = true } }
 
                 // The fullest version that fits whole, dropping "mg/dL" and then the
                 // arrow, rather than cutting words off with "…". Kept clear of the
@@ -661,17 +670,26 @@ struct HeroPage: View {
                     HeroStatusRow(snapshot: snapshot, stale: stale, glance: glance, ink: ink, deltaText: deltaText,
                                   unitLabel: unit.label, rate: rate, showUnit: showUnit, showArrow: showArrow, size: size)
                 }
-                ViewThatFits(in: .horizontal) {
-                    row(glance, true, 12).fixedSize()
-                    row(false, true, 12).fixedSize()
-                    // The trend arrow matters more than the text size.
-                    row(false, true, 10).fixedSize()
-                    row(false, false, 10).fixedSize()
-                    row(false, false, 10).minimumScaleFactor(0.7)
+                // Tap the change for the speed dial.
+                Button { speedDial = true } label: {
+                    ViewThatFits(in: .horizontal) {
+                        row(glance, true, 12).fixedSize()
+                        row(false, true, 12).fixedSize()
+                        // The trend arrow matters more than the text size.
+                        row(false, true, 10).fixedSize()
+                        row(false, false, 10).fixedSize()
+                        row(false, false, 10).minimumScaleFactor(0.7)
+                    }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .disabled(stale)
                 .padding(.horizontal, 14)
                 // Read as part of the reading above.
                 .accessibilityHidden(true)
+                .sheet(isPresented: $speedDial) {
+                    NavigationStack { SpeedDialView() }
+                }
 
                 let insulin = store.onBoardEnabled ? store.insulinOnBoard(at: context.date) : 0
                 let carbs = store.onBoardEnabled ? store.carbsOnBoard(at: context.date) : 0
