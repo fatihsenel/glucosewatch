@@ -7,7 +7,9 @@ struct LowTreatmentsView: View {
 
     var body: some View {
         let low = store.snapshot?.targetLow ?? 70
+        let high = store.snapshot?.targetHigh ?? 180
         let list = LowHistory.treatments(events: store.events, readings: store.timeline, low: low)
+        let follow = LowHistory.followThrough(list, high: high)
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 if list.isEmpty {
@@ -16,11 +18,14 @@ struct LowTreatmentsView: View {
                         .foregroundStyle(.secondary)
                         .padding(.top, 8)
                 }
+                if let follow, let text = follow.text(high: high, unit: store.unit) {
+                    FollowThroughCard(follow: follow, text: text)
+                }
                 ForEach(list) { treatment in
-                    TreatmentRow(treatment: treatment, low: low, unit: store.unit)
+                    TreatmentRow(treatment: treatment, low: low, high: high, unit: store.unit)
                 }
                 if !list.isEmpty {
-                    Text("Back in range is the first reading at or above your low limit after a low reading near treating.")
+                    Text("Back in range is the first reading at or above your low limit after a low reading near treating. Afterwards looks 3 h ahead for a high.")
                         .scaledFont(size: 9)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -35,6 +40,7 @@ struct LowTreatmentsView: View {
 private struct TreatmentRow: View {
     let treatment: LowHistory.Treatment
     let low: Double
+    let high: Double
     let unit: GlucoseUnit
 
     var body: some View {
@@ -58,12 +64,17 @@ private struct TreatmentRow: View {
                 .scaledFont(size: 10)
                 .foregroundStyle(treatment.recovery == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(GlucoseRange.inRange.color))
                 .fixedSize(horizontal: false, vertical: true)
+            if let peak = treatment.peak, peak > high {
+                Label("Then up to \(unit.format(peak)) within 3 h", systemImage: "arrow.up.right")
+                    .scaledFont(size: 10, weight: .semibold)
+                    .foregroundStyle(GlucoseRange.high.color)
+            }
         }
         .padding(8)
         .cardSurface()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Low treated \(when)" + (treatment.grams.map { ", \(Int($0.rounded())) grams" } ?? ""))
-        .accessibilityValue(detail)
+        .accessibilityValue(detail + (treatment.peak.map { $0 > high ? ", then up to \(unit.format($0))" : "" } ?? ""))
     }
 
     /// "Today 14:05", "Yesterday 22:40", "Tue 09:12".
@@ -88,6 +99,67 @@ private struct TreatmentRow: View {
             parts.append("lowest \(unit.format(lowest))")
         }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// How treating usually goes, above the list.
+struct FollowThroughCard: View {
+    let follow: LowHistory.FollowThrough
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                Image(systemName: "arrow.uturn.up.circle.fill").foregroundStyle(.orange)
+                Text("After treating")
+                    .scaledFont(size: 13, weight: .bold, design: .rounded)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Text("\(follow.count) this week")
+                    .scaledFont(size: 10, weight: .semibold)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            HStack(spacing: 6) {
+                if let grams = follow.typicalGrams {
+                    stat("\(Int(grams.rounded())) g", "usual", .orange)
+                }
+                if let recovery = follow.typicalRecovery {
+                    stat("\(max(1, Int((recovery / 60).rounded())))m", "back in range", GlucoseRange.inRange.color)
+                }
+                if follow.withPeak > 0 {
+                    stat("\(follow.rebounds)/\(follow.withPeak)", "went high",
+                         follow.rebounds > 0 ? GlucoseRange.high.color : GlucoseRange.inRange.color)
+                }
+            }
+            Text(text)
+                .scaledFont(size: 11)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .cardSurface()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("After treating")
+        .accessibilityValue(text)
+    }
+
+    private func stat(_ value: String, _ label: String, _ color: Color) -> some View {
+        VStack(spacing: 0) {
+            Text(value)
+                .scaledFont(size: 16, weight: .heavy, design: .rounded)
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(label)
+                .scaledFont(size: 8, weight: .medium)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 

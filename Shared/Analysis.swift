@@ -473,6 +473,41 @@ enum Steadiness: Equatable {
               let stats = GlucoseStats(slots, low: 0, high: .infinity) else { return nil }
         return stats.cv
     }
+
+    struct Day: Equatable {
+        /// Midnight.
+        let date: Date
+        let cv: Double
+    }
+
+    /// A day needs this many 15-minute slots (8 h) to get a score.
+    static let dayMinimumSlots = 32
+
+    /// CV of each day with enough data over the last `days` days, oldest first.
+    /// Today counts once it has enough.
+    static func daily(_ readings: [GlucoseReading], days: Int = 14, now: Date = .now,
+                      calendar: Calendar = .current) -> [Day] {
+        let today = calendar.startOfDay(for: now)
+        guard let from = calendar.date(byAdding: .day, value: -(days - 1), to: today) else { return [] }
+        let slots = GlucoseStats.bucketed(readings.filter { $0.date >= from && $0.date <= now })
+        return Dictionary(grouping: slots) { calendar.startOfDay(for: $0.date) }
+            .compactMap { day, list -> Day? in
+                guard list.count >= dayMinimumSlots,
+                      let stats = GlucoseStats(list, low: 0, high: .infinity) else { return nil }
+                return Day(date: day, cv: stats.cv)
+            }
+            .sorted { $0.date < $1.date }
+    }
+
+    /// CV over the whole period, from the same slots.
+    static func overall(_ readings: [GlucoseReading], days: Int = 14, now: Date = .now,
+                        calendar: Calendar = .current) -> Double? {
+        let today = calendar.startOfDay(for: now)
+        guard let from = calendar.date(byAdding: .day, value: -(days - 1), to: today) else { return nil }
+        let slots = GlucoseStats.bucketed(readings.filter { $0.date >= from && $0.date <= now })
+        guard slots.count >= dayMinimumSlots else { return nil }
+        return GlucoseStats(slots, low: 0, high: .infinity)?.cv
+    }
 }
 
 // MARK: - Hour grid standouts

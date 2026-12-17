@@ -26,6 +26,30 @@ enum AlertMute {
     }
 }
 
+/// "Hold high alerts" from a Focus filter: while that Focus is on, the same
+/// alerts the mute holds wait, even when the Focus lets this app through.
+/// Lows, low soon, a fast fall and no-data alerts always come through. Turned
+/// off when the Focus ends; as a safeguard it also lapses after `maxLength`.
+enum FocusHold {
+    static let key = "alerts.focusHoldSince"
+    static let maxLength: TimeInterval = 16 * 3600
+
+    static func isOn(now: Date = .now, defaults: UserDefaults = AppGroup.defaults) -> Bool {
+        guard let since = defaults.object(forKey: key) as? Date else { return false }
+        return now.timeIntervalSince(since) < maxLength
+    }
+
+    static func set(_ on: Bool, now: Date = .now, defaults: UserDefaults = AppGroup.defaults) {
+        if on {
+            if !isOn(now: now, defaults: defaults) { defaults.set(now, forKey: key) }
+            Diagnostics.log(.info, "Focus on: high alerts held (lows still alert)")
+        } else if defaults.object(forKey: key) != nil {
+            defaults.removeObject(forKey: key)
+            Diagnostics.log(.info, "Focus off: high alerts back on")
+        }
+    }
+}
+
 /// Turns the hour-long mute on or off (the Control Center toggle).
 @available(watchOS 26.0, *)
 struct MuteAlertsIntent: SetValueIntent {

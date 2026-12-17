@@ -286,3 +286,26 @@ enum RelevanceUpdate {
         }
     }
 }
+
+// MARK: - Focus filter
+
+/// Added to a Focus in the Focus settings: holds high and rising alerts while
+/// that Focus is on. When the Focus ends the system runs it again without a
+/// value, which turns the hold off.
+struct GlucoseFocusFilter: SetFocusFilterIntent {
+    static let title: LocalizedStringResource = "Glucose Alerts"
+    static let description = IntentDescription("Hold high and rising alerts while this Focus is on. Lows, low soon, fast falls and no-data alerts always come through.")
+
+    @Parameter(title: "Hold high alerts")
+    var holdHighs: Bool?
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: holdHighs == true ? "Holding high alerts" : "All alerts on",
+                              subtitle: "Lows always alert")
+    }
+
+    func perform() async throws -> some IntentResult {
+        FocusHold.set(holdHighs == true)
+        return .result()
+    }
+}

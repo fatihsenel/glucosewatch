@@ -563,6 +563,11 @@ struct TreatmentHistoryView: View {
                         }
                         .accessibilityElement(children: .combine)
                     }
+                    let week = LowHistory.treatments(events: store.events, readings: store.timeline, low: snapshot.targetLow)
+                    if let follow = LowHistory.followThrough(week, high: snapshot.targetHigh),
+                       let text = follow.text(high: snapshot.targetHigh, unit: store.unit) {
+                        FollowThroughCard(follow: follow, text: text)
+                    }
                     ForEach(items, id: \.date) { item in
                         TreatmentRow(item: item, readings: store.timeline, unit: store.unit, low: snapshot.targetLow)
                     }

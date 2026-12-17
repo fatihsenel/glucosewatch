@@ -232,7 +232,7 @@ struct GlucoseComplicationView: View {
 
 /// "3 minutes ago": whole minutes, kept current by the system between timeline
 /// reloads. Older watchOS falls back to the longer "3 min, 20 sec ago".
-private struct ReadingAgeText: View {
+struct ReadingAgeText: View {
     let date: Date
 
     var body: some View {

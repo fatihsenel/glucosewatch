@@ -1059,6 +1059,7 @@ struct FollowingView: View {
 private struct FocusMuteRows: View {
     @State private var timeSensitiveOff = false
     @State private var muted: Date? = AlertMute.until()
+    @State private var focusHold = FocusHold.isOn()
 
     var body: some View {
         TimelineView(.everyMinute) { context in
@@ -1076,19 +1077,23 @@ private struct FocusMuteRows: View {
                     }
                     .tint(.orange)
                 }
+                if focusHold {
+                    SettingsLabel(icon: "moon.circle.fill", color: .indigo, title: "A Focus is holding highs")
+                }
                 if timeSensitiveOff {
                     Label("Time Sensitive is off for Glucose, so a Focus can hold back lows. Turn it on in the Settings app under Notifications.",
                           systemImage: "exclamationmark.triangle.fill")
                         .scaledFont(size: 11, weight: .semibold)
                         .foregroundStyle(.orange)
                 }
-                SettingsNote("During a Focus, lows and no-data alerts still come through; highs wait. Low soon and fast falls count as lows. The Mute alerts button in Control Center does the same for an hour.")
+                SettingsNote("During a Focus, lows and no-data alerts still come through; highs wait. Low soon and fast falls count as lows. If you let Glucose through a Focus (Sleep, say), add the Glucose Alerts filter to it and turn on Hold high alerts: highs then still wait while lows break through. The Mute alerts button in Control Center does the same for an hour.")
             }
         }
         .task {
             let settings = await UNUserNotificationCenter.current().notificationSettings()
             timeSensitiveOff = settings.timeSensitiveSetting == .disabled
             muted = AlertMute.until()
+            focusHold = FocusHold.isOn()
         }
     }
 }

@@ -4,7 +4,7 @@ import Foundation
 
 /// One recurring pattern in recent weeks, in plain words.
 struct PatternFinding: Identifiable, Equatable {
-    enum Kind: String { case lowTime, lowWeekday, highTime, lateMeals, weekend }
+    enum Kind: String { case lowTime, lowWeekday, highTime, lateMeals, weekend, dawn }
     let kind: Kind
     let text: String
     let symbol: String
@@ -101,6 +101,13 @@ enum Patterns {
                     text: "Meals after \(lateMealHour):00 rise about \(unit.format(lateRise - earlyRise)) \(unit.label) more than earlier meals (\(late.count) late, \(early.count) earlier).",
                     symbol: "moon.stars", concern: true))
             }
+        }
+
+        // A steady rise before breakfast.
+        if let dawn = DawnRise.analyze(readings: readings, low: low, events: events, now: now, calendar: calendar),
+           dawn.found {
+            findings.append(PatternFinding(kind: .dawn, text: dawn.text(unit: unit, calendar: calendar),
+                                           symbol: "sunrise", concern: true))
         }
 
         // Weekdays vs weekends.

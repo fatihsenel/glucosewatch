@@ -21,6 +21,7 @@ struct GlucoseWidgets: WidgetBundle {
         TodayClockWidget()
         BigNumberWidget()
         WeatherWidget()
+        ReadingTimeWidget()
         if #available(watchOS 26.0, *) {
             GlucoseMomentWidget()
             A1cMomentWidget()

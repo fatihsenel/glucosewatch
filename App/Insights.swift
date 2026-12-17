@@ -100,6 +100,8 @@ struct StatsPage: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("How likely a low looks tonight")
+                DawnCard()
+                    .cardTop()
                 PatternsCard()
                     .cardTop()
                 HourGridCard(timeline: timeline, low: snapshot.targetLow, high: snapshot.targetHigh)

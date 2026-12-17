@@ -76,6 +76,7 @@ struct DashboardView: View {
     @State private var driveCheck = false
     /// The bedtime check, from the Control Center button or the Smart Stack.
     @State private var bedtimeCheck = false
+    @State private var signalHelp = false
     /// What happened while the app wasn't looked at, on coming back after a few hours.
     @State private var away: AwaySummary?
     @State private var awayFrom: Date?
@@ -134,6 +135,9 @@ struct DashboardView: View {
         case .bedtimeCheck:
             withAnimation { page = 0 }
             bedtimeCheck = true
+        case .signal:
+            withAnimation { page = 0 }
+            signalHelp = true
         case .addA1cLab:
             withAnimation { page = 2 }
             labSlots = A1cSource.slots(HistoryStore.slots(days: A1cEstimate.days)) ?? []
@@ -195,6 +199,9 @@ struct DashboardView: View {
                 }
                 .sheet(isPresented: $bedtimeCheck) {
                     NavigationStack { BedtimeCheckView() }
+                }
+                .sheet(isPresented: $signalHelp) {
+                    NavigationStack { SignalHelpView() }
                 }
                 .sheet(isPresented: $loggingMeal) {
                     NavigationStack { EventEntryView(kind: .meal) }

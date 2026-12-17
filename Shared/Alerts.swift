@@ -482,6 +482,10 @@ enum AlertManager {
             Diagnostics.log(.alertSkipped, "\(alert.name) not sent: muted until \(until.formatted(date: .omitted, time: .shortened))")
             return nil
         }
+        if FocusHold.isOn(), !alert.allowedInQuietHours {
+            Diagnostics.log(.alertSkipped, "\(alert.name) not sent: held by Focus")
+            return nil
+        }
         if let last = defaults.object(forKey: key(alert)) as? Date,
            Date.now.timeIntervalSince(last) < alert.cooldown {
             Diagnostics.log(.alertSkipped, "\(alert.name) not sent: sent at \(last.formatted(date: .omitted, time: .shortened)), waiting \(Int(alert.cooldown / 60)) min")

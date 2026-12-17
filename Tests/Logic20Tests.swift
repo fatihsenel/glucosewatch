@@ -1414,4 +1414,115 @@ final class Logic20Tests: XCTestCase {
 
         XCTAssertEqual(DeepLink.action(from: DeepLink.driveCheck), .driveCheck)
     }
+
+    func testTreatmentFollowThrough() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        func t(_ h: Double, grams: Double, back: Double?, peak: Double?) -> LowHistory.Treatment {
+            LowHistory.Treatment(id: UUID(), date: t0 + h * 3600, grams: grams, recovery: back.map { $0 * 60 },
+                                 lowest: 60, curve: [], peak: peak)
+        }
+        XCTAssertNil(LowHistory.followThrough([t(0, grams: 15, back: 15, peak: 150)], high: 180), "one is too few")
+        let list = [t(0, grams: 15, back: 15, peak: 230), t(10, grams: 15, back: 20, peak: 150),
+                    t(20, grams: 20, back: 18, peak: 250), t(30, grams: 15, back: nil, peak: nil)]
+        let f = LowHistory.followThrough(list, high: 180)!
+        XCTAssertEqual(f.count, 4)
+        XCTAssertEqual(f.typicalGrams, 15)
+        XCTAssertEqual(f.typicalRecovery, 18 * 60)
+        XCTAssertEqual(f.withPeak, 3)
+        XCTAssertEqual(f.rebounds, 2)
+        XCTAssertEqual(f.typicalReboundPeak, 240)
+        XCTAssertEqual(f.text(high: 180, unit: .mgdl),
+                       "15 g usually brings you back in about 18 min. 2 of 3 went above 180 within 3 h after, typically to 240.")
+        let calm = LowHistory.followThrough([t(0, grams: 15, back: 12, peak: 140), t(5, grams: 15, back: 14, peak: 150)],
+                                            high: 180)!
+        XCTAssertEqual(calm.text(high: 180, unit: .mgdl),
+                       "15 g usually brings you back in about 13 min. None went above 180 afterwards.")
+
+        // Peak comes from the 3 h after treating.
+        let now = t0 + 6 * 3600
+        let readings = stride(from: -30.0, through: 240, by: 5).map { m -> GlucoseReading in
+            let v = m < 10 ? 62 : m < 120 ? 62 + (m - 10) * 1.5 : 200 - (m - 120) * 0.5
+            return GlucoseReading(mgdl: v, trend: .stable, date: t0 + m * 60)
+        }
+        let event = LoggedEvent(date: t0, kind: .meal, amount: 15, text: LowTreatment.eventText)
+        let treated = LowHistory.treatments(events: [event], readings: readings, low: 70, now: now,
+                                            calendar: Calendar(identifier: .gregorian))
+        XCTAssertEqual(treated.first?.peak ?? 0, 219.5, accuracy: 0.01)
+    }
+
+    func testDawnRise() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let today = cal.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000))
+        let now = today + 12 * 3600
+        func nights(_ count: Int, rise: Double) -> [GlucoseReading] {
+            (0..<count).flatMap { k -> [GlucoseReading] in
+                let day = today - Double(k) * 86_400
+                return stride(from: 0.0, through: 9 * 60, by: 5).map { m in
+                    let v = m < 240 ? 100 : m < 450 ? 100 + rise * (m - 240) / 210 : 100 + rise
+                    return GlucoseReading(mgdl: v, trend: .stable, date: day + m * 60)
+                }
+            }
+        }
+        let rising = DawnRise.analyze(readings: nights(7, rise: 50), low: 70, events: [], now: now, calendar: cal)!
+        XCTAssertTrue(rising.found)
+        XCTAssertEqual(rising.nights.count, 7)
+        XCTAssertEqual(rising.rising.count, 7)
+        XCTAssertEqual(rising.typicalRise ?? 0, 47.6, accuracy: 0.5)
+        XCTAssertEqual(rising.curve.count, 24)
+        XCTAssertTrue(rising.text(unit: .mgdl, calendar: cal).hasPrefix("Mornings rise about +48 mg/dL from"))
+        XCTAssertTrue(rising.text(unit: .mgdl, calendar: cal).contains("on 7 of 7 nights"))
+
+        let flat = DawnRise.analyze(readings: nights(7, rise: 10), low: 70, events: [], now: now, calendar: cal)!
+        XCTAssertFalse(flat.found)
+        XCTAssertEqual(flat.text(unit: .mgdl), "No steady early-morning rise: 0 of 7 nights rose 30+ mg/dL by 07:00–08:00.")
+
+        // Breakfast logged at 06:00 rules each night out; too few nights left.
+        let meals = (0..<7).map { LoggedEvent(date: today - Double($0) * 86_400 + 6 * 3600, kind: .meal, amount: 40) }
+        XCTAssertNil(DawnRise.analyze(readings: nights(7, rise: 50), low: 70, events: meals, now: now, calendar: cal))
+        XCTAssertNil(DawnRise.analyze(readings: nights(4, rise: 50), low: 70, events: [], now: now, calendar: cal),
+                     "four nights are too few")
+        // A low in the night makes the rise a rebound, not a dawn rise.
+        var low = nights(7, rise: 50)
+        low.append(GlucoseReading(mgdl: 60, trend: .stable, date: today + 3 * 3600 + 60))
+        XCTAssertEqual(DawnRise.analyze(readings: low, low: 70, events: [], now: now, calendar: cal)?.nights.count, 6)
+        // Shows up among the patterns.
+        let kinds = Patterns.find(readings: nights(8, rise: 50), events: [], low: 70, high: 180,
+                                  now: now, calendar: cal).map(\.kind)
+        XCTAssertTrue(kinds.contains(.dawn))
+    }
+
+    func testSteadinessDaily() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let today = cal.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000))
+        let now = today + 23 * 3600
+        func day(_ k: Int, _ value: (Int) -> Double, hours: Int = 12) -> [GlucoseReading] {
+            (0..<(hours * 4)).map { i in
+                GlucoseReading(mgdl: value(i), trend: .stable, date: today - Double(k) * 86_400 + Double(i) * 900 + 3600)
+            }
+        }
+        let readings = day(2) { _ in 120 } + day(1) { $0 % 2 == 0 ? 80 : 160 } + day(0) { _ in 120 }
+            + day(3, { $0 % 2 == 0 ? 80 : 160 }, hours: 4)
+        let days = Steadiness.daily(readings, now: now, calendar: cal)
+        XCTAssertEqual(days.count, 3, "a day with 4 h is skipped")
+        XCTAssertEqual(days.map(\.date), [today - 2 * 86_400, today - 86_400, today])
+        XCTAssertEqual(days[0].cv, 0, accuracy: 0.01)
+        XCTAssertEqual(days[1].cv, 33.68, accuracy: 0.1)
+        XCTAssertNotNil(Steadiness.overall(readings, now: now, calendar: cal))
+    }
+
+    func testFocusHold() {
+        let defaults = UserDefaults(suiteName: "test.focusHold")!
+        defaults.removePersistentDomain(forName: "test.focusHold")
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertFalse(FocusHold.isOn(now: t0, defaults: defaults))
+        FocusHold.set(true, now: t0, defaults: defaults)
+        XCTAssertTrue(FocusHold.isOn(now: t0 + 3600, defaults: defaults))
+        FocusHold.set(true, now: t0 + 3600, defaults: defaults)
+        XCTAssertFalse(FocusHold.isOn(now: t0 + FocusHold.maxLength + 1, defaults: defaults), "keeps its start; lapses")
+        FocusHold.set(false, defaults: defaults)
+        XCTAssertFalse(FocusHold.isOn(now: t0 + 60, defaults: defaults))
+        XCTAssertEqual(DeepLink.action(from: DeepLink.signal), .signal)
+    }
 }

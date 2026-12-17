@@ -70,7 +70,12 @@ enum LowHistory {
         let lowest: Double?
         /// Readings from `curveBefore` before treating to `curveAfter` after.
         let curve: [GlucoseReading]
+        /// The highest reading in the `reboundWindow` after treating, once back up.
+        var peak: Double? = nil
     }
+
+    /// Looks this far after treating for an overshoot.
+    static let reboundWindow: TimeInterval = 3 * 3600
 
     static let curveBefore: TimeInterval = 15 * 60
     static let curveAfter: TimeInterval = 90 * 60
@@ -90,8 +95,58 @@ enum LowHistory {
                 }
                 let lowEnd = t.date.addingTimeInterval(recovery ?? curveAfter)
                 let lowest = curve.filter { $0.date <= lowEnd }.map(\.mgdl).min()
-                return Treatment(id: t.id, date: t.date, grams: t.amount, recovery: recovery, lowest: lowest, curve: curve)
+                let peak = sorted.filter { $0.date > t.date && $0.date <= t.date.addingTimeInterval(reboundWindow) }
+                    .map(\.mgdl).max()
+                return Treatment(id: t.id, date: t.date, grams: t.amount, recovery: recovery, lowest: lowest, curve: curve,
+                                 peak: peak)
             }
+    }
+
+    /// How treating usually goes: the usual amount, the time back in range
+    /// and how often it overshoots above the high limit afterwards.
+    struct FollowThrough: Equatable {
+        let count: Int
+        let typicalGrams: Double?
+        let typicalRecovery: TimeInterval?
+        /// Treatments with readings for the next `reboundWindow`.
+        let withPeak: Int
+        /// Of those, how many went above the high limit.
+        let rebounds: Int
+        /// Median peak of the ones that went above.
+        let typicalReboundPeak: Double?
+
+        /// Two short sentences, or nil with too little to say.
+        func text(high: Double, unit: GlucoseUnit) -> String? {
+            var parts: [String] = []
+            if let recovery = typicalRecovery {
+                let minutes = max(1, Int((recovery / 60).rounded()))
+                if let grams = typicalGrams {
+                    parts.append("\(Int(grams.rounded())) g usually brings you back in about \(minutes) min.")
+                } else {
+                    parts.append("Back in range in about \(minutes) min, typically.")
+                }
+            }
+            if rebounds > 0, let peak = typicalReboundPeak {
+                parts.append("\(rebounds) of \(withPeak) went above \(unit.format(high)) within 3 h after, typically to \(unit.format(peak)).")
+            } else if withPeak >= 2 {
+                parts.append("None went above \(unit.format(high)) afterwards.")
+            }
+            return parts.isEmpty ? nil : parts.joined(separator: " ")
+        }
+    }
+
+    static let minimumForFollowThrough = 2
+
+    /// Nil with fewer than `minimumForFollowThrough` treatments.
+    static func followThrough(_ list: [Treatment], high: Double) -> FollowThrough? {
+        guard list.count >= minimumForFollowThrough else { return nil }
+        let peaks = list.compactMap(\.peak)
+        let over = peaks.filter { $0 > high }
+        return FollowThrough(count: list.count,
+                             typicalGrams: median(list.compactMap(\.grams)),
+                             typicalRecovery: median(list.compactMap(\.recovery)),
+                             withPeak: peaks.count, rebounds: over.count,
+                             typicalReboundPeak: median(over))
     }
 
     static func median(_ values: [Double]) -> Double? {

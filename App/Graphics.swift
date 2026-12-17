@@ -1379,44 +1379,128 @@ private struct SensorBarRow: View {
 
 // MARK: - Steadiness wave
 
-/// Today's swings as a moving wave: calm when steady, choppy when not.
+/// Today's swings as a moving wave: calm when steady, choppy when not. Below
+/// it, the last two weeks as a bar per day with the calmest and roughest days.
 struct SteadinessCard: View {
     let timeline: [GlucoseReading]
     @Environment(\.statsVisible) private var visible
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// Bars run from this CV to `scaleTop`.
+    private static let scaleBottom = 10.0
+    private static let scaleTop = 60.0
+
+    private static func fraction(_ cv: Double) -> CGFloat {
+        CGFloat(min(max((cv - scaleBottom) / (scaleTop - scaleBottom), 0), 1))
+    }
+
     var body: some View {
-        if let cv = Steadiness.todayCV(timeline) {
-            let level = Steadiness(cv: cv)
-            let color = color(level)
+        let cv = Steadiness.todayCV(timeline)
+        let days = Steadiness.daily(timeline)
+        if cv != nil || days.count >= 3 {
+            let level = cv.map(Steadiness.init(cv:))
+            let color = level.map(color) ?? .secondary
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
                     Image(systemName: "water.waves").foregroundStyle(color)
-                    Text(level.label).scaledFont(size: 13, weight: .bold, design: .rounded)
+                    Text(level?.label ?? "Steadiness").scaledFont(size: 13, weight: .bold, design: .rounded)
                     Spacer(minLength: 0)
-                    Text("CV \(Int(cv.rounded()))%")
-                        .scaledFont(size: 11, weight: .semibold, design: .rounded)
-                        .foregroundStyle(color)
+                    if let cv {
+                        Text("CV \(Int(cv.rounded()))%")
+                            .scaledFont(size: 11, weight: .semibold, design: .rounded)
+                            .foregroundStyle(color)
+                    }
                 }
-                TimelineView(.animation(minimumInterval: 1 / 30, paused: !visible || reduceMotion)) { context in
-                    Wave(cv: cv, phase: context.date.timeIntervalSinceReferenceDate)
-                        .stroke(color.gradient, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                        .background(
-                            Wave(cv: cv, phase: context.date.timeIntervalSinceReferenceDate * 0.7 + 1.3)
-                                .stroke(color.opacity(0.3), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                        )
+                if let cv {
+                    TimelineView(.animation(minimumInterval: 1 / 30, paused: !visible || reduceMotion)) { context in
+                        Wave(cv: cv, phase: context.date.timeIntervalSinceReferenceDate)
+                            .stroke(color.gradient, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                            .background(
+                                Wave(cv: cv, phase: context.date.timeIntervalSinceReferenceDate * 0.7 + 1.3)
+                                    .stroke(color.opacity(0.3), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                            )
+                    }
+                    .frame(height: 26)
                 }
-                .frame(height: 26)
-                Text("How much today's readings swing around their average. Under 36% counts as stable.")
+                if days.count >= 3 { twoWeeks(days) }
+                Text("How much readings swing around their average. Under 36% counts as stable.")
                     .scaledFont(size: 9)
                     .foregroundStyle(.secondary)
             }
             .padding(8)
             .cardSurface(cornerRadius: 14, opacity: 0.08)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Steadiness today")
-            .accessibilityValue("\(level.label), variation \(Int(cv.rounded())) percent")
+            .accessibilityLabel("Steadiness")
+            .accessibilityValue(spoken(cv: cv, level: level, days: days))
         }
+    }
+
+    /// One bar per day, the 36% line dashed, the calmest and roughest named.
+    private func twoWeeks(_ days: [Steadiness.Day]) -> some View {
+        let calm = days.min { $0.cv < $1.cv }, rough = days.max { $0.cv < $1.cv }
+        let overall = Steadiness.overall(timeline)
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
+                Text("14 days")
+                    .scaledFont(size: 10, weight: .semibold)
+                    .foregroundStyle(.secondary)
+                if let overall {
+                    Text("CV \(Int(overall.rounded()))%")
+                        .scaledFont(size: 10, weight: .bold, design: .rounded)
+                        .foregroundStyle(color(Steadiness(cv: overall)))
+                }
+                Spacer(minLength: 0)
+            }
+            GeometryReader { geo in
+                let h = geo.size.height
+                let line = h * (1 - Self.fraction(36))
+                ZStack(alignment: .bottomLeading) {
+                    Path { p in
+                        p.move(to: CGPoint(x: 0, y: line))
+                        p.addLine(to: CGPoint(x: geo.size.width, y: line))
+                    }
+                    .stroke(.white.opacity(0.3), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                    HStack(alignment: .bottom, spacing: 2) {
+                        ForEach(days, id: \.date) { day in
+                            let mark = day == calm || day == rough
+                            Capsule()
+                                .fill(color(Steadiness(cv: day.cv)).opacity(mark ? 1 : 0.5))
+                                .frame(width: 7, height: max(4, h * Self.fraction(day.cv)))
+                                .frame(maxWidth: .infinity)
+                        }
+                    }
+                }
+            }
+            .frame(height: 30)
+            HStack(spacing: 6) {
+                if let calm { dayLabel("Calmest", calm) }
+                Spacer(minLength: 0)
+                if let rough, rough != calm { dayLabel("Roughest", rough) }
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    private func dayLabel(_ title: String, _ day: Steadiness.Day) -> some View {
+        HStack(spacing: 2) {
+            Text("\(title) \(day.date.formatted(.dateTime.weekday(.abbreviated)))")
+                .foregroundStyle(.secondary)
+            Text("\(Int(day.cv.rounded()))%")
+                .foregroundStyle(color(Steadiness(cv: day.cv)))
+        }
+        .scaledFont(size: 9, weight: .semibold)
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+    }
+
+    private func spoken(cv: Double?, level: Steadiness?, days: [Steadiness.Day]) -> String {
+        var parts: [String] = []
+        if let cv, let level { parts.append("Today \(level.label), variation \(Int(cv.rounded())) percent") }
+        if days.count >= 3, let calm = days.min(by: { $0.cv < $1.cv }), let rough = days.max(by: { $0.cv < $1.cv }) {
+            parts.append("calmest \(calm.date.formatted(.dateTime.weekday(.wide))) \(Int(calm.cv.rounded())) percent")
+            parts.append("roughest \(rough.date.formatted(.dateTime.weekday(.wide))) \(Int(rough.cv.rounded())) percent")
+        }
+        return parts.joined(separator: ", ")
     }
 
     private func color(_ level: Steadiness) -> Color {
