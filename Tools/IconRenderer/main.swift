@@ -61,10 +61,9 @@ struct IconView: View {
                     .offset(x: radius * cos(angle.radians), y: radius * sin(angle.radians))
 
                 // Drop: bold and flat, readable at the smallest icon size.
-                Image(systemName: "drop.fill")
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(height: 330)
+                // Drawn by hand: SF Symbols can't be used in app icons.
+                Drop()
+                    .frame(width: 236, height: 330)
                     .foregroundStyle(LinearGradient(colors: [mint, green], startPoint: .top, endPoint: .bottom))
                     .shadow(color: green.opacity(0.5), radius: 36)
                     .offset(y: 22)
@@ -73,6 +72,26 @@ struct IconView: View {
         }
         .frame(width: size, height: size)
         .background(.black)
+    }
+}
+
+/// A teardrop: pointed top, round bottom.
+struct Drop: Shape {
+    func path(in r: CGRect) -> Path {
+        let w = r.width, h = r.height
+        let radius = w / 2
+        let centre = CGPoint(x: r.midX, y: r.maxY - radius)
+        var p = Path()
+        p.move(to: CGPoint(x: r.midX, y: r.minY))
+        p.addCurve(to: CGPoint(x: r.maxX, y: centre.y),
+                   control1: CGPoint(x: r.midX + w * 0.10, y: r.minY + h * 0.14),
+                   control2: CGPoint(x: r.maxX, y: centre.y - h * 0.22))
+        p.addArc(center: centre, radius: radius, startAngle: .degrees(0), endAngle: .degrees(180), clockwise: false)
+        p.addCurve(to: CGPoint(x: r.midX, y: r.minY),
+                   control1: CGPoint(x: r.minX, y: centre.y - h * 0.22),
+                   control2: CGPoint(x: r.midX - w * 0.10, y: r.minY + h * 0.14))
+        p.closeSubpath()
+        return p
     }
 }
 
