@@ -27,7 +27,7 @@ native speaker read them before they go live.
 **Subtitle:** `Glukose direkt am Handgelenk`
 
 **Promotional text:**
-> Flüssiges Zifferblatt, Frost bei niedrigen Werten, Alarme trotz Fokus und schnelle Hilfe beim Erfassen einer Unterzuckerung. Alles auf der Uhr.
+> Deine Glukose auf einen Blick, geschätzter HbA1c und Schlaf-Check. Wiederholte Hoch-Alarme bleiben still, solange der Wert sinkt. Alles auf der Uhr.
 
 **Keywords:** `glukose,blutzucker,diabetes,cgm,sensor,zucker,alarm,unterzucker,insulin,kohlenhydrate,follower`
 
@@ -52,10 +52,14 @@ native speaker read them before they go live.
 >
 > ALARME
 > • Niedrig, sehr niedrig, hoch, schneller Anstieg oder Abfall, bald niedrig und keine Daten
-> • Niedrig-Alarme sind zeitkritisch und erreichen dich auch im Fokus
+> • Alarme bei niedrigen, bald niedrigen und schnell fallenden Werten sind zeitkritisch und können dich auch im Fokus erreichen
+> • Nach dem ersten Hoch-Alarm bleiben Wiederholungen still, solange die Glukose sinkt, und kommen zurück, wenn sie stehen bleibt oder steigt
+> • Ein Hinweis vor Uhrzeiten, zu denen du an mehreren der letzten Tage niedrig warst
 > • Behandlung einer Unterzuckerung mit einem Tipp erfassen, Kohlenhydrate notieren und an die Nachkontrolle erinnert werden
 >
 > VERLAUF UND EINBLICKE
+> • Geschätzter HbA1c aus bis zu 90 Tagen: Trag Laborwerte ein, um ihn anzupassen, setz dir ein Ziel und sieh die Prognose für das nächste Labor. Eine Schätzung, kein Laborwert
+> • Schlaf-Check: wie wahrscheinlich eine Unterzuckerung heute Nacht aussieht und warum, anhand von Wert, Trend, deinen Einträgen und den letzten Nächten
 > • Verlauf mit der Linie von gestern, Tagesmuster und Woche nach Stunden
 > • Zeit im Zielbereich, Serien, Nachtübersichten und ein Wochenbericht
 > • Neuer Sensor im Vergleich zum letzten: die ersten Tage nebeneinander
@@ -76,7 +80,7 @@ native speaker read them before they go live.
 **Subtitle:** `Votre glycémie au poignet`
 
 **Promotional text:**
-> Cadran liquide, givre quand la glycémie est basse, alertes même en mode Concentration et suivi des hypos. Tout sur la montre.
+> Votre glycémie d'un coup d'œil, HbA1c estimée et point du coucher. Les alertes hautes répétées se taisent quand la glycémie descend. Tout sur la montre.
 
 **Keywords:** `glycémie,glucose,diabète,cgm,capteur,sucre,alerte,hypo,insuline,glucides,abonné,suivi`
 
@@ -101,10 +105,14 @@ native speaker read them before they go live.
 >
 > ALERTES
 > • Basse, très basse, haute, montée ou chute rapide, baisse prévue et absence de données
-> • Les alertes basses sont urgentes et vous parviennent même en mode Concentration
+> • Les alertes de glycémie basse, de baisse prévue et de chute rapide sont des notifications urgentes : elles peuvent vous parvenir même en mode Concentration
+> • Après la première alerte haute, les répétitions restent silencieuses tant que la glycémie descend, et reviennent si elle stagne ou remonte
+> • Un rappel avant une heure où vous avez été en hypo plusieurs jours récents
 > • Notez le traitement d'une hypo d'un geste, ajoutez les glucides et recevez un rappel de contrôle
 >
 > HISTORIQUE ET ANALYSES
+> • HbA1c estimée sur 90 jours de mesures au plus : ajoutez vos résultats de labo pour l'ajuster, fixez un objectif et voyez la prévision du prochain labo. Une estimation, pas une analyse de labo
+> • Point du coucher : la probabilité d'une hypo cette nuit et ses raisons, d'après votre valeur, sa tendance, vos saisies et vos dernières nuits
 > • Historique avec la courbe de la veille, profil quotidien et semaine heure par heure
 > • Temps dans la cible, séries, résumés de nuit et rapport hebdomadaire
 > • Nouveau capteur ou précédent : comparez leurs premiers jours
@@ -125,7 +133,7 @@ native speaker read them before they go live.
 **Subtitle:** `Tu glucosa en la muñeca`
 
 **Promotional text:**
-> Esfera líquida, escarcha con niveles bajos, alertas incluso con un modo de concentración y registro de hipoglucemias. Todo en el reloj.
+> Tu glucosa de un vistazo, HbA1c estimada y una comprobación antes de dormir. Las alertas altas repetidas callan mientras la glucosa baja. Todo en el reloj.
 
 **Keywords:** `glucosa,diabetes,glucemia,azúcar,mcg,sensor,alerta,hipoglucemia,insulina,carbohidratos,seguidor`
 
@@ -150,10 +158,14 @@ native speaker read them before they go live.
 >
 > ALERTAS
 > • Bajo, muy bajo, alto, subida o bajada rápida, bajo previsto y sin datos
-> • Las alertas de nivel bajo son urgentes y te llegan incluso con un modo de concentración
+> • Las alertas de nivel bajo, bajo previsto y bajada rápida son notificaciones urgentes y pueden llegarte incluso con un modo de concentración
+> • Tras la primera alerta de nivel alto, las repeticiones callan mientras la glucosa baja y vuelven si se estanca o sube
+> • Un aviso antes de una hora en la que has tenido niveles bajos varios días recientes
 > • Registra el tratamiento de una bajada con un toque, anota los carbohidratos y recibe un recordatorio para volver a medir
 >
 > HISTORIAL Y ANÁLISIS
+> • HbA1c estimada con hasta 90 días de lecturas: añade tus análisis para ajustarla, fija un objetivo y mira la previsión para el próximo análisis. Es una estimación, no un análisis de laboratorio
+> • Antes de dormir: la probabilidad de una bajada esta noche y sus motivos, según tu lectura, su tendencia, lo que has anotado y tus últimas noches
 > • Historial con la línea de ayer, patrón diario y semana por horas
 > • Tiempo en rango, rachas, resúmenes de la noche e informe semanal
 > • Sensor nuevo o anterior: compara sus primeros días
@@ -174,7 +186,7 @@ native speaker read them before they go live.
 **Subtitle:** `Il tuo glucosio al polso`
 
 **Promotional text:**
-> Quadrante liquido, brina quando il valore è basso, avvisi anche con una full immersion attiva e registro delle ipoglicemie. Tutto sull'orologio.
+> Il tuo glucosio a colpo d'occhio, HbA1c stimata e un controllo prima di dormire. Gli avvisi alti ripetuti tacciono mentre il valore scende. Tutto al polso.
 
 **Keywords:** `glucosio,glicemia,diabete,cgm,sensore,zucchero,avviso,ipoglicemia,insulina,carboidrati,follower`
 
@@ -199,10 +211,14 @@ native speaker read them before they go live.
 >
 > AVVISI
 > • Basso, molto basso, alto, salita o discesa rapida, basso previsto e nessun dato
-> • Gli avvisi di valore basso sono urgenti e arrivano anche con una full immersion attiva
+> • Gli avvisi di valore basso, basso previsto e discesa rapida sono notifiche urgenti e possono arrivarti anche con una full immersion attiva
+> • Dopo il primo avviso di valore alto, le ripetizioni tacciono mentre il glucosio scende e tornano se si ferma o risale
+> • Un promemoria prima di un orario in cui hai avuto valori bassi in più giorni recenti
 > • Registra il trattamento di un'ipoglicemia con un tocco, annota i carboidrati e ricevi un promemoria per ricontrollare
 >
 > CRONOLOGIA E ANALISI
+> • HbA1c stimata su un massimo di 90 giorni di letture: aggiungi i tuoi esami per allinearla, imposta un obiettivo e guarda la previsione per il prossimo esame. È una stima, non un esame di laboratorio
+> • Prima di dormire: quanto sembra probabile un'ipoglicemia stanotte e perché, in base a lettura, tendenza, ciò che hai registrato e ultime notti
 > • Cronologia con la linea di ieri, andamento giornaliero e settimana ora per ora
 > • Tempo nell'intervallo, serie, riepiloghi della notte e un rapporto settimanale
 > • Sensore nuovo o precedente: confronta i primi giorni
@@ -223,7 +239,7 @@ native speaker read them before they go live.
 **Subtitle:** `Glikozun bileğinde`
 
 **Promotional text:**
-> Sıvı dolan kadran, değer düşünce kırağı, Odak açıkken bile gelen düşük uyarıları ve düşük tedavisi kaydı. Hepsi saatinde.
+> Glikozun tek bakışta, tahmini HbA1c ve yatmadan önce düşük kontrolü. Yinelenen yüksek uyarıları değerin düşerken susar. Hepsi saatinde.
 
 **Keywords:** `glikoz,kan şekeri,diyabet,şeker,cgm,sensör,uyarı,hipoglisemi,insülin,karbonhidrat,takipçi`
 
@@ -248,10 +264,14 @@ native speaker read them before they go live.
 >
 > UYARILAR
 > • Düşük, çok düşük, yüksek, hızlı yükseliş veya düşüş, yakında düşük ve veri yok
-> • Düşük uyarıları acildir ve Odak açıkken bile sana ulaşır
+> • Düşük, yakında düşük ve hızlı düşüş uyarıları zamana duyarlıdır, Odak açıkken bile sana ulaşabilir
+> • İlk yüksek uyarısından sonra yinelemeler glikozun düşerken susar, düşüş durur ya da değer yükselirse geri gelir
+> • Son günlerde birkaç kez düştüğün saatlerden önce bir hatırlatma
 > • Düşük tedavisini tek dokunuşla kaydet, karbonhidratı not et ve yeniden kontrol için hatırlatma al
 >
 > GEÇMİŞ VE ANALİZ
+> • En fazla 90 günlük ölçümden tahmini HbA1c: eşleştirmek için tahlil sonuçlarını ekle, hedef belirle ve sonraki tahlil için öngörüyü gör. Bu bir tahmindir, tahlil değildir
+> • Yatmadan önce: ölçümüne, eğilimine, kaydettiklerine ve son gecelerine göre bu gece düşük olasılığı ve nedenleri
 > • Dünün çizgisiyle geçmiş, günlük düzen ve saat saat hafta
 > • Aralıkta geçen süre, seriler, gece özetleri ve haftalık rapor
 > • Yeni sensör mü önceki mi: ilk günlerini karşılaştır
