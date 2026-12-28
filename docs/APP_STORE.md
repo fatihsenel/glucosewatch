@@ -11,7 +11,9 @@ automatically; paste and adjust.
 ## Listing
 
 **Name** (30 chars max, must be unique on the store; keep Libre, FreeStyle,
-Abbott and Apple Watch out of it): `GlucoseWatch`
+Abbott and Apple Watch out of it): `GlucoseWatch FS`
+
+Other languages: [APP_STORE_LANGUAGES.md](APP_STORE_LANGUAGES.md)
 
 **Subtitle** (30): `Your glucose, on your wrist`
 
