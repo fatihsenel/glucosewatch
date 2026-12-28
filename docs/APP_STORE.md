@@ -135,8 +135,16 @@ Before using them, check that:
 > follower's own credentials, which the user enters. No data goes to the
 > developer.
 >
-> Time-sensitive notifications are used only for low, predicted-low and
-> fast-fall glucose alerts, so a Focus can't hide a dangerous low.
+> Time-sensitive notifications are used only where a low could otherwise be
+> missed during a Focus:
+> • Low, urgent-low, predicted-low and fast-fall glucose alerts, including
+>   low alerts for other people the user follows
+> • The no-data alert, because a low can go unseen while readings are missing
+> • After the user logs a low as treated: the reminder to recheck, and the
+>   alert if glucose is still low
+> • The notice that readings are back and still low
+> High, high-soon and fast-rise alerts, summaries and all other notifications
+> are not time-sensitive.
 >
 > "Watch closely" starts an extended runtime session for up to an hour
 > when the user turns it on, to check readings every 2 minutes while
