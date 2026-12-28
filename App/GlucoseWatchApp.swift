@@ -94,6 +94,7 @@ enum BackgroundRefresh {
             await LowTreatment.check(snapshot)
             RelevanceUpdate.refresh(snapshot)
             await MealReminder.sync()
+            await RepeatLow.sync(snapshot)
             await SensorReminder.sync(snapshot)
             let history = HistoryStore.load()
             await HealthSync.saveGlucose(history)

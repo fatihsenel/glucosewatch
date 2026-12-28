@@ -4,7 +4,7 @@ import Foundation
 
 /// One recurring pattern in recent weeks, in plain words.
 struct PatternFinding: Identifiable, Equatable {
-    enum Kind: String { case lowTime, lowWeekday, highTime, lateMeals, weekend, dawn }
+    enum Kind: String { case lowTime, lowWeekday, highTime, lateMeals, weekend, dawn, repeatLow }
     let kind: Kind
     let text: String
     let symbol: String
@@ -50,6 +50,12 @@ enum Patterns {
         let days = Set(slots.map { calendar.startOfDay(for: $0.date) })
         guard days.count >= minimumDays else { return [] }
         var findings: [PatternFinding] = []
+
+        // The same time again and again this week.
+        if let again = RepeatLow.find(readings: slots, low: low, events: events, now: now, calendar: calendar) {
+            findings.append(PatternFinding(kind: .repeatLow, text: RepeatLow.text(again, calendar: calendar),
+                                           symbol: "repeat.circle", concern: true))
+        }
 
         // Lows by time of day and by weekday.
         let lows = GlucoseStats.lowEpisodes(slots, low: low)

@@ -454,6 +454,9 @@ enum AlertManager {
         guard UserSettings.alertsEnabled, !snapshot.isStale() else { return nil }
         let defaults = AppGroup.defaults
 
+        // No longer high: the next one is a new high, never held.
+        if snapshot.current.mgdl <= AlertLimits.limits(snapshot, at: snapshot.current.date).high { HighHold.clear() }
+
         let risk = LowRisk.at(snapshot.current.date)
         let exercise = risk.exercise
         guard let (alert, minutes, rate) = alert(for: snapshot, recent: HistoryStore.load(), exercise: risk.sensitive) else {
@@ -491,6 +494,20 @@ enum AlertManager {
             Diagnostics.log(.alertSkipped, "\(alert.name) not sent: sent at \(last.formatted(date: .omitted, time: .shortened)), waiting \(Int(alert.cooldown / 60)) min")
             return nil
         }
+        var resumed: String?
+        if alert == .high {
+            let measured = RateCheck.rate(current: snapshot.current, recent: HistoryStore.load())
+            if UserSettings.holdFallingHighs,
+               HighHold.isHeld(value: snapshot.current.mgdl, rate: measured,
+                               lastSent: defaults.object(forKey: key(.high)) as? Date,
+                               lastValue: HighHold.lastValue, now: .now) {
+                HighHold.startHolding()
+                Diagnostics.log(.alertSkipped, "\(alert.name) not sent: coming down")
+                return nil
+            }
+            if HighHold.isHolding { resumed = HighHold.resumed(rate: measured) }
+            HighHold.sent(snapshot.current.mgdl)
+        }
         defaults.set(Date.now, forKey: key(alert))
         Diagnostics.log(.alert, "\(alert.name) sent · \(reading)" + (exercise && alert == .predictedLow ? " · after exercise" : "")
                         + (risk.insulin != nil && alert == .predictedLow ? String(format: " · %.1f U active", risk.insulin!) : "")
@@ -502,6 +519,7 @@ enum AlertManager {
         content.body = alert.body(rate: rate, unit: AppGroup.unit, afterExercise: exercise, missedMeal: missedMeal,
                                   nightLimit: limits.night ? (alert == .low ? limits.low : alert == .high ? limits.high : nil) : nil,
                                   insulinOnBoard: risk.insulin)
+        if let resumed { content.body = resumed + (missedMeal.map { MissedInsulin.hint(for: $0) } ?? "") }
         content.sound = .default
         content.interruptionLevel = alert.interruptionLevel
         content.threadIdentifier = "glucose"

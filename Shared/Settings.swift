@@ -122,6 +122,18 @@ enum UserSettings {
         set { defaults.set(newValue, forKey: "predictiveAlertsEnabled") }
     }
 
+    /// Repeats of a high alert wait while glucose is coming down (`HighHold`).
+    static var holdFallingHighs: Bool {
+        get { bool("holdFallingHighs", default: true) }
+        set { defaults.set(newValue, forKey: "holdFallingHighs") }
+    }
+
+    /// A heads-up before a time lows keep coming back to (`RepeatLow`).
+    static var repeatLowEnabled: Bool {
+        get { bool("repeatLowEnabled", default: true) }
+        set { defaults.set(newValue, forKey: "repeatLowEnabled") }
+    }
+
     /// Off by default: a rise toward high is rarely urgent, and high alerts already cover it.
     static var predictedHighAlertsEnabled: Bool {
         get { bool("predictedHighAlertsEnabled", default: false) }

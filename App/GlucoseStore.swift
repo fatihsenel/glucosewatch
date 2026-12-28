@@ -36,6 +36,7 @@ final class GlucoseStore: ObservableObject {
         didSet {
             UserSettings.alertsEnabled = alertsEnabled
             if alertsEnabled { Task { await AlertManager.requestAuthorization() } }
+            Task { await RepeatLow.sync(snapshot) }
         }
     }
     @Published var highAlertsEnabled = UserSettings.highAlertsEnabled {
@@ -157,6 +158,12 @@ final class GlucoseStore: ObservableObject {
 
     @Published var predictiveAlertsEnabled = UserSettings.predictiveAlertsEnabled {
         didSet { UserSettings.predictiveAlertsEnabled = predictiveAlertsEnabled }
+    }
+    @Published var holdFallingHighs = UserSettings.holdFallingHighs {
+        didSet { UserSettings.holdFallingHighs = holdFallingHighs }
+    }
+    @Published var repeatLowEnabled = UserSettings.repeatLowEnabled {
+        didSet { UserSettings.repeatLowEnabled = repeatLowEnabled; Task { await RepeatLow.sync(snapshot) } }
     }
     @Published var predictedHighAlertsEnabled = UserSettings.predictedHighAlertsEnabled {
         didSet { UserSettings.predictedHighAlertsEnabled = predictedHighAlertsEnabled }
@@ -406,6 +413,7 @@ final class GlucoseStore: ObservableObject {
             treatment = LowTreatment.active
             RelevanceUpdate.refresh(fresh)
             await MealReminder.sync()
+            await RepeatLow.sync(fresh)
             await SensorReminder.sync(fresh)
             await DailySummary.postIfDue()
             await NightSummary.postIfDue()
@@ -625,6 +633,8 @@ final class GlucoseStore: ObservableObject {
         LowTreatment.clear()
         treatment = nil
         SensorReminder.cancelAll()
+        RepeatLow.cancel()
+        HighHold.clear()
         HealthSync.reset()
         Task { await MealReminder.sync() }
 
@@ -655,6 +665,8 @@ final class GlucoseStore: ObservableObject {
         LowTreatment.clear()
         treatment = nil
         SensorReminder.clear()
+        RepeatLow.cancel()
+        HighHold.clear()
         Task { await MealReminder.sync() }
         goalDays = [:]
         events = []

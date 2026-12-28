@@ -495,6 +495,10 @@ struct SettingsView: View {
                         SettingsLabel(icon: "arrow.up.circle.fill", color: .yellow, title: "High alerts")
                     }
                     if store.highAlertsEnabled {
+                        Toggle(isOn: $store.holdFallingHighs) {
+                            SettingsLabel(icon: "arrow.down.right.circle.fill", color: .yellow, title: "Quiet while falling")
+                        }
+                        SettingsNote("After the first high alert, repeats wait while glucose is coming down. They return if it levels off or climbs, and after \(Int(HighHold.maximum / 3600)) h either way. Off: a high repeats every 30 min.")
                         Toggle(isOn: $store.predictedHighAlertsEnabled) {
                             SettingsLabel(icon: "arrow.up.right.circle.fill", color: .yellow, title: "High soon")
                         }
@@ -534,6 +538,10 @@ struct SettingsView: View {
                              ? "During exercise and for \(Int(ExerciseEffect.afterHours)) h after, Low soon warns up to 30 min ahead and reacts to gentler falls. Uses exercise you log and workouts from Health."
                              : "During exercise and for \(Int(ExerciseEffect.afterHours)) h after, Low soon warns up to 30 min ahead and reacts to gentler falls. Uses exercise you log; turn on Import workouts under Apple Health to include watch workouts.")
                     }
+                    Toggle(isOn: $store.repeatLowEnabled) {
+                        SettingsLabel(icon: "repeat.circle.fill", color: .pink, title: "Repeat lows")
+                    }
+                    SettingsNote("A heads-up \(Int(RepeatLow.lead / 60)) min before a time you've gone low on \(RepeatLow.minimumDays) or more of the last \(RepeatLow.days) days. For lows in the night it comes before your night starts. It stops once the lows do.")
                     Toggle(isOn: $store.nightLimitsEnabled.animation(.snappy)) {
                         SettingsLabel(icon: "moon.fill", color: .indigo, title: "Night limits")
                     }

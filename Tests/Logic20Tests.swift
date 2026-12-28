@@ -1596,4 +1596,67 @@ final class Logic20Tests: XCTestCase {
         XCTAssertNil(SpeedDial.reading(snap, recent: history, now: t0 + 3 * 3600), "stale")
         XCTAssertEqual(DeepLink.action(from: DeepLink.speed), .speed)
     }
+
+    // Repeats of a high wait only while it's measurably coming down.
+    func testHighHold() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func held(_ value: Double = 220, rate: Double? = -1, sentAgo: Double? = 40, last: Double? = 260) -> Bool {
+            HighHold.isHeld(value: value, rate: rate, lastSent: sentAgo.map { now - $0 * 60 }, lastValue: last, now: now)
+        }
+        XCTAssertTrue(held())
+        XCTAssertFalse(held(sentAgo: nil), "the first alert of a high always goes out")
+        XCTAssertFalse(held(last: nil), "nothing to compare with: alert")
+        XCTAssertFalse(held(rate: nil), "no measured rate: alert")
+        XCTAssertFalse(held(rate: -0.2), "levelled off")
+        XCTAssertFalse(held(rate: 1), "climbing")
+        XCTAssertFalse(held(270), "above the last alert")
+        XCTAssertTrue(held(sentAgo: 119))
+        XCTAssertFalse(held(sentAgo: 120), "never silent for more than 2 h")
+        XCTAssertFalse(held(sentAgo: -10), "clock moved back: alert")
+        XCTAssertTrue(HighHold.resumed(rate: 0.9).contains("climbing again"))
+        XCTAssertTrue(HighHold.resumed(rate: 0).contains("levelled off"))
+        XCTAssertTrue(HighHold.resumed(rate: -1).contains("after 2 hours"))
+    }
+
+    func testRepeatLow() {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 12))!
+        /// 15-minute readings for 5 days at 120, with 30-minute lows at the given times.
+        func week(_ lows: [Date]) -> [GlucoseReading] {
+            (0..<(5 * 96)).map { i in
+                let date = now - Double(i) * 900
+                let isLow = lows.contains { date >= $0 && date < $0 + 1800 }
+                return GlucoseReading(mgdl: isLow ? 60 : 120, trend: .stable, date: date)
+            }
+        }
+        func at(_ day: Int, _ h: Int, _ m: Int) -> Date {
+            cal.date(from: DateComponents(year: 2026, month: 12, day: day, hour: h, minute: m))!
+        }
+        func find(_ lows: [Date], events: [LoggedEvent] = [], night: Bool = false) -> RepeatLow.Finding? {
+            RepeatLow.find(readings: week(lows), low: 70, events: events, now: now, calendar: cal, isNight: { _ in night })
+        }
+        XCTAssertEqual(find([at(7, 15, 0), at(8, 15, 30), at(9, 15, 15)]), RepeatLow.Finding(minute: 15 * 60 + 15, count: 3))
+        XCTAssertNil(find([at(8, 15, 0), at(9, 15, 0)]), "two days are too few")
+        XCTAssertNil(find([at(7, 9, 0), at(8, 15, 0), at(9, 21, 0)]), "different times")
+        XCTAssertNil(find([at(9, 14, 45), at(9, 15, 45), at(8, 15, 0)]), "twice in one afternoon is one day")
+        XCTAssertEqual(find([at(7, 23, 45), at(9, 0, 15), at(9, 23, 45)])?.count, 3, "around midnight")
+        XCTAssertNil(find([at(8, 23, 45), at(9, 0, 30), at(9, 23, 45)]), "either side of midnight is one night")
+        // Fast drop, straight back, untreated, at night: likely pressure lows.
+        let pressed = [at(7, 3, 0), at(8, 3, 0), at(9, 3, 0)]
+        XCTAssertNil(find(pressed, night: true))
+        XCTAssertNotNil(find(pressed, events: pressed.map { LoggedEvent(date: $0 + 600, kind: .meal, amount: 15) }, night: true),
+                        "treated ones are real")
+
+        let night = (start: 23, end: 7)
+        func remind(_ minute: Int, _ from: Date) -> RepeatLow.Reminder? {
+            RepeatLow.reminder(RepeatLow.Finding(minute: minute, count: 3), now: from, night: night, calendar: cal)
+        }
+        XCTAssertEqual(remind(15 * 60, now)?.fire, at(10, 14, 30))
+        XCTAssertEqual(remind(15 * 60, at(10, 14, 40))?.fire, at(11, 14, 30), "passed for today")
+        let early = remind(3 * 60, now)!
+        XCTAssertEqual(early.fire, at(10, 22, 30), "3:00 lows: the evening before")
+        XCTAssertTrue(early.beforeNight)
+        XCTAssertEqual(remind(7 * 60 + 10, now)?.fire, at(10, 22, 30))
+        XCTAssertEqual(remind(3 * 60, at(10, 22, 45))?.fire, at(11, 22, 30))
+    }
 }
