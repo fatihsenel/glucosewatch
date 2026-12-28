@@ -13012,6 +13012,41 @@
         }
       }
     },
+    "Can't reach LibreLinkUp. Check that the watch has Wi-Fi or your iPhone is nearby, then try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LibreLinkUp ist nicht erreichbar. Prüfe, ob die Uhr WLAN hat oder dein iPhone in der Nähe ist, und versuche es erneut."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de joindre LibreLinkUp. Vérifiez que la montre a le Wi-Fi ou que votre iPhone est à proximité, puis réessayez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se puede conectar con LibreLinkUp. Comprueba que el reloj tenga wifi o que tu iPhone esté cerca y vuelve a intentarlo."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile raggiungere LibreLinkUp. Controlla che l'orologio abbia il Wi-Fi o che l'iPhone sia vicino, poi riprova."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LibreLinkUp'a ulaşılamıyor. Saatin Wi-Fi'a bağlı veya iPhone'unun yakında olduğundan emin ol ve yeniden dene."
+          }
+        }
+      }
+    },
     "Cancelled": {
       "extractionState": "manual",
       "localizations": {
@@ -25068,37 +25103,37 @@
         }
       }
     },
-    "LibreLinkUp needs you to accept new terms (%@). Open the LibreLinkUp phone app, sign in once, then try again.": {
+    "LibreLinkUp needs you to accept new terms. Open the LibreLinkUp phone app, sign in with this account, then try again.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du musst neue LibreLinkUp-Bedingungen akzeptieren (%@). Öffne die LibreLinkUp-App auf dem Telefon, melde dich einmal an und versuche es erneut."
+            "value": "Du musst neue LibreLinkUp-Bedingungen akzeptieren. Öffne die LibreLinkUp-App auf dem Telefon, melde dich mit diesem Konto an und versuche es erneut."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "LibreLinkUp vous demande d'accepter de nouvelles conditions (%@). Ouvrez l'app LibreLinkUp du téléphone, connectez-vous une fois, puis réessayez."
+            "value": "LibreLinkUp vous demande d'accepter de nouvelles conditions. Ouvrez l'app LibreLinkUp du téléphone, connectez-vous avec ce compte, puis réessayez."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "LibreLinkUp necesita que aceptes nuevas condiciones (%@). Abre la app LibreLinkUp del teléfono, inicia sesión una vez y vuelve a intentarlo."
+            "value": "LibreLinkUp necesita que aceptes nuevas condiciones. Abre la app LibreLinkUp del teléfono, inicia sesión con esta cuenta y vuelve a intentarlo."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "LibreLinkUp chiede di accettare nuove condizioni (%@). Apri l'app LibreLinkUp sul telefono, accedi una volta e riprova."
+            "value": "LibreLinkUp chiede di accettare nuove condizioni. Apri l'app LibreLinkUp sul telefono, accedi con questo account e riprova."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "LibreLinkUp yeni koşulları kabul etmeni istiyor (%@). Telefonda LibreLinkUp uygulamasını aç, bir kez giriş yap ve yeniden dene."
+            "value": "LibreLinkUp yeni koşulları kabul etmeni istiyor. Telefonda LibreLinkUp uygulamasını aç, bu hesapla giriş yap ve yeniden dene."
           }
         }
       }
@@ -39786,6 +39821,41 @@
         }
       }
     },
+    "Signed in, but the sensor has no reading yet. A new sensor takes about an hour to start; an ended one needs replacing. Readings will show here on their own.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Angemeldet, aber der Sensor hat noch keinen Wert. Ein neuer Sensor braucht etwa eine Stunde zum Starten, ein abgelaufener muss ersetzt werden. Werte erscheinen hier von selbst."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecté, mais le capteur n'a pas encore de mesure. Un nouveau capteur met environ une heure à démarrer ; un capteur terminé doit être remplacé. Les mesures s'afficheront ici toutes seules."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sesión iniciada, pero el sensor aún no tiene lecturas. Un sensor nuevo tarda alrededor de una hora en empezar; uno terminado hay que cambiarlo. Las lecturas aparecerán aquí solas."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accesso eseguito, ma il sensore non ha ancora letture. Un sensore nuovo impiega circa un'ora ad avviarsi; uno finito va sostituito. Le letture appariranno qui da sole."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giriş yapıldı, ama sensörde henüz ölçüm yok. Yeni bir sensörün başlaması yaklaşık bir saat sürer; biten sensörün değiştirilmesi gerekir. Ölçümler burada kendiliğinden görünür."
+          }
+        }
+      }
+    },
     "Silver": {
       "extractionState": "manual",
       "localizations": {
@@ -42586,37 +42656,37 @@
         }
       }
     },
-    "This account follows nobody yet. Accept the invite in LibreLinkUp first.": {
+    "This account follows nobody yet. In the Libre app, invite this email as a follower. Accept the invite in the LibreLinkUp phone app, then try again.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dieses Konto folgt noch niemandem. Nimm zuerst die Einladung in LibreLinkUp an."
+            "value": "Dieses Konto folgt noch niemandem. Lade diese E-Mail in der Libre-App als Follower ein. Nimm die Einladung in der LibreLinkUp-App auf dem Telefon an und versuche es erneut."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ce compte ne suit encore personne. Acceptez d'abord l'invitation dans LibreLinkUp."
+            "value": "Ce compte ne suit encore personne. Dans l'app Libre, invitez cet e-mail comme abonné. Acceptez l'invitation dans l'app LibreLinkUp du téléphone, puis réessayez."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esta cuenta aún no sigue a nadie. Acepta primero la invitación en LibreLinkUp."
+            "value": "Esta cuenta aún no sigue a nadie. En la app Libre, invita a este correo como seguidor. Acepta la invitación en la app LibreLinkUp del teléfono y vuelve a intentarlo."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Questo account non segue ancora nessuno. Accetta prima l'invito in LibreLinkUp."
+            "value": "Questo account non segue ancora nessuno. Nell'app Libre invita questa email come follower. Accetta l'invito nell'app LibreLinkUp sul telefono e riprova."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu hesap henüz kimseyi takip etmiyor. Önce LibreLinkUp'ta daveti kabul et."
+            "value": "Bu hesap henüz kimseyi takip etmiyor. Libre uygulamasında bu e-postayı takipçi olarak davet et. Daveti telefondaki LibreLinkUp uygulamasında kabul et ve yeniden dene."
           }
         }
       }
@@ -43527,6 +43597,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Söylemek için erken"
+          }
+        }
+      }
+    },
+    "Too many tries. Wait a few minutes, then try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu viele Versuche. Warte ein paar Minuten und versuche es erneut."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trop de tentatives. Patientez quelques minutes, puis réessayez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demasiados intentos. Espera unos minutos y vuelve a intentarlo."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Troppi tentativi. Aspetta qualche minuto e riprova."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çok fazla deneme yapıldı. Birkaç dakika bekle ve yeniden dene."
           }
         }
       }
@@ -46648,41 +46753,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "E-posta veya parola yanlış"
-          }
-        }
-      }
-    },
-    "Wrong email or password.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "E-Mail oder Passwort falsch."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "E-mail ou mot de passe incorrect."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Correo o contraseña incorrectos."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Email o password errate."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "E-posta veya parola yanlış."
           }
         }
       }

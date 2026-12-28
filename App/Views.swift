@@ -160,7 +160,7 @@ struct SignInView: View {
 
     private var error: String? {
         if RootView.signInDemo == "error" {
-            return L("Wrong email or password. Use the follower account you invited in the Libre app.")
+            return LLUError.badCredentials.localizedDescription
         }
         return store.errorMessage
     }

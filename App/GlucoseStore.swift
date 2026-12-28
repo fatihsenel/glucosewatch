@@ -442,12 +442,14 @@ final class GlucoseStore: ObservableObject {
             Diagnostics.log(.refreshError, Diagnostics.describe(error))
             record.failure(at: .now, reason: Diagnostics.describe(error)); record.save()
             isOffline = true
-            errorMessage = error.localizedDescription
+            errorMessage = LLUError.message(for: error)
         } catch {
             Diagnostics.log(.refreshError, Diagnostics.describe(error))
             record.failure(at: .now, reason: Diagnostics.describe(error)); record.save()
             isOffline = false
-            errorMessage = error.localizedDescription
+            errorMessage = LLUError.message(for: error)
+            // Known even without a reading: Settings can switch to someone else.
+            if followed != Following.people { followed = Following.people }
         }
         // Runs after failures too: no data because the watch is offline still counts.
         await StaleAlert.check(snapshot, watchOffline: isOffline, alertSent: alertSent)
@@ -455,7 +457,9 @@ final class GlucoseStore: ObservableObject {
 
     // MARK: Account
 
-    /// Stores the credentials only if a fetch with them succeeds.
+    /// Stores the credentials only if LibreLinkUp accepts them and the account
+    /// follows someone. Without a current reading (new or ended sensor) the
+    /// sign-in still counts, and the dashboard waits for the first one.
     func signIn(email: String, password: String) async -> Bool {
         let credentials = Credentials(email: email.trimmingCharacters(in: .whitespaces), password: password)
         let previous = CredentialStore.credentials
@@ -471,7 +475,14 @@ final class GlucoseStore: ObservableObject {
         isLoading = true
         defer { isLoading = false }
         do {
-            snapshot = try await GlucoseService.refreshCache(force: true, track: false)
+            var waiting: String?
+            do {
+                snapshot = try await GlucoseService.refreshCache(force: true, track: false)
+            } catch LLUError.noReadings {
+                // A different account: what's stored belongs to someone else.
+                if !sameAccount { clearPersonData() }
+                if snapshot == nil { waiting = LLUError.noReadings.localizedDescription }
+            }
             followed = Following.people
             if !sameAccount {
                 // A different account: the old history belongs to someone else.
@@ -480,7 +491,7 @@ final class GlucoseStore: ObservableObject {
             }
             ConnectionHealth.reset()
             connectionProblem = nil
-            errorMessage = nil
+            errorMessage = waiting
             isOffline = false
             isSignedIn = true
             WidgetCenter.shared.reloadAllTimelines()
@@ -491,7 +502,7 @@ final class GlucoseStore: ObservableObject {
             CredentialStore.credentials = previous
             ConnectionHealth.state = previousHealth
             if let previousPatient { AppGroup.defaults.set(previousPatient, forKey: AppGroup.Keys.patientId) }
-            errorMessage = error.localizedDescription
+            errorMessage = LLUError.message(for: error)
             return false
         }
     }
@@ -608,6 +619,7 @@ final class GlucoseStore: ObservableObject {
         connectionProblem = nil
         isSignedIn = false
         isOffline = false
+        errorMessage = nil
         WidgetCenter.shared.reloadAllTimelines()
     }
 

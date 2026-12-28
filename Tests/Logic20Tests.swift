@@ -412,7 +412,8 @@ final class Logic20Tests: XCTestCase {
         XCTAssertEqual(found.first?.lowest, 55)
 
         // Real lows stay lows: a slow slide…
-        let slide = (0...80).map { r(Double($0), 120 - Double($0) * 0.8) } + (1...20).map { r(80 + Double($0), 56 + Double($0) * 3) }
+        var slide: [GlucoseReading] = (0...80).map { r(Double($0), 120 - Double($0) * 0.8) }
+        slide += (1...20).map { r(80 + Double($0), 56 + Double($0) * 3) }
         XCTAssertTrue(episodes(slide).isEmpty, "slow fall is a real low")
         // …a fast drop that stays down…
         let stays = [r(0, 120), r(15, 118), r(30, 60), r(45, 58), r(60, 62), r(75, 66), r(90, 64), r(105, 110)]

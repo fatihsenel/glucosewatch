@@ -5,6 +5,15 @@ import WatchKit
 // Siri and the Shortcuts app. Everything here works from the cached reading
 // and the shared stores, so it behaves the same whether or not the app is open.
 
+extension IntentDialog {
+    /// Nothing stored to answer from: not signed in, or signed in and still
+    /// waiting for the sensor's first reading.
+    static var noSnapshot: IntentDialog {
+        IntentDialog(stringLiteral: CredentialStore.credentials == nil
+            ? L("Open Glucose on your watch and sign in first.") : L("No data yet"))
+    }
+}
+
 /// "What's my glucose?", for whoever is on the watch or, with a person picked
 /// in Shortcuts, for anyone the account follows.
 struct GlucoseNowIntent: AppIntent {
@@ -28,7 +37,7 @@ struct GlucoseNowIntent: AppIntent {
             WidgetCenter.shared.reloadAllTimelines()
         }
         guard let snapshot else {
-            return .result(value: 0, dialog: "Open Glucose on your watch and sign in first.")
+            return .result(value: 0, dialog: .noSnapshot)
         }
         if let person, person.id != Following.chosenId {
             guard let followed = Following.people.first(where: { $0.id == person.id }) else {
@@ -80,7 +89,7 @@ struct TreatLowIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         guard ReadingCache.load() != nil else {
-            return .result(dialog: "Open Glucose on your watch and sign in first.")
+            return .result(dialog: .noSnapshot)
         }
         if let active = LowTreatment.active {
             let left = max(1, Int(active.recheckAt.timeIntervalSinceNow / 60))
@@ -137,7 +146,7 @@ struct NightSummaryIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         guard let snapshot = ReadingCache.load() else {
-            return .result(dialog: "Open Glucose on your watch and sign in first.")
+            return .result(dialog: .noSnapshot)
         }
         guard let night = NightSummary.lastNight() else {
             return .result(dialog: "There aren't enough readings from last night.")
@@ -155,7 +164,7 @@ struct DaySummaryIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         guard let snapshot = ReadingCache.load() else {
-            return .result(dialog: "Open Glucose on your watch and sign in first.")
+            return .result(dialog: .noSnapshot)
         }
         return .result(dialog: IntentDialog(stringLiteral: SpokenSummary.day(
             HistoryStore.load(), low: snapshot.targetLow, high: snapshot.targetHigh)))
@@ -175,7 +184,7 @@ struct DriveCheckIntent: AppIntent {
             WidgetCenter.shared.reloadAllTimelines()
         }
         guard let snapshot else {
-            return .result(dialog: "Open Glucose on your watch and sign in first.")
+            return .result(dialog: .noSnapshot)
         }
         let check = DriveCheck.check(current: snapshot.current, recent: HistoryStore.load(),
                                      risk: LowRisk.at(snapshot.current.date), unit: AppGroup.unit)
@@ -195,7 +204,7 @@ struct BedtimeCheckIntent: AppIntent {
             WidgetCenter.shared.reloadAllTimelines()
         }
         guard let snapshot else {
-            return .result(dialog: "Open Glucose on your watch and sign in first.")
+            return .result(dialog: .noSnapshot)
         }
         let check = BedtimeCheck.current(snapshot, readings: HistoryStore.load(), events: EventStore.load())
         return .result(dialog: IntentDialog(stringLiteral: check.spoken))
