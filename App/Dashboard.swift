@@ -10,9 +10,9 @@ extension GlucoseRange {
 
     var label: String {
         switch self {
-        case .low: return "LOW"
-        case .inRange: return "IN RANGE"
-        case .high: return "HIGH"
+        case .low: return L("LOW")
+        case .inRange: return L("IN RANGE")
+        case .high: return L("HIGH")
         }
     }
 }
@@ -52,11 +52,11 @@ extension Trend {
 
     var word: String {
         switch self {
-        case .risingFast: return "Rising fast"
-        case .rising: return "Rising"
-        case .stable: return "Steady"
-        case .falling: return "Falling"
-        case .fallingFast: return "Falling fast"
+        case .risingFast: return L("Rising fast")
+        case .rising: return L("Rising")
+        case .stable: return L("Steady")
+        case .falling: return L("Falling")
+        case .fallingFast: return L("Falling fast")
         case .unknown: return "—"
         }
     }
@@ -287,7 +287,7 @@ struct DashboardView: View {
             } else {
                 VStack(spacing: 8) {
                     Image(systemName: "drop.degreesign").font(.largeTitle).foregroundStyle(.secondary)
-                    Text(store.errorMessage ?? "No data yet")
+                    Text(store.errorMessage ?? L("No data yet"))
                         .font(.footnote)
                         .multilineTextAlignment(.center)
                     if let problem = store.connectionProblem, problem.needsUser {
@@ -495,7 +495,7 @@ struct HeroPage: View {
                                         now: context.date) == nil
             VStack(spacing: 4) {
                 HStack(spacing: 6) {
-                    let name = Text(snapshot.patientName.isEmpty ? "Glucose" : snapshot.patientName)
+                    let name = Text(snapshot.patientName.isEmpty ? L("Glucose") : snapshot.patientName)
                         .scaledFont(size: 16, weight: .bold, design: .rounded)
                         .foregroundStyle(glance ? .black : .white)
                         .lineLimit(1)
@@ -508,7 +508,7 @@ struct HeroPage: View {
                     } else {
                         name
                     }
-                    Text(stale ? "STALE" : snapshot.range.label)
+                    Text(stale ? L("STALE") : snapshot.range.label)
                         .scaledFont(size: 9, weight: .heavy, design: .rounded)
                         .lineLimit(1)
                         .fixedSize() // one line; the name gives way instead
@@ -852,8 +852,8 @@ struct HeroPage: View {
         guard let delta = snapshot.delta else { return snapshot.current.trend.word }
         let value = unit.convert(abs(delta.mgdl))
         let sign = delta.mgdl >= 0 ? "+" : "−"
-        let number = unit == .mgdl ? String(Int(value.rounded())) : String(format: "%.1f", value)
-        return "\(sign)\(number) / \(delta.minutes)m"
+        let number = unit == .mgdl ? String(Int(value.rounded())) : String(format: "%.1f", locale: .current, value)
+        return "\(sign)\(number) / " + L("\(delta.minutes)m")
     }
 }
 
@@ -923,7 +923,7 @@ struct AmbientHero: View {
             DialBox(fixed: true) { ZStack {
                 AmbientDial(snapshot: snapshot, tint: ink, stale: stale)
                 VStack(spacing: 0) {
-                    Text(stale ? "NO SIGNAL" : urgent ? "URGENT LOW" : snapshot.range.label)
+                    Text(stale ? L("NO SIGNAL") : urgent ? L("URGENT LOW") : snapshot.range.label)
                         .scaledFont(size: 9, weight: urgent ? .black : .bold, design: .rounded)
                         .tracking(1)
                         .foregroundStyle(stale ? Color.orange.opacity(0.6) : ink.opacity(urgent ? 0.95 : 0.6))
@@ -990,7 +990,7 @@ struct AmbientHero: View {
         .padding(.bottom, 2)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(warmup.map { "New sensor warming up, \(SensorInfo.format(max(0, $0.warmupEnds.timeIntervalSince(now)))) left" }
+        .accessibilityLabel(warmup.map { L("New sensor warming up, \(SensorInfo.format(max(0, $0.warmupEnds.timeIntervalSince(now)))) left") }
                             ?? Spoken.reading(snapshot, unit: unit, now: now))
     }
 
@@ -1029,7 +1029,7 @@ struct AmbientHero: View {
 
     /// One line: the most pressing thing first, otherwise how old the reading is.
     @ViewBuilder private func statusLine(minutes: Int, urgent: Bool) -> some View {
-        let age = minutes == 0 ? "Now" : "\(minutes) min ago"
+        let age = minutes == 0 ? L("Now") : L("\(minutes) min ago")
         if let warmup {
             Text("New sensor · ready \(warmup.warmupEnds.formatted(date: .omitted, time: .shortened))")
                 .foregroundStyle(.white.opacity(0.45))
@@ -1765,7 +1765,7 @@ struct ChartPage: View {
                             .foregroundStyle(LoggedEvent.Kind.insulin.color.opacity(0.85))
                             .annotation(position: .bottom, spacing: 1) {
                                 if let units = dose.amount {
-                                    Text(String(format: units < 10 ? "%.1fU" : "%.0fU", units))
+                                    Text(String(format: units < 10 ? L("%.1fU") : L("%.0fU"), units))
                                         .scaledFont(size: 8, weight: .bold, design: .rounded)
                                         .foregroundStyle(LoggedEvent.Kind.insulin.color)
                                 }
@@ -1893,7 +1893,7 @@ struct ChartPage: View {
             .chartXScale(domain: since...max(end.addingTimeInterval(120),
                                                  forecast.last?.date.addingTimeInterval(60) ?? .distantPast))
             .accessibilityElement(children: .ignore)
-            .accessibilityChartDescriptor(GlucoseAudioGraph(title: "Glucose, last \(hours) hours", points: points, unit: unit,
+            .accessibilityChartDescriptor(GlucoseAudioGraph(title: L("Glucose, last \(hours) hours"), points: points, unit: unit,
                                                             low: snapshot.targetLow, high: snapshot.targetHigh))
             .accessibilityLabel("Glucose chart")
             .accessibilityValue(Spoken.chart(points, hours: hours, unit: unit,
@@ -2060,7 +2060,7 @@ struct ChartPage: View {
             }
         }
         .pageBackground(tint)
-        .pageTitle("History", icon: "chart.xyaxis.line", color: tint)
+        .pageTitle(L("History"), icon: "chart.xyaxis.line", color: tint)
     }
 }
 
@@ -2081,7 +2081,7 @@ extension ChartPage {
     fileprivate func yesterdaySpoken(_ yesterday: [GlucoseReading], at date: Date) -> String {
         guard let near = yesterday.min(by: { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }),
               abs(near.date.timeIntervalSince(date)) < 20 * 60 else { return "" }
-        return ". This time yesterday: \(unit.format(near.mgdl))"
+        return L(". This time yesterday: \(unit.format(near.mgdl))")
     }
 
     /// Coloured by where the projection ends up.
@@ -2179,8 +2179,8 @@ struct StatusNotice: Equatable {
                         minutesToLow: Int? = nil, minutesToHigh: Int? = nil,
                         problem: ConnectionHealth.Problem? = nil, now: Date) -> StatusNotice? {
         if let minutesToLow, !snapshot.isStale(at: now) {
-            return StatusNotice(icon: "arrow.down.right.circle.fill", text: "Low predicted in ~\(minutesToLow) min", color: GlucoseRange.low.color,
-                                shortText: "Low in ~\(minutesToLow) min")
+            return StatusNotice(icon: "arrow.down.right.circle.fill", text: L("Low predicted in ~\(minutesToLow) min"), color: GlucoseRange.low.color,
+                                shortText: L("Low in ~\(minutesToLow) min"))
         }
         if let problem, problem != .network {
             return StatusNotice(icon: problem.needsUser ? "person.crop.circle.badge.exclamationmark" : "exclamationmark.icloud.fill",
@@ -2189,29 +2189,29 @@ struct StatusNotice: Equatable {
                                 shortText: problem.shortText, problem: problem)
         }
         if offline {
-            return StatusNotice(icon: "wifi.slash", text: "Offline · last reading shown", color: .orange, shortText: "Offline")
+            return StatusNotice(icon: "wifi.slash", text: L("Offline · last reading shown"), color: .orange, shortText: L("Offline"))
         }
         if let error {
             return StatusNotice(icon: "exclamationmark.triangle.fill", text: error, color: .orange)
         }
         // Below the connection notices: a predicted high matters less than knowing data is missing.
         if let minutesToHigh, !snapshot.isStale(at: now) {
-            return StatusNotice(icon: "arrow.up.right.circle.fill", text: "High predicted in ~\(minutesToHigh) min",
-                                color: GlucoseRange.high.color, shortText: "High in ~\(minutesToHigh) min")
+            return StatusNotice(icon: "arrow.up.right.circle.fill", text: L("High predicted in ~\(minutesToHigh) min"),
+                                color: GlucoseRange.high.color, shortText: L("High in ~\(minutesToHigh) min"))
         }
         if let sensor = snapshot.sensor {
             switch sensor.status(at: now) {
             case .warmingUp(let remaining):
-                return StatusNotice(icon: "hourglass", text: "Sensor warming up · \(SensorInfo.format(remaining))", color: .yellow,
-                                    shortText: "Warming up · \(SensorInfo.format(remaining))")
+                return StatusNotice(icon: "hourglass", text: L("Sensor warming up · \(SensorInfo.format(remaining))"), color: .yellow,
+                                    shortText: L("Warming up · \(SensorInfo.format(remaining))"))
             case .expired where snapshot.current.date <= sensor.expires:
-                return StatusNotice(icon: "sensor.tag.radiowaves.forward.fill", text: "Sensor ended · replace it", color: .red, shortText: "Sensor ended")
+                return StatusNotice(icon: "sensor.tag.radiowaves.forward.fill", text: L("Sensor ended · replace it"), color: .red, shortText: L("Sensor ended"))
             case .expired:
                 // Still sending readings past the assumed end (lifetime setting too short).
                 break
             case .active(let remaining) where remaining < 24 * 3600:
-                return StatusNotice(icon: "sensor.tag.radiowaves.forward.fill", text: "Sensor ends in \(SensorInfo.format(remaining))", color: .yellow,
-                                    shortText: "Ends in \(SensorInfo.format(remaining))")
+                return StatusNotice(icon: "sensor.tag.radiowaves.forward.fill", text: L("Sensor ends in \(SensorInfo.format(remaining))"), color: .yellow,
+                                    shortText: L("Ends in \(SensorInfo.format(remaining))"))
             case .active:
                 break
             }
@@ -2222,14 +2222,14 @@ struct StatusNotice: Equatable {
             // Late but the server wasn't reached recently: the next fetch will tell.
             break
         case .late(let minutes, phoneSide: true):
-            return StatusNotice(icon: icon, text: "Sensor reading late · \(minutes) min", color: .yellow,
-                                shortText: "Late · \(minutes) min", signal: true)
+            return StatusNotice(icon: icon, text: L("Sensor reading late · \(minutes) min"), color: .yellow,
+                                shortText: L("Late · \(minutes) min"), signal: true)
         case .lost(_, phoneSide: true):
-            return StatusNotice(icon: icon, text: "No sensor signal · phone isn't sending", color: .orange,
-                                shortText: "No sensor signal", signal: true)
+            return StatusNotice(icon: icon, text: L("No sensor signal · phone isn't sending"), color: .orange,
+                                shortText: L("No sensor signal"), signal: true)
         case .lost(_, phoneSide: false):
-            return StatusNotice(icon: icon, text: "No new readings from the sensor", color: .orange,
-                                shortText: "No new readings", signal: true)
+            return StatusNotice(icon: icon, text: L("No new readings from the sensor"), color: .orange,
+                                shortText: L("No new readings"), signal: true)
         }
         return nil
     }
@@ -2289,7 +2289,7 @@ struct OnBoardPill: View {
             if insulin >= 0.05 {
                 HStack(spacing: 2) {
                     Image(systemName: "syringe.fill")
-                    Text(String(format: "%.1f U", insulin)).monospacedDigit()
+                    Text(LF("%.1f U", insulin)).monospacedDigit()
                 }
                 .foregroundStyle(LoggedEvent.Kind.insulin.color)
             }
@@ -2497,7 +2497,7 @@ struct SignalHelpView: View {
                 }
             }
         }
-        .pageTitle("Sensor", icon: "sensor.fill", color: .orange, back: true)
+        .pageTitle(L("Sensor"), icon: "sensor.fill", color: .orange, back: true)
     }
 
     // MARK: Cards
@@ -2521,6 +2521,8 @@ struct SignalHelpView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(age(minutes))
                         .scaledFont(size: 30, weight: .heavy, design: .rounded)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                         .foregroundStyle(tint.gradient)
                         .contentTransition(.numericText())
                     Text(state == .ok ? "since the last reading" : "without a new reading")
@@ -2552,8 +2554,8 @@ struct SignalHelpView: View {
 
     /// Sensor → phone → cloud → watch, with the broken link marked.
     private func chain(_ point: Break, color: Color) -> some View {
-        let stops: [(String, String)] = [("sensor.fill", "Sensor"), ("iphone", "Phone"),
-                                         ("cloud.fill", "Server"), ("applewatch", "Watch")]
+        let stops: [(String, String)] = [("sensor.fill", L("Sensor")), ("iphone", L("Phone")),
+                                         ("cloud.fill", L("Server")), ("applewatch", String(localized: "Watch (device)", defaultValue: "Watch", bundle: Localized.bundle))]
         // Links: 0 sensor→phone, 1 phone→server, 2 server→watch.
         func broken(_ link: Int) -> Bool {
             switch point {
@@ -2628,16 +2630,16 @@ struct SignalHelpView: View {
     /// What to check, only for the side that's broken.
     private func checklist(_ point: Break) -> some View {
         let phone: [(String, String)] = [
-            ("iphone.radiowaves.left.and.right", "Phone within a few metres of the sensor"),
-            ("dot.radiowaves.left.and.right", "Bluetooth on"),
-            ("app.badge", "Libre app open in the background, not force-quit"),
-            ("wifi", "Phone online"),
-            ("exclamationmark.triangle", "No sensor error or end in the Libre app"),
+            ("iphone.radiowaves.left.and.right", L("Phone within a few metres of the sensor")),
+            ("dot.radiowaves.left.and.right", L("Bluetooth on")),
+            ("app.badge", L("Libre app open in the background, not force-quit")),
+            ("wifi", L("Phone online")),
+            ("exclamationmark.triangle", L("No sensor error or end in the Libre app")),
         ]
         let watch: [(String, String)] = [
-            ("wifi", "Watch on Wi-Fi, or near its phone"),
-            ("airplane", "Airplane mode off"),
-            ("arrow.triangle.2.circlepath", "Tap Check now to try again"),
+            ("wifi", L("Watch on Wi-Fi, or near its phone")),
+            ("airplane", L("Airplane mode off")),
+            ("arrow.triangle.2.circlepath", L("Tap Check now to try again")),
         ]
         let items = point == .upstream ? phone : point == .watch ? watch : watch + phone
         return VStack(alignment: .leading, spacing: 7) {
@@ -2670,7 +2672,7 @@ struct SignalHelpView: View {
     private func time(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
 
     private func age(_ minutes: Int) -> String {
-        minutes < 60 ? "\(minutes) min" : "\(minutes / 60)h \(minutes % 60)m"
+        minutes < 60 ? L("\(minutes) min") : L("\(minutes / 60)h \(minutes % 60)m")
     }
 
     private func color(_ state: SignalCheck.State) -> Color {
@@ -2683,27 +2685,27 @@ struct SignalHelpView: View {
 
     private func headline(_ state: SignalCheck.State) -> String {
         switch state {
-        case .ok: "Readings are arriving"
-        case .late(_, true): "Sensor reading late"
-        case .lost(_, true): "No sensor signal"
-        case .late(_, false), .lost(_, false): "No new readings"
+        case .ok: L("Readings are arriving")
+        case .late(_, true): L("Sensor reading late")
+        case .lost(_, true): L("No sensor signal")
+        case .late(_, false), .lost(_, false): L("No new readings")
         }
     }
 
     private func detail(_ snapshot: GlucoseSnapshot, state: SignalCheck.State) -> String {
-        if state == .ok { return "New readings normally arrive about once a minute." }
+        if state == .ok { return L("New readings normally arrive about once a minute.") }
         if state.phoneSide {
-            return "LibreLinkUp answered at \(time(snapshot.fetchedAt)) but has nothing newer. The phone isn't sending readings."
+            return L("LibreLinkUp answered at \(time(snapshot.fetchedAt)) but has nothing newer. The phone isn't sending readings.")
         }
-        return "The watch last reached LibreLinkUp at \(time(snapshot.fetchedAt))."
+        return L("The watch last reached LibreLinkUp at \(time(snapshot.fetchedAt)).")
     }
 
     private func where_(_ point: Break) -> String {
         switch point {
-        case .none: "Everything is connected."
-        case .upstream: "Readings stop before the server: between the sensor and the phone."
-        case .watch: "The server is likely fine: the watch can't reach it."
-        case .unknown: "Not sure where readings stop yet."
+        case .none: L("Everything is connected.")
+        case .upstream: L("Readings stop before the server: between the sensor and the phone.")
+        case .watch: L("The server is likely fine: the watch can't reach it.")
+        case .unknown: L("Not sure where readings stop yet.")
         }
     }
 }
@@ -2900,6 +2902,6 @@ struct HeartPill: View {
         }
         .fixedSize()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Heart rate \(Int(sample.bpm.rounded())) beats a minute" + (age >= 3 ? ", \(age) minutes ago" : ""))
+        .accessibilityLabel(L("Heart rate \(Int(sample.bpm.rounded())) beats a minute") + (age >= 3 ? L(", \(age) minutes ago") : ""))
     }
 }

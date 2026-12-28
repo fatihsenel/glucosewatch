@@ -20,11 +20,11 @@ enum SpeedDial {
 
         var label: String {
             switch self {
-            case .fallingFast: "Falling fast"
-            case .falling: "Falling"
-            case .steady: "Steady"
-            case .rising: "Rising"
-            case .risingFast: "Rising fast"
+            case .fallingFast: L("Falling fast")
+            case .falling: L("Falling")
+            case .steady: L("Steady")
+            case .rising: L("Rising")
+            case .risingFast: L("Rising fast")
             }
         }
 
@@ -65,10 +65,10 @@ enum SpeedDial {
     /// "−1.4" in mg/dL, "−0.08" in mmol/L, per minute.
     static func format(_ rate: Double, unit: GlucoseUnit) -> String {
         let value = unit == .mgdl ? rate : rate / 18.0182
-        let text = unit == .mgdl ? String(format: "%.1f", abs(value)) : String(format: "%.2f", abs(value))
-        if text == "0.0" || text == "0.00" { return text }
+        let text = unit == .mgdl ? String(format: "%.1f", locale: .current, abs(value)) : String(format: "%.2f", locale: .current, abs(value))
+        if abs(value) < (unit == .mgdl ? 0.05 : 0.005) { return text }
         return (value < 0 ? "−" : "+") + text
     }
 
-    static func unitLabel(_ unit: GlucoseUnit) -> String { "\(unit.label)/min" }
+    static func unitLabel(_ unit: GlucoseUnit) -> String { L("\(unit.label)/min") }
 }

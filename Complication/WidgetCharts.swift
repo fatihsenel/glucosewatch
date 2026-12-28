@@ -165,7 +165,7 @@ struct WeatherWidgetView: View {
     var body: some View {
         let today = entry.days.last
         let weather = DayWeather.of(today?.slots ?? [], low: entry.low, high: entry.high)
-        let percent = today?.inRange.map { "\(Int(($0 * 100).rounded()))%" }
+        let percent = today?.inRange.map { L("\(Int(($0 * 100).rounded()))%") }
         Group {
             if family == .accessoryRectangular {
                 HStack(spacing: 6) {
@@ -178,7 +178,7 @@ struct WeatherWidgetView: View {
                             .font(.system(size: 16, weight: .bold, design: .rounded))
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
-                        Text(percent.map { "\($0) in range today" } ?? weather.caption)
+                        Text(percent.map { L("\($0) in range today") } ?? weather.caption)
                             .font(.system(size: 12, weight: .medium, design: .rounded))
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
@@ -205,6 +205,6 @@ struct WeatherWidgetView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Glucose weather: \(weather.title)")
-        .accessibilityValue(percent.map { "\($0) in range today" } ?? weather.caption)
+        .accessibilityValue(percent.map { L("\($0) in range today") } ?? weather.caption)
     }
 }

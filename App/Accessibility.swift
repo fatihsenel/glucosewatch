@@ -40,20 +40,20 @@ extension View {
 enum Spoken {
     static func range(_ mgdl: Double, low: Double, high: Double) -> String {
         switch GlucoseRange(mgdl, low: low, high: high) {
-        case .low: "below range"
-        case .inRange: "in range"
-        case .high: "above range"
+        case .low: L("below range")
+        case .inRange: L("in range")
+        case .high: L("above range")
         }
     }
 
     static func reading(_ snapshot: GlucoseSnapshot, unit: GlucoseUnit, now: Date) -> String {
         let r = snapshot.current
         let minutes = max(0, Int(now.timeIntervalSince(r.date) / 60))
-        let age = minutes == 0 ? "just now" : "\(minutes) minute\(minutes == 1 ? "" : "s") ago"
+        let age = minutes == 0 ? L("just now") : plural(minutes, "1 minute ago", "\(minutes) minutes ago")
         if snapshot.isStale(at: now) {
-            return "Signal lost. Last reading \(unit.format(r.mgdl)) \(unit.label), \(age)"
+            return L("Signal lost. Last reading \(unit.format(r.mgdl)) \(unit.label), \(age)")
         }
-        return "Glucose \(unit.format(r.mgdl)) \(unit.label), \(r.trend.spoken), "
+        return L("Glucose \(unit.format(r.mgdl)) \(unit.label), \(r.trend.spoken), ")
             + "\(range(r.mgdl, low: snapshot.targetLow, high: snapshot.targetHigh)), \(age)"
     }
 
@@ -62,12 +62,12 @@ enum Spoken {
         guard let first = points.first, let last = points.last,
               let min = points.min(by: { $0.mgdl < $1.mgdl }),
               let max = points.max(by: { $0.mgdl < $1.mgdl }) else {
-            return "No readings in the last \(hours) hours"
+            return L("No readings in the last \(hours) hours")
         }
         let inRange = points.filter { $0.mgdl >= low && $0.mgdl <= high }.count * 100 / points.count
-        return "Last \(hours) hours: from \(unit.format(first.mgdl)) to \(unit.format(last.mgdl)) \(unit.label). "
-            + "Lowest \(unit.format(min.mgdl)) at \(time(min.date)), highest \(unit.format(max.mgdl)) at \(time(max.date)). "
-            + "\(inRange) percent in range."
+        return L("Last \(hours) hours: from \(unit.format(first.mgdl)) to \(unit.format(last.mgdl)) \(unit.label). ")
+            + L("Lowest \(unit.format(min.mgdl)) at \(time(min.date)), highest \(unit.format(max.mgdl)) at \(time(max.date)). ")
+            + L("\(inRange) percent in range.")
     }
 
     static func time(_ date: Date) -> String {
@@ -79,15 +79,15 @@ extension Spoken {
     /// Typical day from the AGP bins: highest and lowest median and when.
     static func pattern(_ bins: [AGPBin], unit: GlucoseUnit) -> String {
         guard let top = bins.max(by: { $0.p50 < $1.p50 }),
-              let bottom = bins.min(by: { $0.p50 < $1.p50 }) else { return "Not enough readings yet" }
+              let bottom = bins.min(by: { $0.p50 < $1.p50 }) else { return L("Not enough readings yet") }
         func hour(_ h: Double) -> String {
             let date = Calendar.current.startOfDay(for: .now).addingTimeInterval(h * 3600)
             return date.formatted(date: .omitted, time: .shortened)
         }
-        var text = "Typically highest around \(hour(top.hour)), \(unit.format(top.p50)) \(unit.label). "
-            + "Lowest around \(hour(bottom.hour)), \(unit.format(bottom.p50))."
+        var text = L("Typically highest around \(hour(top.hour)), \(unit.format(top.p50)) \(unit.label). ")
+            + L("Lowest around \(hour(bottom.hour)), \(unit.format(bottom.p50)).")
         if let risky = bins.filter({ $0.lowShare >= 0.1 }).max(by: { $0.lowShare < $1.lowShare }) {
-            text += " Lows most often around \(hour(risky.hour))."
+            text += L(" Lows most often around \(hour(risky.hour)).")
         }
         return text
     }

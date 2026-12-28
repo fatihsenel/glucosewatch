@@ -42,21 +42,21 @@ enum DailySummary {
     }
 
     static func text(_ r: Report, unit: GlucoseUnit) -> (title: String, body: String) {
-        let title = "Today · \(Int((r.inRange * 100).rounded()))% in range"
-        var parts = ["Avg \(unit.format(r.average)) \(unit.label)"]
+        let title = L("Today · \(Int((r.inRange * 100).rounded()))% in range")
+        var parts = [L("Avg \(unit.format(r.average)) \(unit.label)")]
         if r.lowEpisodes.isEmpty {
-            parts.append("no lows")
+            parts.append(L("no lows"))
         } else {
             let times = r.lowEpisodes.prefix(3).map { $0.formatted(date: .omitted, time: .shortened) }
-            parts.append("\(r.lowEpisodes.count) low\(r.lowEpisodes.count == 1 ? "" : "s") (\(times.joined(separator: ", ")))")
+            parts.append(plural(r.lowEpisodes.count, "1 low", "\(r.lowEpisodes.count) lows") + " (\(times.joined(separator: ", ")))")
         }
         if r.highHours >= 0.25 {
-            parts.append(String(format: "%.1f h high", r.highHours))
+            parts.append(LF("%.1f h high", r.highHours))
         }
         let carbs = r.events.filter { $0.kind == .meal }.compactMap(\.amount).reduce(0, +)
         let insulin = r.events.filter { $0.kind == .insulin }.compactMap(\.amount).reduce(0, +)
-        if carbs > 0 { parts.append("\(Int(carbs)) g carbs") }
-        if insulin > 0 { parts.append(String(format: insulin.rounded() == insulin ? "%.0f U insulin" : "%.1f U insulin", insulin)) }
+        if carbs > 0 { parts.append(L("\(Int(carbs)) g carbs")) }
+        if insulin > 0 { parts.append(insulin.rounded() == insulin ? LF("%.0f U insulin", insulin) : LF("%.1f U insulin", insulin)) }
         return (title, parts.joined(separator: " · "))
     }
 

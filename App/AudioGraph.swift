@@ -20,14 +20,14 @@ struct GlucoseAudioGraph: AXChartDescriptorRepresentable {
         let hi = max(values.max() ?? unit.convert(high), unit.convert(high))
         let factor = unit.convert(1)
 
-        let xAxis = AXNumericDataAxisDescriptor(title: "Time", range: start...end, gridlinePositions: []) {
+        let xAxis = AXNumericDataAxisDescriptor(title: L("Time"), range: start...end, gridlinePositions: []) {
             Date(timeIntervalSince1970: $0).formatted(date: .omitted, time: .shortened)
         }
-        let yAxis = AXNumericDataAxisDescriptor(title: "Glucose, \(unit.label)", range: lo...hi,
+        let yAxis = AXNumericDataAxisDescriptor(title: L("Glucose, \(unit.label)"), range: lo...hi,
                                                 gridlinePositions: [unit.convert(low), unit.convert(high)]) {
             unit.format($0 / factor)
         }
-        let series = AXDataSeriesDescriptor(name: "Glucose", isContinuous: true, dataPoints: sorted.map {
+        let series = AXDataSeriesDescriptor(name: L("Glucose"), isContinuous: true, dataPoints: sorted.map {
             AXDataPoint(x: $0.date.timeIntervalSince1970, y: unit.convert($0.mgdl))
         })
         return AXChartDescriptor(title: title, summary: summary(values), xAxis: xAxis, yAxis: yAxis,
@@ -38,6 +38,6 @@ struct GlucoseAudioGraph: AXChartDescriptorRepresentable {
         guard !points.isEmpty else { return nil }
         let inRange = points.filter { $0.mgdl >= low && $0.mgdl <= high }.count
         let share = Int((Double(inRange) / Double(points.count) * 100).rounded())
-        return "\(share) percent in range, target \(unit.format(low)) to \(unit.format(high))."
+        return L("\(share) percent in range, target \(unit.format(low)) to \(unit.format(high)).")
     }
 }

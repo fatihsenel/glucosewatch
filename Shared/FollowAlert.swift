@@ -46,11 +46,11 @@ enum FollowAlert {
     static func title(_ person: FollowedPerson, kind: Kind, unit: GlucoseUnit) -> String {
         let first = person.name.split(separator: " ").first.map(String.init) ?? person.name
         let value = person.reading.map { "\(unit.format($0.mgdl)) \(unit.label) \($0.trend.arrow)" } ?? ""
-        return "\(first) · \(kind == .urgentLow ? "Urgent low" : "Low") · \(value)"
+        return "\(first) · \(kind == .urgentLow ? L("Urgent low") : L("Low")) · \(value)"
     }
 
     static func body(_ person: FollowedPerson, kind: Kind) -> String {
-        kind == .urgentLow ? "\(person.name) is below 55 mg/dL." : "\(person.name) is below their target range."
+        kind == .urgentLow ? L("\(person.name) is below 55 mg/dL.") : L("\(person.name) is below their target range.")
     }
 
     /// Posts what's due. Returns whether anything went out, for the haptic.
@@ -79,7 +79,7 @@ enum FollowAlert {
             content.threadIdentifier = "glucose-follow"
             content.categoryIdentifier = categoryId
             content.userInfo = [userInfoKey: person.id]
-            Diagnostics.log(.alert, "\(kind.alert.name) for someone followed sent · \(content.title)")
+            Diagnostics.log(.alert, L("\(kind.alert.name) for someone followed sent · \(content.title)"))
             // One notification per person: a new one replaces their last.
             try? await UNUserNotificationCenter.current()
                 .add(UNNotificationRequest(identifier: "glucose-follow-\(person.id)", content: content, trigger: nil))
@@ -105,9 +105,9 @@ enum FollowAlert {
 
     static func category() -> UNNotificationCategory {
         UNNotificationCategory(identifier: categoryId, actions: [
-            UNNotificationAction(identifier: showAction, title: "Show on watch", options: .foreground),
-            UNNotificationAction(identifier: "snooze-30", title: "Snooze 30 min"),
-            UNNotificationAction(identifier: "snooze-60", title: "Snooze 1 h"),
+            UNNotificationAction(identifier: showAction, title: L("Show on watch"), options: .foreground),
+            UNNotificationAction(identifier: "snooze-30", title: L("Snooze 30 min")),
+            UNNotificationAction(identifier: "snooze-60", title: L("Snooze 1 h")),
         ], intentIdentifiers: [])
     }
 

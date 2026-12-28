@@ -231,7 +231,7 @@ struct RangeCalendarView: View {
         .buttonStyle(.plain)
         .disabled(future)
         .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-        .accessibilityValue(result.map { "\($0.percent)% in range" + ($0.slots < RangeGoal.minimumSlots ? ", partial day" : "") } ?? "No data")
+        .accessibilityValue(result.map { L("\($0.percent)% in range") + ($0.slots < RangeGoal.minimumSlots ? L(", partial day") : "") } ?? L("No data"))
     }
 
     /// Met the goal: full green. Within 15 points: half. Further off: amber.
@@ -265,9 +265,9 @@ struct RangeCalendarView: View {
         let goal: Int
         var body: some View {
             HStack(spacing: 8) {
-                item(GlucoseRange.inRange.color, "≥\(goal)%")
-                item(GlucoseRange.inRange.color.opacity(0.45), "close")
-                item(GlucoseRange.high.color.opacity(0.6), "off")
+                item(GlucoseRange.inRange.color, L("≥\(goal)%"))
+                item(GlucoseRange.inRange.color.opacity(0.45), L("close"))
+                item(GlucoseRange.high.color.opacity(0.6), L("off"))
             }
             .scaledFont(size: 9)
             .foregroundStyle(.secondary)
@@ -334,7 +334,7 @@ private struct DayCurve: View {
                 .chartYAxis(.hidden)
                 .frame(height: 70)
                 .accessibilityElement(children: .ignore)
-                .accessibilityChartDescriptor(GlucoseAudioGraph(title: "Glucose that day", points: points, unit: unit,
+                .accessibilityChartDescriptor(GlucoseAudioGraph(title: L("Glucose that day"), points: points, unit: unit,
                                                                 low: low, high: high))
                 .accessibilityLabel("Glucose that day")
                 .accessibilityValue(Spoken.chart(points, hours: 24, unit: unit, low: low, high: high))
@@ -396,7 +396,7 @@ struct RingsCard: View {
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                row("Range", hours: DailyRings.hours(rings.range, target: rangeTarget),
+                row(L("Range"), hours: DailyRings.hours(rings.range, target: rangeTarget),
                     closed: rings.range >= 1, color: GlucoseRange.inRange.color)
                 if rings.hadLow {
                     HStack(spacing: 4) {
@@ -414,7 +414,7 @@ struct RingsCard: View {
                             .layoutPriority(1)
                     }
                 } else {
-                    row("No lows", hours: DailyRings.hours(rings.lowFree, target: Double(DailyRings.lowFreeTarget)),
+                    row(L("No lows"), hours: DailyRings.hours(rings.lowFree, target: Double(DailyRings.lowFreeTarget)),
                         closed: rings.lowFreeClosed, color: Self.lowFreeColor)
                 }
                 if !pressure.isEmpty {
@@ -425,7 +425,7 @@ struct RingsCard: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
-                row("Steady", hours: DailyRings.hours(rings.steady, target: Double(DailyRings.steadyTarget)),
+                row(L("Steady"), hours: DailyRings.hours(rings.steady, target: Double(DailyRings.steadyTarget)),
                     closed: rings.steady >= 1, color: Self.steadyColor)
                 Text(rings.allClosed ? "All closed today" : "Hours today")
                     .scaledFont(size: 9, weight: rings.allClosed ? .bold : .regular)
@@ -438,7 +438,7 @@ struct RingsCard: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Today's rings")
         .accessibilityValue(spoken(rings, rangeTarget: rangeTarget)
-                            + (pressure.isEmpty ? "" : ". \(pressure.count) likely pressure low\(pressure.count == 1 ? "" : "s") left out"))
+                            + (pressure.isEmpty ? "" : ". " + plural(pressure.count, "1 likely pressure low left out", "\(pressure.count) likely pressure lows left out")))
         .task(id: Pair(rings: rings, visible: visible)) {
             // Only while on screen: the flag is spent once a day.
             guard visible, DailyRings.shouldCelebrate(rings) else { return }
@@ -495,15 +495,15 @@ struct RingsCard: View {
     static let narrow = WKInterfaceDevice.current().screenBounds.width < 180
 
     static func hoursText(_ h: Double) -> String {
-        h < 10 ? String(format: "%.1fh", h) : "\(Int(h.rounded()))h"
+        h < 10 ? LF("%.1fh", h) : L("\(Int(h.rounded()))h")
     }
 
     private func spoken(_ r: DailyRings, rangeTarget: Double) -> String {
-        func h(_ v: Double) -> String { String(format: "%.1f hours", v) }
-        var parts = ["\(h(DailyRings.hours(r.range, target: rangeTarget))) in range of \(h(rangeTarget / 4))"]
-        parts.append(r.hadLow ? "\(r.lowDips > 1 ? "\(r.lowDips) lows" : "a low") today, \(r.lowSlots * 15) minutes below" : "\(h(DailyRings.hours(r.lowFree, target: Double(DailyRings.lowFreeTarget)))) low-free")
-        parts.append("\(h(DailyRings.hours(r.steady, target: Double(DailyRings.steadyTarget)))) steady")
-        if r.allClosed { parts.append("all closed") }
+        func h(_ v: Double) -> String { LF("%.1f hours", v) }
+        var parts = [L("\(h(DailyRings.hours(r.range, target: rangeTarget))) in range of \(h(rangeTarget / 4))")]
+        parts.append(r.hadLow ? r.lowDips > 1 ? L("\(r.lowDips) lows today, \(r.lowSlots * 15) minutes below") : L("a low today, \(r.lowSlots * 15) minutes below") : L("\(h(DailyRings.hours(r.lowFree, target: Double(DailyRings.lowFreeTarget)))) low-free"))
+        parts.append(L("\(h(DailyRings.hours(r.steady, target: Double(DailyRings.steadyTarget)))) steady"))
+        if r.allClosed { parts.append(L("all closed")) }
         return parts.joined(separator: ", ")
     }
 }
@@ -560,7 +560,7 @@ struct OnBoardBars: View {
         let eaten = OnBoard.active(.meal, store.events, at: now, durationHours: store.carbHours)
         HStack(spacing: 8) {
             if insulin >= 0.05 {
-                bar(icon: "syringe.fill", text: String(format: "%.1f U", insulin),
+                bar(icon: "syringe.fill", text: LF("%.1f U", insulin),
                     fraction: dosed > 0 ? insulin / dosed : 0, color: LoggedEvent.Kind.insulin.color)
             }
             if carbs >= 1 {
@@ -598,9 +598,9 @@ struct OnBoardBars: View {
 
     private var spoken: String {
         var parts: [String] = []
-        if insulin >= 0.05 { parts.append(String(format: "%.1f units of insulin", insulin)) }
-        if carbs >= 1 { parts.append("\(Int(carbs.rounded())) grams of carbs") }
-        return parts.joined(separator: " and ") + " on board"
+        if insulin >= 0.05 { parts.append(LF("%.1f units of insulin", insulin)) }
+        if carbs >= 1 { parts.append(L("\(Int(carbs.rounded())) grams of carbs")) }
+        return parts.joined(separator: L(" and ")) + L(" on board")
     }
 }
 
@@ -642,9 +642,9 @@ struct SensorLifeRing: View {
 
     private var spoken: String {
         switch sensor.status(at: now) {
-        case .warmingUp(let left): return "warming up, \(SensorInfo.format(left)) left"
-        case .active(let left): return "ends in \(SensorInfo.format(left))"
-        case .expired: return "ended"
+        case .warmingUp(let left): return L("warming up, \(SensorInfo.format(left)) left")
+        case .active(let left): return L("ends in \(SensorInfo.format(left))")
+        case .expired: return L("ended")
         }
     }
 }
@@ -676,26 +676,25 @@ struct WeekRecapView: View {
                     if recap.days.count >= 2 {
                         WeekDaysCard(days: recap.days, goal: store.rangeGoal)
                     }
-                    RecapCard(icon: "target", color: GlucoseRange.inRange.color, title: "In range this week",
-                              value: Double(recap.inRange), format: { "\(Int($0))%" },
-                              detail: change(recap.inRange, recap.previousInRange, unit: "points", higherIsBetter: true))
+                    RecapCard(icon: "target", color: GlucoseRange.inRange.color, title: L("In range this week"),
+                              value: Double(recap.inRange), format: { L("\(Int($0))%") },
+                              detail: change(recap.inRange, recap.previousInRange) { L("\($0) points vs the week before") })
                     if let best = recap.best {
-                        RecapCard(icon: "star.fill", color: .yellow, title: "Best day",
-                                  value: Double(best.percent), format: { "\(Int($0))%" },
+                        RecapCard(icon: "star.fill", color: .yellow, title: L("Best day"),
+                                  value: Double(best.percent), format: { L("\(Int($0))%") },
                                   detail: best.date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated)))
                     }
-                    RecapCard(icon: "shield.fill", color: RingsCard.lowFreeColor, title: "Longest without a low",
+                    RecapCard(icon: "shield.fill", color: RingsCard.lowFreeColor, title: L("Longest without a low"),
                               value: recap.longestLowFree / 3600, format: { RingsCard.hoursText($0) },
                               detail: recap.longestLowFree >= 86_400
-                                ? String(format: "%.1f days in a row", recap.longestLowFree / 86_400) : "in a row")
-                    RecapCard(icon: "arrow.down.circle.fill", color: GlucoseRange.low.color, title: "Lows",
+                                ? LF("%.1f days in a row", recap.longestLowFree / 86_400) : L("in a row"))
+                    RecapCard(icon: "arrow.down.circle.fill", color: GlucoseRange.low.color, title: L("Lows"),
                               value: Double(recap.lows), format: { "\(Int($0))" },
-                              detail: change(recap.lows, recap.previousLows, unit: recap.lows == 1 ? "low" : "lows",
-                                             higherIsBetter: false))
+                              detail: change(recap.lows, recap.previousLows) { L("\($0) lows vs the week before") })
                     if streak > 0 {
-                        RecapCard(icon: "flame.fill", color: .orange, title: "Goal streak",
+                        RecapCard(icon: "flame.fill", color: .orange, title: L("Goal streak"),
                                   value: Double(streak), format: { "\(Int($0))" },
-                                  detail: "\(streak == 1 ? "day" : "days in a row") at \(store.rangeGoal)% or more in range")
+                                  detail: plural(streak, "day at \(store.rangeGoal)% or more in range", "days in a row at \(store.rangeGoal)% or more in range"))
                     }
                 }
                 .tabViewStyle(.verticalPage)
@@ -718,11 +717,11 @@ struct WeekRecapView: View {
 
     private var streak: Int { RangeGoal.streak(store.goalDays, goal: store.rangeGoal, today: .now) }
 
-    private func change(_ now: Int, _ before: Int?, unit: String, higherIsBetter: Bool) -> String {
-        guard let before else { return "No week before to compare" }
+    private func change(_ now: Int, _ before: Int?, text: (String) -> String) -> String {
+        guard let before else { return L("No week before to compare") }
         let d = now - before
-        if d == 0 { return "Same as the week before" }
-        return "\(d > 0 ? "+" : "−")\(abs(d)) \(unit) vs the week before"
+        if d == 0 { return L("Same as the week before") }
+        return text("\(d > 0 ? "+" : "−")\(abs(d))")
     }
 }
 
@@ -767,7 +766,7 @@ private struct WeekDaysCard: View {
         .padding(.bottom, 8)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(met) of \(days.count) days met \(goal) percent")
-        .accessibilityValue(days.map { "\($0.date.formatted(.dateTime.weekday(.wide))) \($0.percent) percent" }.joined(separator: ", "))
+        .accessibilityValue(days.map { L("\($0.date.formatted(.dateTime.weekday(.wide))) \($0.percent) percent") }.joined(separator: ", "))
         .pageBackground(GlucoseRange.inRange.color.opacity(0.5))
     }
 }
@@ -891,7 +890,7 @@ struct HourGridCard: View {
                             .foregroundStyle(.yellow)
                     }
                     if let h = marks.worst {
-                        Label("Often \(marks.worstIsHigh ? "high" : "low") \(hourText(h))",
+                        Label(marks.worstIsHigh ? L("Often high \(hourText(h))") : L("Often low \(hourText(h))"),
                               systemImage: "exclamationmark.circle.fill")
                             .foregroundStyle(worstColor)
                     }
@@ -930,13 +929,13 @@ struct HourGridCard: View {
         } }
         var parts: [String] = []
         if let h = highs.indices.max(by: { highs[$0] < highs[$1] }), highs[h] >= 2 {
-            parts.append("Often high around \(h):00")
+            parts.append(L("Often high around \(h):00"))
         }
         if let h = lows.indices.max(by: { lows[$0] < lows[$1] }), lows[h] >= 2 {
-            parts.append("often low around \(h):00")
+            parts.append(L("often low around \(h):00"))
         }
-        guard let first = parts.first else { return "No hour stands out" }
-        parts[0] = first.prefix(1).uppercased() + first.dropFirst()
+        guard let first = parts.first else { return L("No hour stands out") }
+        parts[0] = first.prefix(1).uppercased(with: .current) + first.dropFirst()
         return parts.joined(separator: ", ")
     }
 }
@@ -1070,9 +1069,9 @@ struct RecoveryChart: View {
 
     private func spoken(latest: GlucoseReading?, startMgdl: Double, path: [LowTreatment.PathPoint]) -> String {
         let unit = AppGroup.unit
-        var parts = ["Started at \(unit.format(startMgdl))"]
-        if let latest { parts.append("now \(unit.format(latest.mgdl))") }
-        if let end = path.last { parts.append("roughly \(unit.format(end.mgdl)) expected by the recheck") }
+        var parts = [L("Started at \(unit.format(startMgdl))")]
+        if let latest { parts.append(L("now \(unit.format(latest.mgdl))")) }
+        if let end = path.last { parts.append(L("roughly \(unit.format(end.mgdl)) expected by the recheck")) }
         return parts.joined(separator: ", ")
     }
 }
@@ -1190,19 +1189,19 @@ struct NightSkyView: View {
                 .minimumScaleFactor(0.8)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityChartDescriptor(GlucoseAudioGraph(title: "Last night", points: report.slots, unit: unit,
+        .accessibilityChartDescriptor(GlucoseAudioGraph(title: L("Last night"), points: report.slots, unit: unit,
                                                         low: low, high: high))
         .accessibilityLabel("Last night, \(time(night.start)) to \(time(night.end))")
-        .accessibilityValue(summary(report, unit: unit) + ". Lowest \(unit.format(report.lowest.mgdl)) at \(time(report.lowest.date))")
+        .accessibilityValue(summary(report, unit: unit) + L(". Lowest \(unit.format(report.lowest.mgdl)) at \(time(report.lowest.date))"))
     }
 
     private func summary(_ r: NightReport, unit: GlucoseUnit) -> String {
-        let percent = "\(Int((r.inRange * 100).rounded()))% in range"
-        let pressure = r.pressureLows.isEmpty ? "" : " · \(r.pressureLows.count) likely pressure"
+        let percent = L("\(Int((r.inRange * 100).rounded()))% in range")
+        let pressure = r.pressureLows.isEmpty ? "" : L(" · \(r.pressureLows.count) likely pressure")
         switch r.lowEpisodes.count {
-        case 0: return "\(percent) · no lows" + pressure
-        case 1: return "\(percent) · 1 low" + pressure
-        default: return "\(percent) · \(r.lowEpisodes.count) lows" + pressure
+        case 0: return L("\(percent) · no lows") + pressure
+        case 1: return L("\(percent) · 1 low") + pressure
+        default: return L("\(percent) · \(r.lowEpisodes.count) lows") + pressure
         }
     }
 }
@@ -1309,7 +1308,7 @@ struct SensorHistoryView: View {
         if !finished.isEmpty {
             let average = finished.map(\.days).reduce(0, +) / Double(finished.count)
             let early = finished.filter(\.endedEarly).count
-            Text(String(format: "Average %.1f days", average) + (early > 0 ? " · \(early) ended early" : ""))
+            Text(LF("Average %.1f days", average) + (early > 0 ? L(" · \(early) ended early") : ""))
                 .scaledFont(size: 11, weight: .semibold)
                 .foregroundStyle(.secondary)
         }
@@ -1381,7 +1380,7 @@ private struct SensorBarRow: View {
                         .foregroundStyle(color)
                 }
                 Spacer(minLength: 0)
-                Text(String(format: "%.1f d", bar.days))
+                Text(LF("%.1f d", bar.days))
                     .scaledFont(size: 12, weight: .semibold, design: .rounded)
                     .monospacedDigit()
                     .foregroundStyle(color)
@@ -1437,11 +1436,11 @@ private struct SensorBarRow: View {
     /// Split out of the modifier: as one expression it was too slow for
     /// some compilers to type-check.
     private var spokenValue: String {
-        var text = String(format: "%.1f days", bar.days)
-        if bar.isCurrent { text += ", in use" }
+        var text = LF("%.1f days", bar.days)
+        if bar.isCurrent { text += L(", in use") }
         if let shares {
             let inRange: Double = shares[.inRange] ?? 0
-            text += ", \(Int((inRange * 100).rounded())) percent in range"
+            text += L(", \(Int((inRange * 100).rounded())) percent in range")
         }
         if !detail.isEmpty { text += ". " + detail }
         return text
@@ -1451,11 +1450,11 @@ private struct SensorBarRow: View {
         var parts: [String] = []
         if bar.endedEarly {
             let short = bar.plannedEnd.timeIntervalSince(bar.end) / 86_400
-            parts.append(String(format: "Ended %.1f days early", short))
+            parts.append(LF("Ended %.1f days early", short))
         }
         if !bar.gaps.isEmpty {
             let hours = bar.gaps.map(\.duration).reduce(0, +) / 3600
-            parts.append("\(bar.gaps.count) gap\(bar.gaps.count == 1 ? "" : "s") · \(String(format: "%.0f", hours)) h without data")
+            parts.append(plural(bar.gaps.count, "1 gap", "\(bar.gaps.count) gaps") + LF(" · %.0f h without data", hours))
         }
         return parts.joined(separator: " · ")
     }
@@ -1487,7 +1486,7 @@ struct SteadinessCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
                     Image(systemName: "water.waves").foregroundStyle(color)
-                    Text(level?.label ?? "Steadiness").scaledFont(size: 13, weight: .bold, design: .rounded)
+                    Text(level?.label ?? L("Steadiness")).scaledFont(size: 13, weight: .bold, design: .rounded)
                     Spacer(minLength: 0)
                     if let cv {
                         Text("CV \(Int(cv.rounded()))%")
@@ -1557,9 +1556,9 @@ struct SteadinessCard: View {
             }
             .frame(height: 30)
             HStack(spacing: 6) {
-                if let calm { dayLabel("Calmest", calm) }
+                if let calm { dayLabel(L("Calmest"), calm) }
                 Spacer(minLength: 0)
-                if let rough, rough != calm { dayLabel("Roughest", rough) }
+                if let rough, rough != calm { dayLabel(L("Roughest"), rough) }
             }
         }
         .padding(.top, 2)
@@ -1579,10 +1578,10 @@ struct SteadinessCard: View {
 
     private func spoken(cv: Double?, level: Steadiness?, days: [Steadiness.Day]) -> String {
         var parts: [String] = []
-        if let cv, let level { parts.append("Today \(level.label), variation \(Int(cv.rounded())) percent") }
+        if let cv, let level { parts.append(L("Today \(level.label), variation \(Int(cv.rounded())) percent")) }
         if days.count >= 3, let calm = days.min(by: { $0.cv < $1.cv }), let rough = days.max(by: { $0.cv < $1.cv }) {
-            parts.append("calmest \(calm.date.formatted(.dateTime.weekday(.wide))) \(Int(calm.cv.rounded())) percent")
-            parts.append("roughest \(rough.date.formatted(.dateTime.weekday(.wide))) \(Int(rough.cv.rounded())) percent")
+            parts.append(L("calmest \(calm.date.formatted(.dateTime.weekday(.wide))) \(Int(calm.cv.rounded())) percent"))
+            parts.append(L("roughest \(rough.date.formatted(.dateTime.weekday(.wide))) \(Int(rough.cv.rounded())) percent"))
         }
         return parts.joined(separator: ", ")
     }
@@ -1630,7 +1629,7 @@ struct CountUpPercent: View {
     @Environment(\.statsVisible) private var visible
 
     var body: some View {
-        CountingText(value: shown) { "\(Int($0.rounded()))%" }
+        CountingText(value: shown) { L("\(Int($0.rounded()))%") }
             .playWhenSeen(pageVisible: visible) { play() }
             .onChange(of: value) { _, v in withAnimation(.snappy) { shown = Double(v) } }
             .accessibilityLabel("\(value) percent")

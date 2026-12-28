@@ -139,25 +139,25 @@ enum HealthSync {
     /// Short names for the exercise insight's groups; anything else is "Workout".
     static func name(_ type: HKWorkoutActivityType) -> String {
         switch type {
-        case .walking: return "Walking"
-        case .running: return "Running"
-        case .cycling: return "Cycling"
-        case .swimming: return "Swimming"
-        case .hiking: return "Hiking"
-        case .yoga: return "Yoga"
-        case .pilates: return "Pilates"
-        case .functionalStrengthTraining, .traditionalStrengthTraining: return "Strength"
-        case .highIntensityIntervalTraining: return "HIIT"
-        case .elliptical: return "Elliptical"
-        case .rowing: return "Rowing"
-        case .stairClimbing, .stairs, .stepTraining: return "Stairs"
-        case .dance, .cardioDance, .socialDance: return "Dance"
-        case .soccer: return "Football"
-        case .basketball: return "Basketball"
-        case .tennis: return "Tennis"
-        case .coreTraining: return "Core"
-        case .mixedCardio: return "Cardio"
-        default: return "Workout"
+        case .walking: return L("Walking")
+        case .running: return L("Running")
+        case .cycling: return L("Cycling")
+        case .swimming: return L("Swimming")
+        case .hiking: return L("Hiking")
+        case .yoga: return L("Yoga")
+        case .pilates: return L("Pilates")
+        case .functionalStrengthTraining, .traditionalStrengthTraining: return L("Strength")
+        case .highIntensityIntervalTraining: return L("HIIT")
+        case .elliptical: return L("Elliptical")
+        case .rowing: return L("Rowing")
+        case .stairClimbing, .stairs, .stepTraining: return L("Stairs")
+        case .dance, .cardioDance, .socialDance: return L("Dance")
+        case .soccer: return L("Football")
+        case .basketball: return L("Basketball")
+        case .tennis: return L("Tennis")
+        case .coreTraining: return L("Core")
+        case .mixedCardio: return L("Cardio")
+        default: return L("Workout")
         }
     }
 

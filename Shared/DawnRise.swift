@@ -53,10 +53,10 @@ enum DawnRise {
 
         func text(unit: GlucoseUnit, calendar: Calendar = .current) -> String {
             if found, let rise = typicalRise {
-                let from = typicalStart(calendar: calendar).map(DawnRise.clock) ?? "early morning"
-                return "Mornings rise about +\(unit.format(rise)) \(unit.label) from \(from) to 07:30 on \(rising.count) of \(nights.count) nights, with nothing logged. Often called a dawn rise; worth mentioning at your next visit."
+                let from = typicalStart(calendar: calendar).map(DawnRise.clock) ?? L("early morning")
+                return L("Mornings rise about +\(unit.format(rise)) \(unit.label) from \(from) to 07:30 on \(rising.count) of \(nights.count) nights, with nothing logged. Often called a dawn rise; worth mentioning at your next visit.")
             }
-            return "No steady early-morning rise: \(rising.count) of \(nights.count) nights rose \(unit.format(DawnRise.minRise))+ \(unit.label) by 07:00–08:00."
+            return L("No steady early-morning rise: \(rising.count) of \(nights.count) nights rose \(unit.format(DawnRise.minRise))+ \(unit.label) by 07:00–08:00.")
         }
     }
 

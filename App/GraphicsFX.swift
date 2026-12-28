@@ -209,7 +209,7 @@ struct RangeDonut: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Time in ranges")
         .accessibilityValue(RangeBand.allCases.filter { stats.share($0) > 0 }
-            .map { "\($0.name) \(Int((stats.share($0) * 100).rounded())) percent" }
+            .map { L("\($0.name) \(Int((stats.share($0) * 100).rounded())) percent") }
             .joined(separator: ", "))
     }
 
@@ -246,7 +246,7 @@ struct DonutLegend: View {
     }
 
     private func percent(_ share: Double) -> String {
-        share > 0 && share < 0.01 ? "<1%" : "\(Int((share * 100).rounded()))%"
+        share > 0 && share < 0.01 ? L("<1%") : L("\(Int((share * 100).rounded()))%")
     }
 }
 
@@ -540,7 +540,7 @@ struct SpiralCard: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Week spiral")
             .accessibilityValue(days.compactMap { day in
-                day.inRange.map { "\(day.start.formatted(.dateTime.weekday(.wide))) \(Int(($0 * 100).rounded())) percent in range" }
+                day.inRange.map { L("\(day.start.formatted(.dateTime.weekday(.wide))) \(Int(($0 * 100).rounded())) percent in range") }
             }.joined(separator: ", "))
         }
     }
@@ -691,7 +691,7 @@ struct RangeRunCard: View {
 
                 VStack(alignment: .leading, spacing: 1) {
                     if isRecord {
-                        Label("New record" + (record.map { " · " + InRangeRun.format($0.length) } ?? ""),
+                        Label(L("New record") + (record.map { " · " + InRangeRun.format($0.length) } ?? ""),
                               systemImage: "trophy.fill")
                             .scaledFont(size: 10, weight: .bold, design: .rounded)
                             .foregroundStyle(.yellow)
@@ -773,18 +773,18 @@ extension RangeRunCard {
     static func spoken(run: InRangeRun.Run?, length: TimeInterval, best: TimeInterval, week: InRangeRun.Run?,
                        bestDay: (date: Date, percent: Int)?, isRecord: Bool) -> String {
         var parts: [String] = []
-        if isRecord { parts.append("New record") }
-        let bestText = "best today \(InRangeRun.format(best))"
+        if isRecord { parts.append(L("New record")) }
+        let bestText = L("best today \(InRangeRun.format(best))")
         if run != nil {
             parts.append(InRangeRun.format(length))
             if best > length + 60 { parts.append(bestText) }
         } else {
-            parts.append("not now")
+            parts.append(L("not now"))
             if best > 0 { parts.append(bestText) }
         }
-        if let week { parts.append("week best \(InRangeRun.format(week.length))") }
+        if let week { parts.append(L("week best \(InRangeRun.format(week.length))")) }
         if let bestDay {
-            parts.append("best day \(bestDay.date.formatted(.dateTime.weekday(.wide))) \(bestDay.percent) percent")
+            parts.append(L("best day \(bestDay.date.formatted(.dateTime.weekday(.wide))) \(bestDay.percent) percent"))
         }
         return parts.joined(separator: ", ")
     }
@@ -808,9 +808,9 @@ enum SensorLife {
     /// "9d", "14h", "38m": the largest unit only, for the ring's centre.
     static func short(_ interval: TimeInterval) -> String {
         let minutes = max(0, Int(interval / 60))
-        if minutes >= 1440 { return "\(minutes / 1440)d" }
-        if minutes >= 60 { return "\(minutes / 60)h" }
-        return "\(minutes)m"
+        if minutes >= 1440 { return L("\(minutes / 1440)d") }
+        if minutes >= 60 { return L("\(minutes / 60)h") }
+        return L("\(minutes)m")
     }
 }
 
@@ -827,14 +827,14 @@ struct SensorLifeCard: View {
         let (center, caption, line1, line2): (String, String, String, String) = {
             switch status {
             case .warmingUp(let left):
-                return (SensorLife.short(left), "warm-up", "Warming up",
-                        "Ready \(sensor.warmupEnds.formatted(date: .omitted, time: .shortened))")
+                return (SensorLife.short(left), "warm-up", L("Warming up"),
+                        L("Ready \(sensor.warmupEnds.formatted(date: .omitted, time: .shortened))"))
             case .active(let left):
                 let day = min(Int(now.timeIntervalSince(sensor.activated) / 86_400) + 1, sensor.lifetimeDays)
-                return (SensorLife.short(left), "left", "Day \(day) of \(sensor.lifetimeDays)",
-                        "Ends \(sensor.expires.formatted(.dateTime.weekday(.abbreviated).hour().minute()))")
+                return (SensorLife.short(left), L("left"), L("Day \(day) of \(sensor.lifetimeDays)"),
+                        L("Ends \(sensor.expires.formatted(.dateTime.weekday(.abbreviated).hour().minute()))"))
             case .expired:
-                return ("0", "left", "Sensor ended", "Replace it to keep readings coming")
+                return ("0", L("left"), L("Sensor ended"), L("Replace it to keep readings coming"))
             }
         }()
         let left: Double = {
@@ -970,7 +970,7 @@ struct LowHistoryCard: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Lows treated in the last 7 days")
-            .accessibilityValue(summary.count == 0 ? "none" : "\(summary.count)" + (detail(summary).map { ", \($0)" } ?? ""))
+            .accessibilityValue(summary.count == 0 ? L("none") : "\(summary.count)" + (detail(summary).map { ", \($0)" } ?? ""))
         }
     }
 
@@ -978,9 +978,9 @@ struct LowHistoryCard: View {
     private func detail(_ s: LowHistory.Summary) -> String? {
         guard s.count > 0 else { return nil }
         var parts: [String] = []
-        if let carbs = s.typicalCarbs { parts.append("Usually \(Int(carbs.rounded())) g") }
+        if let carbs = s.typicalCarbs { parts.append(L("Usually \(Int(carbs.rounded())) g")) }
         if let rec = s.typicalRecovery {
-            parts.append("\(parts.isEmpty ? "Back" : "back") in ~\(max(1, Int((rec / 60).rounded()))) min")
+            parts.append(parts.isEmpty ? L("Back in ~\(max(1, Int((rec / 60).rounded()))) min") : L("back in ~\(max(1, Int((rec / 60).rounded()))) min"))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

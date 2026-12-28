@@ -73,30 +73,30 @@ private struct TreatmentRow: View {
         .padding(8)
         .cardSurface()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Low treated \(when)" + (treatment.grams.map { ", \(Int($0.rounded())) grams" } ?? ""))
-        .accessibilityValue(detail + (treatment.peak.map { $0 > high ? ", then up to \(unit.format($0))" : "" } ?? ""))
+        .accessibilityLabel(L("Low treated \(when)") + (treatment.grams.map { L(", \(Int($0.rounded())) grams") } ?? ""))
+        .accessibilityValue(detail + (treatment.peak.map { $0 > high ? L(", then up to \(unit.format($0))") : "" } ?? ""))
     }
 
     /// "Today 14:05", "Yesterday 22:40", "Tue 09:12".
     private var when: String {
         let cal = Calendar.current
         let time = treatment.date.formatted(date: .omitted, time: .shortened)
-        if cal.isDateInToday(treatment.date) { return "Today \(time)" }
-        if cal.isDateInYesterday(treatment.date) { return "Yesterday \(time)" }
+        if cal.isDateInToday(treatment.date) { return L("Today \(time)") }
+        if cal.isDateInYesterday(treatment.date) { return L("Yesterday \(time)") }
         return "\(treatment.date.formatted(.dateTime.weekday(.abbreviated))) \(time)"
     }
 
     private var detail: String {
         var parts: [String] = []
         if let recovery = treatment.recovery {
-            parts.append("Back in \(max(1, Int((recovery / 60).rounded()))) min")
+            parts.append(L("Back in \(max(1, Int((recovery / 60).rounded()))) min"))
         } else if treatment.curve.isEmpty {
-            parts.append("No readings around it")
+            parts.append(L("No readings around it"))
         } else {
-            parts.append("Not timed")
+            parts.append(L("Not timed"))
         }
         if let lowest = treatment.lowest, lowest < low {
-            parts.append("lowest \(unit.format(lowest))")
+            parts.append(L("lowest \(unit.format(lowest))"))
         }
         return parts.joined(separator: " · ")
     }
@@ -122,13 +122,13 @@ struct FollowThroughCard: View {
             }
             HStack(spacing: 6) {
                 if let grams = follow.typicalGrams {
-                    stat("\(Int(grams.rounded())) g", "usual", .orange)
+                    stat("\(Int(grams.rounded())) g", L("usual"), .orange)
                 }
                 if let recovery = follow.typicalRecovery {
-                    stat("\(max(1, Int((recovery / 60).rounded())))m", "back in range", GlucoseRange.inRange.color)
+                    stat(L("\(max(1, Int((recovery / 60).rounded())))m"), L("back in range"), GlucoseRange.inRange.color)
                 }
                 if follow.withPeak > 0 {
-                    stat("\(follow.rebounds)/\(follow.withPeak)", "went high",
+                    stat("\(follow.rebounds)/\(follow.withPeak)", L("went high"),
                          follow.rebounds > 0 ? GlucoseRange.high.color : GlucoseRange.inRange.color)
                 }
             }

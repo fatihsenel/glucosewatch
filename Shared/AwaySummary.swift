@@ -45,9 +45,9 @@ struct AwaySummary: Equatable {
 
     /// One line for the headline: the thing worth knowing first.
     var headline: String {
-        if lows > 0 { return lows == 1 ? "1 low" : "\(lows) lows" }
-        if inRange >= 0.9 { return "All steady" }
-        if highest != nil { return "Some highs" }
-        return "In range \(Int((inRange * 100).rounded()))%"
+        if lows > 0 { return lows == 1 ? L("1 low") : L("\(lows) lows") }
+        if inRange >= 0.9 { return L("All steady") }
+        if highest != nil { return L("Some highs") }
+        return L("In range \(Int((inRange * 100).rounded()))%")
     }
 }

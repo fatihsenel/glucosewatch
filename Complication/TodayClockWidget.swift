@@ -20,8 +20,8 @@ extension SignalCheck.State {
     var label: String {
         switch self {
         case .ok: return ""
-        case .late(let m, _): return "Late · \(m) min"
-        case .lost(let m, _): return "No signal · \(m) min"
+        case .late(let m, _): return L("Late · \(m) min")
+        case .lost(let m, _): return L("No signal · \(m) min")
         }
     }
 
@@ -29,8 +29,8 @@ extension SignalCheck.State {
     var spoken: String {
         switch self {
         case .ok: return ""
-        case .late(let m, _): return "Reading late, \(m) minutes old"
-        case .lost(let m, _): return "No sensor signal for \(m) minutes"
+        case .late(let m, _): return L("Reading late, \(m) minutes old")
+        case .lost(let m, _): return L("No sensor signal for \(m) minutes")
         }
     }
 }
@@ -55,7 +55,7 @@ struct TrendOrSignal: View {
                     .monospacedDigit()
             }
             .lineLimit(1)
-            .minimumScaleFactor(0.7)
+            .minimumScaleFactor(0.5)
             .foregroundStyle(signal.color)
         } else {
             Image(systemName: SignalCheck.State.icon)
@@ -182,7 +182,7 @@ struct TodayClockView: View {
         let total = runs.map { $0.to - $0.from }.reduce(0, +)
         guard total > 0 else { return "" }
         let inRange = runs.filter { $0.range == .inRange }.map { $0.to - $0.from }.reduce(0, +)
-        return "\(Int((inRange / total * 100).rounded())) percent in range today"
+        return L("\(Int((inRange / total * 100).rounded())) percent in range today")
     }
 }
 

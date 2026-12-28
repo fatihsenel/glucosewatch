@@ -51,7 +51,7 @@ enum InRangeRun {
     /// "5h 40m", "45m".
     static func format(_ length: TimeInterval) -> String {
         let minutes = Int(length / 60)
-        return minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h \(minutes % 60)m"
+        return minutes < 60 ? L("\(minutes)m") : L("\(minutes / 60)h \(minutes % 60)m")
     }
 }
 

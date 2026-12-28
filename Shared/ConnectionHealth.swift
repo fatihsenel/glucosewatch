@@ -35,34 +35,34 @@ enum ConnectionHealth {
 
         var title: String {
             switch self {
-            case .signIn: "LibreLinkUp signed you out"
-            case .terms: "LibreLinkUp needs you"
-            case .appVersion: "LibreLinkUp changed"
-            case .serverChanged: "LibreLinkUp changed"
-            case .server: "LibreLinkUp is having trouble"
-            case .network: "Can't reach LibreLinkUp"
+            case .signIn: L("LibreLinkUp signed you out")
+            case .terms: L("LibreLinkUp needs you")
+            case .appVersion: L("LibreLinkUp changed")
+            case .serverChanged: L("LibreLinkUp changed")
+            case .server: L("LibreLinkUp is having trouble")
+            case .network: L("Can't reach LibreLinkUp")
             }
         }
 
         var message: String {
             switch self {
-            case .signIn: "Your password was rejected. Sign in again on the watch; history and logs are kept."
-            case .terms: "Open the LibreLinkUp phone app and accept the new terms. The watch retries on its own."
-            case .appVersion: "The server rejected this app version. An app update may be needed; the watch keeps trying."
-            case .serverChanged: "Readings came back in a form the app doesn't understand. It keeps retrying."
-            case .server: "The server is returning errors. The watch keeps retrying."
-            case .network: "The watch is offline."
+            case .signIn: L("Your password was rejected. Sign in again on the watch; history and logs are kept.")
+            case .terms: L("Open the LibreLinkUp phone app and accept the new terms. The watch retries on its own.")
+            case .appVersion: L("The server rejected this app version. An app update may be needed; the watch keeps trying.")
+            case .serverChanged: L("Readings came back in a form the app doesn't understand. It keeps retrying.")
+            case .server: L("The server is returning errors. The watch keeps retrying.")
+            case .network: L("The watch is offline.")
             }
         }
 
         var shortText: String {
             switch self {
-            case .signIn: "Sign in again"
-            case .terms: "Accept terms on phone"
-            case .appVersion: "App update needed"
-            case .serverChanged: "Server changed"
-            case .server: "Server trouble"
-            case .network: "Offline"
+            case .signIn: L("Sign in again")
+            case .terms: L("Accept terms on phone")
+            case .appVersion: L("App update needed")
+            case .serverChanged: L("Server changed")
+            case .server: L("Server trouble")
+            case .network: L("Offline")
             }
         }
     }
@@ -138,10 +138,10 @@ enum ConnectionHealth {
         guard let previous = state else { return }
         state = nil
         let minutes = Int(now.timeIntervalSince(previous.since) / 60)
-        Diagnostics.log(.info, "Connected again after \(minutes) min (\(previous.problem.rawValue), \(previous.failures) failures)")
+        Diagnostics.log(.info, L("Connected again after \(minutes) min (\(previous.problem.title), \(previous.failures) failures)"))
         guard previous.notified, !inExtension else { return }
-        await post(id: notificationId, title: "Connected to LibreLinkUp again",
-                   body: "Readings are coming in again.")
+        await post(id: notificationId, title: L("Connected to LibreLinkUp again"),
+                   body: L("Readings are coming in again."))
     }
 
     static func record(_ error: Error, now: Date = .now) async {
@@ -156,7 +156,7 @@ enum ConnectionHealth {
         if !next.notified, !inExtension, shouldNotify(next, now: now) {
             next.notified = true
             state = next
-            Diagnostics.log(.alert, "Connection alert: \(problem.rawValue)")
+            Diagnostics.log(.alert, L("Connection alert: \(problem.title)"))
             await post(id: notificationId, title: problem.title, body: problem.message)
         } else {
             state = next

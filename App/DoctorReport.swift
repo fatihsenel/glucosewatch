@@ -71,12 +71,12 @@ private struct SummaryPage: View {
         let stats = report.stats
         let unit = input.unit
         VStack(alignment: .leading, spacing: 14) {
-            ReportHeader(input: input, title: "Glucose summary (AGP)")
+            ReportHeader(input: input, title: L("Glucose summary (AGP)"))
 
             HStack(alignment: .top, spacing: 18) {
                 // Time in range, stacked like the AGP report.
                 VStack(alignment: .leading, spacing: 6) {
-                    SectionTitle("Time in ranges")
+                    SectionTitle(L("Time in ranges"))
                     HStack(alignment: .top, spacing: 10) {
                         VStack(spacing: 1) {
                             ForEach(RangeBand.allCases.reversed().filter { stats.share($0) >= 0.005 }, id: \.self) { band in
@@ -103,41 +103,41 @@ private struct SummaryPage: View {
                 .frame(width: 230, alignment: .leading)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    SectionTitle("Glucose statistics")
-                    StatRow("Average glucose", "\(unit.format(stats.mean)) \(unit.label)")
-                    StatRow("Glucose management indicator (GMI)", String(format: "%.1f%%", stats.gmi))
+                    SectionTitle(L("Glucose statistics"))
+                    StatRow(L("Average glucose"), "\(unit.format(stats.mean)) \(unit.label)")
+                    StatRow(L("Glucose management indicator (GMI)"), String(format: "%.1f%%", locale: .current, stats.gmi))
                     if let a1c = input.a1c {
-                        StatRow("Estimated A1c, 90 days weighted", String(format: "%.1f%%", a1c.percent),
-                                note: a1c.calibration.map { "matched to lab of \($0.date.formatted(date: .abbreviated, time: .omitted))" }
-                                    ?? "GMI, \(Int(a1c.estimate.daysOfData.rounded())) days of data")
+                        StatRow(L("Estimated A1c, 90 days weighted"), String(format: "%.1f%%", locale: .current, a1c.percent),
+                                note: a1c.calibration.map { L("matched to lab of \($0.date.formatted(date: .abbreviated, time: .omitted))") }
+                                    ?? L("GMI, \(Int(a1c.estimate.daysOfData.rounded())) days of data"))
                         if let lab = a1c.lastLab {
-                            StatRow("Last lab A1c", String(format: "%.1f%%", lab.percent),
+                            StatRow(L("Last lab A1c"), String(format: "%.1f%%", locale: .current, lab.percent),
                                     note: lab.date.formatted(date: .abbreviated, time: .omitted))
                         }
                     }
-                    StatRow("Coefficient of variation (CV)", "\(Int(stats.cv.rounded()))%", note: "target ≤ 36%")
-                    StatRow("Low episodes (< \(unit.format(input.low)))", "\(report.lowEpisodes)")
-                    if let carbs = report.carbsPerDay { StatRow("Carbs logged", "\(Int(carbs.rounded())) g/day") }
-                    if let insulin = report.insulinPerDay { StatRow("Insulin logged", String(format: "%.1f U/day", insulin)) }
-                    StatRow("Days with data", "\(report.daysWithData) of \(report.days)")
-                    StatRow("Data coverage", "\(Int((report.coverage * 100).rounded()))%",
-                            note: report.coverage < 0.7 ? "below 70%: interpret with care" : nil)
+                    StatRow(L("Coefficient of variation (CV)"), L("\(Int(stats.cv.rounded()))%"), note: L("target ≤ 36%"))
+                    StatRow(L("Low episodes (< \(unit.format(input.low)))"), "\(report.lowEpisodes)")
+                    if let carbs = report.carbsPerDay { StatRow(L("Carbs logged"), L("\(Int(carbs.rounded())) g/day")) }
+                    if let insulin = report.insulinPerDay { StatRow(L("Insulin logged"), LF("%.1f U/day", insulin)) }
+                    StatRow(L("Days with data"), L("\(report.daysWithData) of \(report.days)"))
+                    StatRow(L("Data coverage"), L("\(Int((report.coverage * 100).rounded()))%"),
+                            note: report.coverage < 0.7 ? L("below 70%: interpret with care") : nil)
                     if let c = input.comparison {
-                        StatRow("Previous \(report.days) days in range",
-                                "\(Int((c.previous.stats.share(.inRange) * 100).rounded()))%",
+                        StatRow(L("Previous \(report.days) days in range"),
+                                L("\(Int((c.previous.stats.share(.inRange) * 100).rounded()))%"),
                                 note: c.summary(unit: unit))
                     }
                 }
             }
 
-            SectionTitle("Ambulatory glucose profile · \(report.days) days folded onto one day")
+            SectionTitle(L("Ambulatory glucose profile · \(report.days) days folded onto one day"))
             AGPChart(input: input)
                 .frame(height: 300)
             HStack(spacing: 14) {
                 Legend(color: DoctorReport.green.opacity(0.18), text: "5–95%")
                 Legend(color: DoctorReport.green.opacity(0.40), text: "25–75%")
-                Legend(color: DoctorReport.ink, text: "Median", line: true)
-                Legend(color: DoctorReport.green, text: "Target \(unit.format(input.low))–\(unit.format(input.high)) \(unit.label)", line: true)
+                Legend(color: DoctorReport.ink, text: L("Median"), line: true)
+                Legend(color: DoctorReport.green, text: L("Target \(unit.format(input.low))–\(unit.format(input.high)) \(unit.label)"), line: true)
             }
             Spacer(minLength: 0)
             ReportFooter()
@@ -203,7 +203,7 @@ private struct AGPChart: View {
         .chartYAxis {
             AxisMarks(position: .leading, values: yTicks(u)) { v in
                 AxisGridLine().foregroundStyle(Color(white: 0.9))
-                AxisValueLabel { Text(u == .mgdl ? String(Int(v.as(Double.self) ?? 0)) : String(format: "%.1f", v.as(Double.self) ?? 0))
+                AxisValueLabel { Text(u == .mgdl ? String(Int(v.as(Double.self) ?? 0)) : String(format: "%.1f", locale: .current, v.as(Double.self) ?? 0))
                     .font(.system(size: 9)).foregroundStyle(DoctorReport.muted) }
             }
         }
@@ -229,7 +229,7 @@ private struct DaysPage: View {
         let lastDay = calendar.startOfDay(for: input.end)
         let days = (0..<input.report.days).map { calendar.date(byAdding: .day, value: -$0, to: lastDay)! }
         VStack(alignment: .leading, spacing: 10) {
-            ReportHeader(input: input, title: "Daily glucose")
+            ReportHeader(input: input, title: L("Daily glucose"))
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 8) {
                 ForEach(days, id: \.self) { day in
                     DayChart(input: input, day: day)
@@ -237,10 +237,10 @@ private struct DaysPage: View {
                 }
             }
             HStack(spacing: 14) {
-                Legend(color: DoctorReport.orange, text: "Carbs (g)", dot: true)
-                Legend(color: Color(red: 0.15, green: 0.45, blue: 0.85), text: "Insulin (U)", dot: true)
-                Legend(color: DoctorReport.red, text: "Low treatment", dot: true)
-                Legend(color: DoctorReport.green.opacity(0.15), text: "Target range")
+                Legend(color: DoctorReport.orange, text: L("Carbs (g)"), dot: true)
+                Legend(color: Color(red: 0.15, green: 0.45, blue: 0.85), text: L("Insulin (U)"), dot: true)
+                Legend(color: DoctorReport.red, text: L("Low treatment"), dot: true)
+                Legend(color: DoctorReport.green.opacity(0.15), text: L("Target range"))
             }
             Spacer(minLength: 0)
             ReportFooter()
@@ -312,7 +312,7 @@ private struct DayChart: View {
 
     private func amount(_ e: LoggedEvent) -> String {
         guard let a = e.amount else { return "" }
-        return a.rounded() == a ? String(Int(a)) : String(format: "%.1f", a)
+        return a.rounded() == a ? String(Int(a)) : String(format: "%.1f", locale: .current, a)
     }
 }
 
@@ -352,7 +352,7 @@ private struct SectionTitle: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text.uppercased()).font(.system(size: 9, weight: .bold)).foregroundStyle(DoctorReport.muted)
+        Text(text.uppercased(with: .current)).font(.system(size: 9, weight: .bold)).foregroundStyle(DoctorReport.muted)
     }
 }
 

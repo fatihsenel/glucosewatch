@@ -36,17 +36,17 @@ enum GoalLadder {
         let streakAtNew: Int
 
         var title: String {
-            direction == .raise ? "Step up?" : "Ease off?"
+            direction == .raise ? L("Step up?") : L("Ease off?")
         }
 
         var text: String {
             switch direction {
             case .raise:
-                return "You met \(from)% on \(met) of the last \(days) days, typically \(typical)%. "
-                    + "At \(to)% your streak would be \(streakAtNew == 1 ? "1 day" : "\(streakAtNew) days")."
+                return L("You met \(from)% on \(met) of the last \(days) days, typically \(typical)%. ")
+                    + plural(streakAtNew, "At \(to)% your streak would be 1 day.", "At \(to)% your streak would be \(streakAtNew) days.")
             case .ease:
-                return "\(from)% was met on \(met) of the last \(days) days (typically \(typical)%). "
-                    + "A goal you can reach keeps the streak going; raise it again later."
+                return L("\(from)% was met on \(met) of the last \(days) days (typically \(typical)%). ")
+                    + L("A goal you can reach keeps the streak going; raise it again later.")
             }
         }
     }

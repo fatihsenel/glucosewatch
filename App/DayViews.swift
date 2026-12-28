@@ -66,7 +66,7 @@ private struct MosaicTile: View {
                 .frame(height: 22)
             // Small screens get the one-letter weekday instead of a cut-off "Tod…".
             ViewThatFits(in: .horizontal) {
-                label(Calendar.current.isDateInToday(day.start) ? "Today" : day.start.formatted(.dateTime.weekday(.abbreviated)))
+                label(Calendar.current.isDateInToday(day.start) ? L("Today") : day.start.formatted(.dateTime.weekday(.abbreviated)))
                 label(day.start.formatted(.dateTime.weekday(.narrow)))
             }
             .scaledFont(size: 8, weight: .semibold, design: .rounded)
@@ -120,7 +120,7 @@ struct DayReplayView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .navigationTitle(Calendar.current.isDateInToday(day) ? "Today" : day.formatted(.dateTime.weekday(.abbreviated).day()))
+        .navigationTitle(Calendar.current.isDateInToday(day) ? L("Today") : day.formatted(.dateTime.weekday(.abbreviated).day()))
         .onDisappear { stop() }
     }
 
@@ -302,7 +302,7 @@ struct MorningOverlay: View {
 
 extension Episodes.Kind {
     var color: Color { self == .low ? GlucoseRange.low.color : GlucoseRange.high.color }
-    var name: String { self == .low ? "Low" : "High" }
+    var name: String { self == .low ? L("Low") : L("High") }
     var symbol: String { self == .low ? "arrow.down.circle.fill" : "arrow.up.circle.fill" }
 }
 
@@ -330,7 +330,7 @@ struct EpisodesCard: View {
                         HStack(spacing: 6) {
                             if lows > 0 { Label("\(lows)", systemImage: "arrow.down").foregroundStyle(Episodes.Kind.low.color) }
                             if highs > 0 { Label("\(highs)", systemImage: "arrow.up").foregroundStyle(Episodes.Kind.high.color) }
-                            Text(ReadingGaps.label(out) + " out").foregroundStyle(.secondary)
+                            Text(ReadingGaps.label(out) + L(" out")).foregroundStyle(.secondary)
                         }
                         .scaledFont(size: 10, weight: .semibold)
                         .lineLimit(1)
@@ -497,7 +497,7 @@ struct EpisodeRow: View {
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 12).fill(e.kind.color.opacity(0.1)))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(e.kind.name), \(e.kind == .low ? "lowest" : "highest") \(unit.format(e.extreme.mgdl)) \(unit.label)")
+        .accessibilityLabel("\(e.kind.name), \(e.kind == .low ? L("lowest") : L("highest")) \(unit.format(e.extreme.mgdl)) \(unit.label)")
         .accessibilityValue(e.ongoing ? "Since \(time(e.start)), still going"
                                       : "From \(time(e.start)) to \(time(e.end)), \(ReadingGaps.label(e.length))")
     }
@@ -595,7 +595,7 @@ private struct TreatmentRow: View {
 
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
-                Text(item.carbs.map { "\(Int($0)) g" } ?? "Treated")
+                Text(item.carbs.map { "\(Int($0)) g" } ?? L("Treated"))
                     .scaledFont(size: 10, weight: .heavy, design: .rounded)
                     .padding(.horizontal, 5).padding(.vertical, 1)
                     .background(Capsule().fill(LoggedEvent.Kind.meal.color))
@@ -661,8 +661,8 @@ private struct TreatmentRow: View {
         .cardSurface(cornerRadius: 12, opacity: 0.06)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Treated \(when)\(item.carbs.map { " with \(Int($0)) grams" } ?? "")")
-        .accessibilityValue(item.minutes.map { "Back in range after \($0) minutes" + (item.repeated ? ". A second treatment followed." : "") }
-                            ?? (item.recovering ? "Still recovering" : "Didn't reach range within 2 hours"))
+        .accessibilityValue(item.minutes.map { L("Back in range after \($0) minutes") + (item.repeated ? L(". A second treatment followed.") : "") }
+                            ?? (item.recovering ? L("Still recovering") : L("Didn't reach range within 2 hours")))
     }
 }
 
@@ -706,7 +706,7 @@ struct LowFreeCard: View {
                     Text("without a low")
                         .scaledFont(size: 11)
                         .foregroundStyle(.secondary)
-                    Text("Next: \(Int(next.days)) \(next.days == 1 ? "day" : "days")")
+                    Text(plural(Int(next.days), "Next: 1 day", "Next: \(Int(next.days)) days"))
                         .scaledFont(size: 9)
                         .foregroundStyle(tint.opacity(0.8))
                 }
@@ -729,7 +729,7 @@ struct LowFreeCard: View {
 
     private func headline(_ run: LowFree.Run) -> String {
         let plus = run.atLeast ? "+" : ""
-        if run.days >= 1 { return run.days == 1 ? "1 day\(plus)" : "\(run.days) days\(plus)" }
+        if run.days >= 1 { return run.days == 1 ? L("1 day\(plus)") : L("\(run.days) days\(plus)") }
         return "\(run.hours)h\(plus)"
     }
 
@@ -813,16 +813,16 @@ struct DayEndBurst: View {
 
     private var title: String {
         switch cheer.reason {
-        case .goal(let p, _): "\(p)% in range"
-        case .noLows: "No lows all day"
+        case .goal(let p, _): L("\(p)% in range")
+        case .noLows: L("No lows all day")
         }
     }
 
     private var detail: String {
         switch cheer.reason {
-        case .goal(_, true): "Goal met, and not a single low."
-        case .goal: "Goal met. Nice work."
-        case .noLows(let p): "\(p)% in range, and steady at the bottom."
+        case .goal(_, true): L("Goal met, and not a single low.")
+        case .goal: L("Goal met. Nice work.")
+        case .noLows(let p): L("\(p)% in range, and steady at the bottom.")
         }
     }
 }
@@ -1005,10 +1005,10 @@ private struct StoryRow: View {
     private var title: String {
         switch item.kind {
         case .event(let e):
-            if TreatmentHistory.isTreatment(e) { return "Low treatment" }
-            return e.kind == .note ? "Note" : "\(e.kind.name) · \(e.detail)"
+            if TreatmentHistory.isTreatment(e) { return L("Low treatment") }
+            return e.kind == .note ? L("Note") : "\(e.kind.name) · \(e.detail)"
         case .episode(let e):
-            return "\(e.kind.name) · \(ReadingGaps.label(e.length))\(e.ongoing ? " so far" : "")"
+            return "\(e.kind.name) · \(ReadingGaps.label(e.length))\(e.ongoing ? L(" so far") : "")"
         }
     }
 
@@ -1017,21 +1017,21 @@ private struct StoryRow: View {
         switch item.kind {
         case .event(let e):
             if e.kind == .note { return e.text }
-            if TreatmentHistory.isTreatment(e) { return e.amount.map { "\(Int($0)) g fast carbs" } }
+            if TreatmentHistory.isTreatment(e) { return e.amount.map { L("\(Int($0)) g fast carbs") } }
             // What it did over the next two hours.
             let after = store.timeline.filter { $0.date >= e.date && $0.date <= e.date.addingTimeInterval(2 * 3600) }
             guard let first = after.first, after.count >= 3,
                   after.last!.date.timeIntervalSince(e.date) >= 45 * 60 else { return nil }
             if e.kind == .meal, let peak = after.max(by: { $0.mgdl < $1.mgdl }) {
                 let rise = peak.mgdl - first.mgdl
-                return "Rose \(unit.format(max(rise, 0))) to \(unit.format(peak.mgdl)) by \(peak.date.formatted(date: .omitted, time: .shortened))"
+                return L("Rose \(unit.format(max(rise, 0))) to \(unit.format(peak.mgdl)) by \(peak.date.formatted(date: .omitted, time: .shortened))")
             }
             if let lowest = after.min(by: { $0.mgdl < $1.mgdl }) {
-                return "From \(unit.format(first.mgdl)), lowest \(unit.format(lowest.mgdl)) after"
+                return L("From \(unit.format(first.mgdl)), lowest \(unit.format(lowest.mgdl)) after")
             }
             return nil
         case .episode(let e):
-            return "\(e.kind == .low ? "Lowest" : "Highest") \(unit.format(e.extreme.mgdl)) \(unit.label)"
+            return "\(e.kind == .low ? L("Lowest") : L("Highest")) \(unit.format(e.extreme.mgdl)) \(unit.label)"
         }
     }
 }
@@ -1095,7 +1095,7 @@ struct ClockCard: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(yesterday ? "Yesterday around the clock" : "Today around the clock")
             .accessibilityValue(share.map { "\(Int(($0 * 100).rounded())) percent in range" } ?? "No readings")
-            .accessibilityChartDescriptor(GlucoseAudioGraph(title: yesterday ? "Yesterday" : "Today", points: readings,
+            .accessibilityChartDescriptor(GlucoseAudioGraph(title: yesterday ? L("Yesterday") : L("Today"), points: readings,
                                                             unit: store.unit, low: snapshot.targetLow,
                                                             high: snapshot.targetHigh))
             .accessibilityAddTraits(.isButton)
@@ -1466,7 +1466,7 @@ struct RidgeCard: View {
         }
         guard let calm = spreads.min(by: { $0.1 < $1.1 }), let wild = spreads.max(by: { $0.1 < $1.1 }) else { return "" }
         let f = Date.FormatStyle().weekday(.wide).day()
-        return "Calmest \(calm.0.formatted(f)), wildest \(wild.0.formatted(f))"
+        return L("Calmest \(calm.0.formatted(f)), wildest \(wild.0.formatted(f))")
     }
 }
 
@@ -1634,9 +1634,9 @@ struct TourOverlay: View {
     }
 
     private let cards = [
-        Card(title: "Your dial", text: "The white dot is your latest reading. Green is your target range."),
-        Card(title: "Where it's heading", text: "The dotted arc shows where the next 30 minutes are heading."),
-        Card(title: "More pages", text: "Turn the Crown for History, Stats and Patterns."),
+        Card(title: L("Your dial"), text: L("The white dot is your latest reading. Green is your target range.")),
+        Card(title: L("Where it's heading"), text: L("The dotted arc shows where the next 30 minutes are heading.")),
+        Card(title: L("More pages"), text: L("Turn the Crown for History, Stats and Patterns.")),
     ]
 
     var body: some View {

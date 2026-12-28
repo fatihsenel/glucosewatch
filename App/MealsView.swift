@@ -3,7 +3,7 @@ import Charts
 
 /// "1h 05m" / "45m".
 func durationText(minutes: Int) -> String {
-    minutes >= 60 ? String(format: "%dh %02dm", minutes / 60, minutes % 60) : "\(minutes)m"
+    minutes >= 60 ? LF("%dh %02dm", minutes / 60, minutes % 60) : L("\(minutes)m")
 }
 
 extension MealResponse {
@@ -19,8 +19,8 @@ extension MealResponse {
     var statusNote: String? {
         switch status {
         case .complete: return nil
-        case .inProgress: return "so far"
-        case .cutShort: return "until next meal"
+        case .inProgress: return L("so far")
+        case .cutShort: return L("until next meal")
         }
     }
 }
@@ -70,7 +70,7 @@ struct MealResponseView: View {
             }
             .padding(.horizontal, 4)
         }
-        .pageTitle("Meals", icon: "fork.knife", color: .orange, back: true)
+        .pageTitle(L("Meals"), icon: "fork.knife", color: .orange, back: true)
     }
 }
 
@@ -104,8 +104,8 @@ private struct MealRow: View {
     }
 
     private var summary: String {
-        var parts = ["peak \(durationText(minutes: response.minutesToPeak))"]
-        if let back = response.minutesBack { parts.append("back \(durationText(minutes: back))") }
+        var parts = [L("peak \(durationText(minutes: response.minutesToPeak))")]
+        if let back = response.minutesBack { parts.append(L("back \(durationText(minutes: back))")) }
         if let note = response.statusNote { parts.append(note) }
         return parts.joined(separator: " · ")
     }
@@ -148,7 +148,7 @@ struct MealDetailView: View {
                     AxisMarks(values: [0, 60, 120, 180]) { value in
                         AxisGridLine().foregroundStyle(.white.opacity(0.08))
                         AxisValueLabel {
-                            if let m = value.as(Int.self) { Text(m == 0 ? "0" : "\(m / 60)h") }
+                            if let m = value.as(Int.self) { Text(m == 0 ? "0" : L("\(m / 60)h")) }
                         }
                         .font(.system(size: 9))
                     }
@@ -161,12 +161,12 @@ struct MealDetailView: View {
                 }
                 .frame(height: 110)
 
-                row("Start", unit.format(response.baseline))
-                row("Peak", "\(unit.format(response.peak)) after \(durationText(minutes: response.minutesToPeak))")
-                row("Rise", "+\(unit.format(max(0, response.rise)))", color: response.riseColor)
-                row("Back", response.minutesBack.map { durationText(minutes: $0) } ?? (response.rise <= MealResponse.backMargin ? "barely rose" : "not yet"))
+                row(L("Start"), unit.format(response.baseline))
+                row(L("Peak"), L("\(unit.format(response.peak)) after \(durationText(minutes: response.minutesToPeak))"))
+                row(L("Rise"), "+\(unit.format(max(0, response.rise)))", color: response.riseColor)
+                row(L("Back"), response.minutesBack.map { durationText(minutes: $0) } ?? (response.rise <= MealResponse.backMargin ? L("barely rose") : L("not yet")))
                 if let insulin = response.insulin {
-                    row("Insulin", insulin.rounded() == insulin ? "\(Int(insulin)) U" : String(format: "%.1f U", insulin))
+                    row(L("Insulin"), insulin.rounded() == insulin ? LF("%.0f U", insulin) : LF("%.1f U", insulin))
                 }
                 if let note = response.statusNote {
                     Text("Measured \(note).")

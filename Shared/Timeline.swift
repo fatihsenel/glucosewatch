@@ -37,8 +37,8 @@ enum ReadingGaps {
     static func label(_ length: TimeInterval) -> String {
         let minutes = Int((length / 60).rounded())
         let h = minutes / 60, m = minutes % 60
-        if h == 0 { return "\(m)m" }
-        return m == 0 ? "\(h)h" : "\(h)h \(m)m"
+        if h == 0 { return L("\(m)m") }
+        return m == 0 ? L("\(h)h") : L("\(h)h \(m)m")
     }
 }
 
@@ -532,23 +532,23 @@ enum DayWeather: Equatable, CaseIterable {
 
     var title: String {
         switch self {
-        case .sunny: return "Sunny"
-        case .partlyCloudy: return "Mostly sunny"
-        case .cloudy: return "Cloudy"
-        case .rain: return "Rain"
-        case .storm: return "Stormy"
-        case .unknown: return "Too early to tell"
+        case .sunny: return L("Sunny")
+        case .partlyCloudy: return L("Mostly sunny")
+        case .cloudy: return L("Cloudy")
+        case .rain: return L("Rain")
+        case .storm: return L("Stormy")
+        case .unknown: return L("Too early to tell")
         }
     }
 
     var caption: String {
         switch self {
-        case .sunny: return "Steady in range."
-        case .partlyCloudy: return "In range with a few highs."
-        case .cloudy: return "A lot of time high."
-        case .rain: return "Some lows."
-        case .storm: return "Lows and a lot of time high."
-        case .unknown: return "Needs a couple of hours of readings."
+        case .sunny: return L("Steady in range.")
+        case .partlyCloudy: return L("In range with a few highs.")
+        case .cloudy: return L("A lot of time high.")
+        case .rain: return L("Some lows.")
+        case .storm: return L("Lows and a lot of time high.")
+        case .unknown: return L("Needs a couple of hours of readings.")
         }
     }
 }

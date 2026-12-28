@@ -5,16 +5,16 @@ import Foundation
 enum ReadingAge {
     static func short(_ seconds: TimeInterval) -> String {
         let s = max(0, Int(seconds))
-        if s < 60 { return "\(s)s ago" }
-        if s < 3600 { return "\(s / 60)m ago" }
-        return "\(s / 3600)h ago"
+        if s < 60 { return L("\(s)s ago") }
+        if s < 3600 { return L("\(s / 60)m ago") }
+        return L("\(s / 3600)h ago")
     }
 
     /// How long readings have been missing, for complications: "25m", "1h05", "2d".
     static func outage(_ seconds: TimeInterval) -> String {
         let m = max(0, Int(seconds) / 60)
-        if m < 60 { return "\(m)m" }
-        if m < 24 * 60 { return "\(m / 60)h" + String(format: "%02d", m % 60) }
-        return "\(m / (24 * 60))d"
+        if m < 60 { return L("\(m)m") }
+        if m < 24 * 60 { return L("\(m / 60)h") + String(format: "%02d", m % 60) }
+        return L("\(m / (24 * 60))d")
     }
 }

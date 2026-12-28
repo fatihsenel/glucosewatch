@@ -22,15 +22,15 @@ enum SensorReminder {
         let time = end.formatted(date: .omitted, time: .shortened)
         let all = [
             Reminder(id: "sensor-1d", date: end.addingTimeInterval(-86_400),
-                     title: "Sensor ends tomorrow at \(time)",
-                     body: "Have a new sensor ready. Readings stop when it ends."),
+                     title: L("Sensor ends tomorrow at \(time)"),
+                     body: L("Have a new sensor ready. Readings stop when it ends.")),
             Reminder(id: "sensor-2h", date: end.addingTimeInterval(-2 * 3600),
-                     title: "Sensor ends in 2 hours",
-                     body: "Plan the change: a new sensor needs about an hour to warm up."),
+                     title: L("Sensor ends in 2 hours"),
+                     body: L("Plan the change: a new sensor needs about an hour to warm up.")),
             Reminder(id: "sensor-ended", date: end,
-                     title: "Sensor ended",
-                     body: "Apply a new sensor." + (site.map { " This one was on your \($0.name.lowercased())." } ?? "")
-                        + " No-data alerts stay quiet until readings return."),
+                     title: L("Sensor ended"),
+                     body: L("Apply a new sensor.") + (site.map { $0 == .left ? L(" This one was on your left arm.") : L(" This one was on your right arm.") } ?? "")
+                        + L(" No-data alerts stay quiet until readings return.")),
         ]
         return all.filter { $0.date > now }
     }
@@ -85,19 +85,19 @@ enum SensorReminder {
 
         if change == .newSensor {
             let content = UNMutableNotificationContent()
-            content.title = "New sensor started"
+            content.title = L("New sensor started")
             switch sensor.status(at: now) {
             case .warmingUp:
-                content.body = "Warming up until \(sensor.warmupEnds.formatted(date: .omitted, time: .shortened)). Ends \(sensor.expires.formatted(.dateTime.weekday(.wide).hour().minute()))."
+                content.body = L("Warming up until \(sensor.warmupEnds.formatted(date: .omitted, time: .shortened)). Ends \(sensor.expires.formatted(.dateTime.weekday(.wide).hour().minute())).")
             default:
-                content.body = "Ends \(sensor.expires.formatted(.dateTime.weekday(.wide).hour().minute()))."
+                content.body = L("Ends \(sensor.expires.formatted(.dateTime.weekday(.wide).hour().minute())).")
             }
             content.threadIdentifier = "sensor"
             // Buttons to note which arm it's on.
             content.categoryIdentifier = SensorSite.categoryId
             content.userInfo = [SensorSite.userInfoKey: sensor.activated.timeIntervalSince1970]
             try? await center.add(UNNotificationRequest(identifier: "sensor-new", content: content, trigger: nil))
-            Diagnostics.log(.info, "New sensor detected · reminders booked")
+            Diagnostics.log(.info, L("New sensor detected · reminders booked"))
         }
     }
 

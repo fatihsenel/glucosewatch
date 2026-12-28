@@ -72,12 +72,12 @@ enum MealReminder {
         let calendar = Calendar.current
         for (fire, meal) in upcoming(times: usualTimes(events, now: now), events: events, now: now) {
             let content = UNMutableNotificationContent()
-            content.title = "Meal time soon"
-            var body = "You usually eat around \(meal.formatted(date: .omitted, time: .shortened)). Check your glucose before eating"
+            content.title = L("Meal time soon")
+            var body = L("You usually eat around \(meal.formatted(date: .omitted, time: .shortened)). Check your glucose before eating")
             if let snapshot = ReadingCache.load(), !snapshot.isStale(at: now) {
-                body += " (last \(AppGroup.unit.format(snapshot.current.mgdl)) \(snapshot.current.trend.arrow))"
+                body += L(" (last \(AppGroup.unit.format(snapshot.current.mgdl)) \(snapshot.current.trend.arrow))")
             }
-            content.body = body + " and log the meal."
+            content.body = body + L(" and log the meal.")
             content.sound = .default
             content.threadIdentifier = "glucose"
             let components = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: fire)

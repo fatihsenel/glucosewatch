@@ -10,17 +10,17 @@ enum Badge: String, CaseIterable, Sendable, Identifiable {
 
     var title: String {
         switch self {
-        case .tracked7: return "First week"
-        case .perfectDay: return "Perfect day"
-        case .steadyDay: return "Steady day"
-        case .lowFree7: return "7 days, no low"
-        case .goodWeek: return "Week at 80%"
-        case .lowFree14: return "14 days, no low"
-        case .greatWeek: return "Week at 90%"
-        case .tracked30: return "30 days"
-        case .calmNight: return "Calm night"
-        case .calmNights3: return "3 calm nights"
-        case .lowFreeNights7: return "Week of nights"
+        case .tracked7: return L("First week")
+        case .perfectDay: return L("Perfect day")
+        case .steadyDay: return L("Steady day")
+        case .lowFree7: return L("7 days, no low")
+        case .goodWeek: return L("Week at 80%")
+        case .lowFree14: return L("14 days, no low")
+        case .greatWeek: return L("Week at 90%")
+        case .tracked30: return L("30 days")
+        case .calmNight: return L("Calm night")
+        case .calmNights3: return L("3 calm nights")
+        case .lowFreeNights7: return L("Week of nights")
         }
     }
 
@@ -30,42 +30,42 @@ enum Badge: String, CaseIterable, Sendable, Identifiable {
     /// What it takes, for the locked medal.
     var goal: String {
         switch self {
-        case .tracked7: return "7 days tracked"
-        case .perfectDay: return "A whole day in range"
-        case .steadyDay: return "A day with CV under 20%"
-        case .lowFree7: return "7 days without a low"
-        case .goodWeek: return "7 days at 80% in range"
-        case .lowFree14: return "14 days without a low"
-        case .greatWeek: return "7 days at 90% in range"
-        case .tracked30: return "30 days tracked"
-        case .calmNight: return "A whole night in range"
-        case .calmNights3: return "3 nights in range in a row"
-        case .lowFreeNights7: return "7 nights in a row without a low"
+        case .tracked7: return L("7 days tracked")
+        case .perfectDay: return L("A whole day in range")
+        case .steadyDay: return L("A day with CV under 20%")
+        case .lowFree7: return L("7 days without a low")
+        case .goodWeek: return L("7 days at 80% in range")
+        case .lowFree14: return L("14 days without a low")
+        case .greatWeek: return L("7 days at 90% in range")
+        case .tracked30: return L("30 days tracked")
+        case .calmNight: return L("A whole night in range")
+        case .calmNights3: return L("3 nights in range in a row")
+        case .lowFreeNights7: return L("7 nights in a row without a low")
         }
     }
 
     /// Why it's worth having, for the detail sheet.
     var about: String {
         switch self {
-        case .tracked7: return "A full week of readings: enough for patterns and averages to start meaning something."
-        case .perfectDay: return "Every reading of a whole day stayed inside your target range."
-        case .steadyDay: return "Glucose varied little all day. A CV under 20% is very stable; 36% is the usual limit."
-        case .lowFree7: return "A week without dropping below your low limit."
-        case .goodWeek: return "Seven days in a row with 80% or more of the time in range."
-        case .lowFree14: return "Two weeks without dropping below your low limit."
-        case .greatWeek: return "Seven days in a row with 90% or more of the time in range."
-        case .tracked30: return "A month of readings: enough for a solid A1c estimate and reliable patterns."
-        case .calmNight: return "The whole night stayed in range, judged on your sleep from Health or the night hours."
-        case .calmNights3: return "Three nights in a row that stayed in range all night."
-        case .lowFreeNights7: return "A week of nights without a low."
+        case .tracked7: return L("A full week of readings: enough for patterns and averages to start meaning something.")
+        case .perfectDay: return L("Every reading of a whole day stayed inside your target range.")
+        case .steadyDay: return L("Glucose varied little all day. A CV under 20% is very stable; 36% is the usual limit.")
+        case .lowFree7: return L("A week without dropping below your low limit.")
+        case .goodWeek: return L("Seven days in a row with 80% or more of the time in range.")
+        case .lowFree14: return L("Two weeks without dropping below your low limit.")
+        case .greatWeek: return L("Seven days in a row with 90% or more of the time in range.")
+        case .tracked30: return L("A month of readings: enough for a solid A1c estimate and reliable patterns.")
+        case .calmNight: return L("The whole night stayed in range, judged on your sleep from Health or the night hours.")
+        case .calmNights3: return L("Three nights in a row that stayed in range all night.")
+        case .lowFreeNights7: return L("A week of nights without a low.")
         }
     }
 
     var tierName: String {
         switch tier {
-        case .bronze: return "Bronze"
-        case .silver: return "Silver"
-        case .gold: return "Gold"
+        case .bronze: return L("Bronze")
+        case .silver: return L("Silver")
+        case .gold: return L("Gold")
         }
     }
 

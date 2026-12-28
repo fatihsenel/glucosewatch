@@ -27,10 +27,10 @@ enum HighHold {
 
     /// Why a held alert goes out after all.
     static func resumed(rate: Double?) -> String {
-        guard let rate else { return "Glucose is still above your target range." }
-        if rate <= fall { return "Still above your target range after 2 hours, though coming down." }
-        if rate >= climb { return "It was coming down, but is climbing again." }
-        return "It was coming down, but has levelled off above your target range."
+        guard let rate else { return L("Glucose is still above your target range.") }
+        if rate <= fall { return L("Still above your target range after 2 hours, though coming down.") }
+        if rate >= climb { return L("It was coming down, but is climbing again.") }
+        return L("It was coming down, but has levelled off above your target range.")
     }
 
     // MARK: Stored state

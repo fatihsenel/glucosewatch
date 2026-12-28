@@ -63,7 +63,7 @@ enum BackgroundRefresh {
             userInfo: identifier as NSString
         ) { error in
             if let error {
-                Diagnostics.log(.schedule, "Couldn't schedule background refresh: \(Diagnostics.describe(error))")
+                Diagnostics.log(.schedule, L("Couldn't schedule background refresh: \(Diagnostics.describe(error))"))
             } else {
                 Diagnostics.backgroundRequested(for: date)
             }
@@ -86,8 +86,8 @@ enum BackgroundRefresh {
                 WidgetCenter.shared.reloadAllTimelines()
             }
             outcome = snapshot.current.date != previous
-                ? "New reading \(AppGroup.unit.format(snapshot.current.mgdl)) from \(snapshot.current.date.formatted(date: .omitted, time: .shortened))"
-                : "No new reading"
+                ? L("New reading \(AppGroup.unit.format(snapshot.current.mgdl)) from \(snapshot.current.date.formatted(date: .omitted, time: .shortened))")
+                : L("No new reading")
             await importWorkouts()
             alertSent = await AlertManager.evaluate(snapshot) != nil
             await FollowAlert.check()
@@ -102,8 +102,8 @@ enum BackgroundRefresh {
             RangeGoal.record(history, low: snapshot.targetLow, high: snapshot.targetHigh)
         } catch {
             offline = error is URLError
-            outcome = "Failed: \(Diagnostics.describe(error))"
-            Diagnostics.log(.refreshError, "Background: \(Diagnostics.describe(error))")
+            outcome = L("Failed: \(Diagnostics.describe(error))")
+            Diagnostics.log(.refreshError, L("Background: \(Diagnostics.describe(error))"))
         }
         await StaleAlert.check(ReadingCache.load(), watchOffline: offline, alertSent: alertSent)
         await DailySummary.postIfDue()
@@ -124,7 +124,7 @@ enum BackgroundRefresh {
         let known = Set(events.map(\.id))
         events.append(contentsOf: workouts.filter { !known.contains($0.id) })
         EventStore.save(events)
-        Diagnostics.log(.info, "Imported \(workouts.count) workout\(workouts.count == 1 ? "" : "s") from Health")
+        Diagnostics.log(.info, plural(workouts.count, "Imported 1 workout from Health", "Imported \(workouts.count) workouts from Health"))
     }
 }
 

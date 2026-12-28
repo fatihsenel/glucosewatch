@@ -54,20 +54,20 @@ struct DiagnosticsView: View {
             && (fetches.lastFailure ?? .distantPast) > (fetches.lastSuccess ?? .distantPast)
         let (symbol, color, title, detail): (String, Color, String, String) = {
             if let problem {
-                return ("wifi.exclamationmark", .orange, problem.title, "LibreLinkUp isn't answering normally.")
+                return ("wifi.exclamationmark", .orange, problem.title, L("LibreLinkUp isn't answering normally."))
             }
             if failing {
-                return ("exclamationmark.triangle.fill", .orange, "Last fetch failed", fetches.lastFailureReason ?? "")
+                return ("exclamationmark.triangle.fill", .orange, L("Last fetch failed"), fetches.lastFailureReason ?? "")
             }
             if week.exits > 0 {
-                return ("exclamationmark.octagon.fill", .orange, "Closed \(week.exits)× this week",
-                        "It crashed or watchOS closed it while open. Details under App health.")
+                return ("exclamationmark.octagon.fill", .orange, L("Closed \(week.exits)× this week"),
+                        L("It crashed or watchOS closed it while open. Details under App health."))
             }
             if week.hangs > 0 {
-                return ("hourglass", .yellow, "Froze \(week.hangs)× this week", "Details under App health.")
+                return ("hourglass", .yellow, L("Froze \(week.hangs)× this week"), L("Details under App health."))
             }
-            return ("checkmark.seal.fill", GlucoseRange.inRange.color, "All good",
-                    timing.runs > 0 ? "Fetching normally, \(timing.runs) background checks in 24 h." : "Fetching normally.")
+            return ("checkmark.seal.fill", GlucoseRange.inRange.color, L("All good"),
+                    timing.runs > 0 ? L("Fetching normally, \(timing.runs) background checks in 24 h.") : L("Fetching normally."))
         }()
         return HStack(spacing: 10) {
             Image(systemName: symbol)
@@ -102,17 +102,17 @@ struct DiagnosticsView: View {
     // MARK: While open
 
     private func openCard(_ f: FetchRecord) -> some View {
-        Card(title: "While open · today", icon: "antenna.radiowaves.left.and.right", color: .blue) {
+        Card(title: L("While open · today"), icon: "antenna.radiowaves.left.and.right", color: .blue) {
             HStack(spacing: 4) {
-                Tile(value: "\(f.todayCount)", label: "FETCHES")
-                Tile(value: "\(f.todayFailures)", label: "FAILED",
+                Tile(value: "\(f.todayCount)", label: L("FETCHES"))
+                Tile(value: "\(f.todayFailures)", label: L("FAILED"),
                      tint: f.todayFailures > 0 ? GlucoseRange.high.color : .white)
-                Tile(value: f.lastLag.map { "\(Int($0.rounded()))s" } ?? "–", label: "BEHIND",
+                Tile(value: f.lastLag.map { L("\(Int($0.rounded()))s") } ?? "–", label: L("BEHIND"),
                      tint: (f.lastLag ?? 0) > 90 ? .orange : .white)
             }
             if store.ecoPolling {
                 Pill(icon: "leaf.fill",
-                     text: store.ecoActive ? "Eco: every 5 min while steady" : "Eco on: every minute while it moves",
+                     text: store.ecoActive ? L("Eco: every 5 min while steady") : L("Eco on: every minute while it moves"),
                      color: .green)
                 Pill(icon: "battery.100percent.bolt", text: ecoSavedText(f.todayEcoSaved ?? 0), color: .green)
             }
@@ -122,39 +122,39 @@ struct DiagnosticsView: View {
 
     /// Fetches eco checking skipped today, against what was made.
     private func ecoSavedText(_ saved: Int) -> String {
-        guard saved > 0 else { return "No fetches saved yet today" }
+        guard saved > 0 else { return L("No fetches saved yet today") }
         let made = fetches.todayCount
         let share = made + saved > 0 ? Int((Double(saved) / Double(made + saved) * 100).rounded()) : 0
-        return "Saved \(saved) fetch\(saved == 1 ? "" : "es") today (\(share)% fewer)"
+        return plural(saved, "Saved 1 fetch today (\(share)% fewer)", "Saved \(saved) fetches today (\(share)% fewer)")
     }
 
     private func openFooter(_ f: FetchRecord) -> String {
         var parts: [String] = []
         if let ok = f.lastSuccess {
-            var s = "Last fetch \(ok.formatted(date: .omitted, time: .standard))"
-            if let d = f.lastDuration { s += String(format: ", took %.1f s", d) }
+            var s = L("Last fetch \(ok.formatted(date: .omitted, time: .standard))")
+            if let d = f.lastDuration { s += LF(", took %.1f s", d) }
             parts.append(s)
         } else {
-            parts.append("No fetch yet")
+            parts.append(L("No fetch yet"))
         }
         if let failed = f.lastFailure, let why = f.lastFailureReason {
-            parts.append("Last failure \(failed.formatted(date: .omitted, time: .shortened)): \(why)")
+            parts.append(L("Last failure \(failed.formatted(date: .omitted, time: .shortened)): \(why)"))
         }
         if let state = ConnectionHealth.state, let next = ConnectionHealth.nextAttempt(state), next > .now {
-            parts.append("Waiting until \(next.formatted(date: .omitted, time: .shortened)) (\(state.problem.title.lowercased())) before asking again")
+            parts.append(L("Waiting until \(next.formatted(date: .omitted, time: .shortened)) (\(state.problem.title)) before asking again"))
         }
-        parts.append("Asks just after each new reading is due. Behind = how old the newest reading was when it arrived.")
+        parts.append(L("Asks just after each new reading is due. Behind = how old the newest reading was when it arrived."))
         return parts.joined(separator: " · ")
     }
 
     // MARK: Background
 
     private func backgroundCard(_ t: BackgroundTiming, now: Date) -> some View {
-        Card(title: "Background · 24 h", icon: "moon.zzz.fill", color: .indigo) {
+        Card(title: L("Background · 24 h"), icon: "moon.zzz.fill", color: .indigo) {
             HStack(spacing: 4) {
-                Tile(value: "\(t.runs)", label: "RUNS")
-                Tile(value: t.medianGap.map(minutes) ?? "–", label: "TYPICAL GAP")
-                Tile(value: t.longestGap.map(minutes) ?? "–", label: "LONGEST",
+                Tile(value: "\(t.runs)", label: L("RUNS"))
+                Tile(value: t.medianGap.map(minutes) ?? "–", label: L("TYPICAL GAP"))
+                Tile(value: t.longestGap.map(minutes) ?? "–", label: L("LONGEST"),
                      tint: (t.longestGap ?? 0) > 45 * 60 ? GlucoseRange.high.color : .white)
             }
             RunStrip(runs: entries.filter { $0.kind == .backgroundStart }.flatMap(runDates), now: now)
@@ -172,37 +172,37 @@ struct DiagnosticsView: View {
     private func backgroundFooter(_ t: BackgroundTiming) -> String {
         var parts: [String] = []
         if let last = t.lastRun {
-            parts.append("Last \(last.formatted(.relative(presentation: .named)))")
+            parts.append(L("Last run \(last.formatted(.relative(presentation: .named)))"))
         } else {
-            parts.append("No background checks yet. They start once the app has been closed for a while.")
+            parts.append(L("No background checks yet. They start once the app has been closed for a while."))
         }
         if t.unfinished > 0 {
-            parts.append("\(t.unfinished) stopped early by watchOS")
+            parts.append(L("\(t.unfinished) stopped early by watchOS"))
         }
-        parts.append("Asked for every \(Int(BackgroundRefresh.interval / 60)) min; watchOS decides the real timing.")
+        parts.append(L("Asked for every \(Int(BackgroundRefresh.interval / 60)) min; watchOS decides the real timing."))
         return parts.joined(separator: " · ")
     }
 
     // MARK: App health
 
     private func healthCard(_ s: HealthSummary) -> some View {
-        Card(title: "App health · 7 days", icon: "heart.text.square.fill", color: .pink) {
+        Card(title: L("App health · 7 days"), icon: "heart.text.square.fill", color: .pink) {
             HStack(spacing: 4) {
-                Tile(value: "\(s.exits)", label: "CLOSED", tint: s.exits > 0 ? .orange : .white)
-                Tile(value: "\(s.hangs)", label: "FREEZES", tint: s.hangs > 0 ? .yellow : .white)
+                Tile(value: "\(s.exits)", label: L("CLOSED"), tint: s.exits > 0 ? .orange : .white)
+                Tile(value: "\(s.hangs)", label: L("FREEZES"), tint: s.hangs > 0 ? .yellow : .white)
             }
             let recent = Array(health.suffix(5).reversed())
             if recent.isEmpty {
-                Footnote("No unexpected closes or freezes recorded.")
+                Footnote(L("No unexpected closes or freezes recorded."))
             } else {
                 VStack(spacing: 6) {
                     ForEach(recent) { e in
                         LogRow(symbol: e.symbol, color: healthColor(e.kind), message: e.title,
-                               detail: "\(when(e.date)) · build \(e.build)")
+                               detail: L("\(when(e.date)) · build \(e.build)"))
                     }
                 }
             }
-            Footnote("Noticed by the app itself and kept on the watch. Closed = it crashed or watchOS shut it while open.")
+            Footnote(L("Noticed by the app itself and kept on the watch. Closed = it crashed or watchOS shut it while open."))
         }
     }
 
@@ -225,15 +225,15 @@ struct DiagnosticsView: View {
                 .foregroundStyle(.white)
                 .frame(width: 20, height: 20)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color.gray.gradient))
-            Text("Log")
+            Text(String(localized: "Log (diagnostics)", defaultValue: "Log", bundle: Localized.bundle))
                 .scaledFont(size: 12, weight: .bold, design: .rounded)
         }
         .padding(.top, 4)
         if entries.isEmpty {
-            Footnote("Nothing logged yet. Background checks, errors and alert decisions show up here.")
+            Footnote(L("Nothing logged yet. Background checks, errors and alert decisions show up here."))
         } else {
             ForEach(order, id: \.self) { day in
-                Text(dayTitle(day, now: now).uppercased())
+                Text(dayTitle(day, now: now).uppercased(with: .current))
                     .scaledFont(size: 9, weight: .semibold)
                     .foregroundStyle(.secondary)
                     .padding(.top, 2)
@@ -259,8 +259,8 @@ struct DiagnosticsView: View {
 
     private func dayTitle(_ day: Date, now: Date) -> String {
         let cal = Calendar.current
-        if cal.isDate(day, inSameDayAs: now) { return "Today" }
-        if let y = cal.date(byAdding: .day, value: -1, to: now), cal.isDate(day, inSameDayAs: y) { return "Yesterday" }
+        if cal.isDate(day, inSameDayAs: now) { return L("Today") }
+        if let y = cal.date(byAdding: .day, value: -1, to: now), cal.isDate(day, inSameDayAs: y) { return L("Yesterday") }
         return day.formatted(.dateTime.weekday(.wide))
     }
 
@@ -278,7 +278,7 @@ struct DiagnosticsView: View {
 
     private func minutes(_ seconds: TimeInterval) -> String {
         let m = Int((seconds / 60).rounded())
-        return m < 60 ? "\(m) min" : String(format: "%.1f h", Double(m) / 60)
+        return m < 60 ? L("\(m) min") : LF("%.1f h", Double(m) / 60)
     }
 
     private func color(_ kind: DiagnosticEntry.Kind) -> Color {

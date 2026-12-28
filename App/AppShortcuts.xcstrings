@@ -1,0 +1,478 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "What's my glucose in ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "What's my glucose in ${applicationName}",
+              "Check my ${applicationName}",
+              "${applicationName} reading"
+            ]
+          }
+        },
+        "de": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Wie ist mein Zucker in ${applicationName}",
+              "Prüfe ${applicationName}",
+              "${applicationName} Wert"
+            ]
+          }
+        },
+        "fr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Quelle est ma glycémie dans ${applicationName}",
+              "Vérifie ${applicationName}",
+              "Mesure ${applicationName}"
+            ]
+          }
+        },
+        "es": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Cómo está mi glucosa en ${applicationName}",
+              "Consulta ${applicationName}",
+              "Lectura de ${applicationName}"
+            ]
+          }
+        },
+        "it": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Com'è il mio glucosio in ${applicationName}",
+              "Controlla ${applicationName}",
+              "Lettura di ${applicationName}"
+            ]
+          }
+        },
+        "tr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} uygulamasında glikozum kaç",
+              "${applicationName} kontrol et",
+              "${applicationName} ölçümü"
+            ]
+          }
+        }
+      }
+    },
+    "Treat low in ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Treat low in ${applicationName}",
+              "I treated a low in ${applicationName}"
+            ]
+          }
+        },
+        "de": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Unterzuckerung behandeln in ${applicationName}",
+              "Ich habe eine Unterzuckerung behandelt in ${applicationName}"
+            ]
+          }
+        },
+        "fr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Traiter une hypo dans ${applicationName}",
+              "J'ai traité une hypo dans ${applicationName}"
+            ]
+          }
+        },
+        "es": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Tratar una bajada en ${applicationName}",
+              "He tratado una bajada en ${applicationName}"
+            ]
+          }
+        },
+        "it": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Tratta ipoglicemia in ${applicationName}",
+              "Ho trattato un'ipoglicemia in ${applicationName}"
+            ]
+          }
+        },
+        "tr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} uygulamasında düşüğü tedavi et",
+              "${applicationName} uygulamasında düşüğü tedavi ettim"
+            ]
+          }
+        }
+      }
+    },
+    "Log carbs in ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Log carbs in ${applicationName}"
+            ]
+          }
+        },
+        "de": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Kohlenhydrate eintragen in ${applicationName}"
+            ]
+          }
+        },
+        "fr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Noter des glucides dans ${applicationName}"
+            ]
+          }
+        },
+        "es": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Registrar carbohidratos en ${applicationName}"
+            ]
+          }
+        },
+        "it": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Registra carboidrati in ${applicationName}"
+            ]
+          }
+        },
+        "tr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} uygulamasına karbonhidrat kaydet"
+            ]
+          }
+        }
+      }
+    },
+    "How was my night in ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "How was my night in ${applicationName}",
+              "${applicationName} last night"
+            ]
+          }
+        },
+        "de": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Wie war meine Nacht in ${applicationName}",
+              "${applicationName} letzte Nacht"
+            ]
+          }
+        },
+        "fr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Comment était ma nuit dans ${applicationName}",
+              "${applicationName} cette nuit"
+            ]
+          }
+        },
+        "es": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Cómo fue mi noche en ${applicationName}",
+              "${applicationName} anoche"
+            ]
+          }
+        },
+        "it": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Com'è andata la notte in ${applicationName}",
+              "${applicationName} la scorsa notte"
+            ]
+          }
+        },
+        "tr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} uygulamasında gecem nasıldı",
+              "${applicationName} dün gece"
+            ]
+          }
+        }
+      }
+    },
+    "How's my day in ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "How's my day in ${applicationName}",
+              "${applicationName} today"
+            ]
+          }
+        },
+        "de": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Wie läuft mein Tag in ${applicationName}",
+              "${applicationName} heute"
+            ]
+          }
+        },
+        "fr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Comment se passe ma journée dans ${applicationName}",
+              "${applicationName} aujourd'hui"
+            ]
+          }
+        },
+        "es": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Cómo va mi día en ${applicationName}",
+              "${applicationName} hoy"
+            ]
+          }
+        },
+        "it": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Come va la giornata in ${applicationName}",
+              "${applicationName} oggi"
+            ]
+          }
+        },
+        "tr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} uygulamasında günüm nasıl",
+              "${applicationName} bugün"
+            ]
+          }
+        }
+      }
+    },
+    "Can I drive in ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Can I drive in ${applicationName}",
+              "Drive check in ${applicationName}"
+            ]
+          }
+        },
+        "de": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Kann ich fahren in ${applicationName}",
+              "Fahrcheck in ${applicationName}"
+            ]
+          }
+        },
+        "fr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Puis-je conduire dans ${applicationName}",
+              "Vérifier avant de conduire dans ${applicationName}"
+            ]
+          }
+        },
+        "es": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Puedo conducir en ${applicationName}",
+              "Control antes de conducir en ${applicationName}"
+            ]
+          }
+        },
+        "it": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Posso guidare in ${applicationName}",
+              "Controllo prima di guidare in ${applicationName}"
+            ]
+          }
+        },
+        "tr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} uygulamasında araba kullanabilir miyim",
+              "${applicationName} sürüş kontrolü"
+            ]
+          }
+        }
+      }
+    },
+    "Bedtime check in ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Bedtime check in ${applicationName}",
+              "Will I go low tonight in ${applicationName}"
+            ]
+          }
+        },
+        "de": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Check vor dem Schlafen in ${applicationName}",
+              "Werde ich heute Nacht niedrig in ${applicationName}"
+            ]
+          }
+        },
+        "fr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Vérifier avant de dormir dans ${applicationName}",
+              "Vais-je faire une hypo cette nuit dans ${applicationName}"
+            ]
+          }
+        },
+        "es": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Control antes de dormir en ${applicationName}",
+              "Tendré una bajada esta noche en ${applicationName}"
+            ]
+          }
+        },
+        "it": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Controllo prima di dormire in ${applicationName}",
+              "Avrò un'ipoglicemia stanotte in ${applicationName}"
+            ]
+          }
+        },
+        "tr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} yatmadan önce kontrol",
+              "${applicationName} uygulamasında bu gece düşer miyim"
+            ]
+          }
+        }
+      }
+    },
+    "Log my A1c in ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Log my A1c in ${applicationName}",
+              "Add A1c result in ${applicationName}"
+            ]
+          }
+        },
+        "de": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "HbA1c eintragen in ${applicationName}",
+              "HbA1c-Ergebnis hinzufügen in ${applicationName}"
+            ]
+          }
+        },
+        "fr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Noter mon HbA1c dans ${applicationName}",
+              "Ajouter un résultat d'HbA1c dans ${applicationName}"
+            ]
+          }
+        },
+        "es": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Registrar mi HbA1c en ${applicationName}",
+              "Añadir un resultado de HbA1c en ${applicationName}"
+            ]
+          }
+        },
+        "it": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Registra la mia HbA1c in ${applicationName}",
+              "Aggiungi un risultato HbA1c in ${applicationName}"
+            ]
+          }
+        },
+        "tr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} uygulamasına HbA1c kaydet",
+              "${applicationName} uygulamasına HbA1c sonucu ekle"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

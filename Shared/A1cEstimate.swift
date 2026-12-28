@@ -84,11 +84,11 @@ struct A1cEstimate {
     var note: String {
         switch confidence {
         case .early:
-            return "Early guess from \(Int(daysOfData.rounded())) days. Needs 14+ days to mean much."
+            return L("Early guess from \(Int(daysOfData.rounded())) days. Needs 14+ days to mean much.")
         case .partial:
-            return "From \(Int(daysOfData.rounded())) days of data. Firms up as it nears 90 days."
+            return L("From \(Int(daysOfData.rounded())) days of data. Firms up as it nears 90 days.")
         case .good:
-            return "From 90 days, recent weeks weighted most, like a lab A1c."
+            return L("From 90 days, recent weeks weighted most, like a lab A1c.")
         }
     }
 }

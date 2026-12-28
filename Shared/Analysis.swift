@@ -322,7 +322,7 @@ struct DailyRings: Equatable {
 
     /// "15m", "1h 30m".
     static func minutesText(_ minutes: Int) -> String {
-        minutes < 60 ? "\(minutes)m" : minutes % 60 == 0 ? "\(minutes / 60)h" : "\(minutes / 60)h \(minutes % 60)m"
+        minutes < 60 ? L("\(minutes)m") : minutes % 60 == 0 ? L("\(minutes / 60)h") : L("\(minutes / 60)h \(minutes % 60)m")
     }
 
     /// Hours each ring has counted (15-minute slots).
@@ -462,9 +462,9 @@ enum Steadiness: Equatable {
 
     var label: String {
         switch self {
-        case .smooth: return "Smooth day"
-        case .someSwings: return "Some swings"
-        case .bumpy: return "Bumpy day"
+        case .smooth: return L("Smooth day")
+        case .someSwings: return L("Some swings")
+        case .bumpy: return L("Bumpy day")
         }
     }
 

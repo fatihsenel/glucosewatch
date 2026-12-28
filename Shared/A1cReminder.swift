@@ -37,8 +37,8 @@ enum A1cReminder {
             guard let base = calendar.date(byAdding: .day, value: after, to: day),
                   let date = calendar.date(bySettingHour: 18, minute: 0, second: 0, of: base) else { return nil }
             return Reminder(id: id, date: date,
-                            title: after == afterDays[0] ? "Got your A1c result?" : "A1c result still missing",
-                            body: "Add your \(dateText) lab so the estimate matches it.")
+                            title: after == afterDays[0] ? L("Got your A1c result?") : L("A1c result still missing"),
+                            body: L("Add your \(dateText) lab so the estimate matches it."))
         }
         .filter { $0.date > now }
     }

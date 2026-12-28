@@ -40,13 +40,13 @@ enum GlucoseAlert: String, CaseIterable {
     func title(_ snapshot: GlucoseSnapshot, unit: GlucoseUnit, minutes: Int? = nil) -> String {
         let value = "\(unit.format(snapshot.current.mgdl)) \(unit.label) \(snapshot.current.trend.arrow)"
         switch self {
-        case .urgentLow: return "Urgent low · \(value)"
-        case .low: return "Low · \(value)"
-        case .predictedLow: return "Low in ~\(minutes ?? 20) min · \(value)"
-        case .high: return "High · \(value)"
-        case .predictedHigh: return "High in ~\(minutes ?? 20) min · \(value)"
-        case .fallingFast: return "Falling fast · \(value)"
-        case .risingFast: return "Rising fast · \(value)"
+        case .urgentLow: return L("Urgent low · \(value)")
+        case .low: return L("Low · \(value)")
+        case .predictedLow: return L("Low in ~\(minutes ?? 20) min · \(value)")
+        case .high: return L("High · \(value)")
+        case .predictedHigh: return L("High in ~\(minutes ?? 20) min · \(value)")
+        case .fallingFast: return L("Falling fast · \(value)")
+        case .risingFast: return L("Rising fast · \(value)")
         }
     }
 
@@ -55,35 +55,37 @@ enum GlucoseAlert: String, CaseIterable {
     func body(rate: Double? = nil, unit: GlucoseUnit = .mgdl, afterExercise: Bool = false,
               missedMeal: LoggedEvent? = nil, nightLimit: Double? = nil, insulinOnBoard: Double? = nil) -> String {
         if self == .predictedLow, let insulinOnBoard {
-            return String(format: "Glucose is heading below your target with about %.1f U of insulin still active", insulinOnBoard)
-                + (afterExercise ? ", and after exercise." : ".")
+            return LF("Glucose is heading below your target with about %.1f U of insulin still active", insulinOnBoard)
+                + (afterExercise ? L(", and after exercise.") : ".")
         }
         if let nightLimit, self == .low || self == .high {
-            let base = "Glucose is \(self == .low ? "below" : "above") your night limit (\(unit.format(nightLimit)) \(unit.label))."
+            let base = self == .low ? L("Glucose is below your night limit (\(unit.format(nightLimit)) \(unit.label)).")
+                : L("Glucose is above your night limit (\(unit.format(nightLimit)) \(unit.label)).")
             return base + (self == .high ? (missedMeal.map { MissedInsulin.hint(for: $0) } ?? "") : "")
         }
         if self == .predictedLow, afterExercise {
-            return "Glucose is heading below your target, and exercise makes lows likelier for a few hours."
+            return L("Glucose is heading below your target, and exercise makes lows likelier for a few hours.")
         }
         let hint = missedMeal.map { MissedInsulin.hint(for: $0) } ?? ""
         if isRate, let rate {
             let perMinute = unit == .mgdl
-                ? String(format: "%.1f mg/dL", abs(rate))
-                : String(format: "%.2f mmol/L", unit.convert(abs(rate)))
-            return "Glucose is \(self == .fallingFast ? "dropping" : "rising") about \(perMinute) per minute." + hint
+                ? LF("%.1f mg/dL", abs(rate))
+                : LF("%.2f mmol/L", unit.convert(abs(rate)))
+            return (self == .fallingFast ? L("Glucose is dropping about \(perMinute) per minute.")
+                : L("Glucose is rising about \(perMinute) per minute.")) + hint
         }
         if !hint.isEmpty, self == .risingFast || self == .high || self == .predictedHigh {
-            return (self == .high ? "Glucose is above your target range."
-                    : self == .predictedHigh ? "Glucose will go above your target soon." : "Glucose is rising fast.") + hint
+            return (self == .high ? L("Glucose is above your target range.")
+                    : self == .predictedHigh ? L("Glucose will go above your target soon.") : L("Glucose is rising fast.")) + hint
         }
         switch self {
-        case .urgentLow: return "Glucose is below 55 mg/dL. Treat now and confirm with a meter."
-        case .low: return "Glucose is below your target range."
-        case .predictedLow: return "At the current rate glucose will drop below your target soon."
-        case .high: return "Glucose is above your target range."
-        case .predictedHigh: return "At the current rate glucose will go above your target soon."
-        case .fallingFast: return "Glucose is dropping fast."
-        case .risingFast: return "Glucose is rising fast."
+        case .urgentLow: return L("Glucose is below 55 mg/dL. Treat now and confirm with a meter.")
+        case .low: return L("Glucose is below your target range.")
+        case .predictedLow: return L("At the current rate glucose will drop below your target soon.")
+        case .high: return L("Glucose is above your target range.")
+        case .predictedHigh: return L("At the current rate glucose will go above your target soon.")
+        case .fallingFast: return L("Glucose is dropping fast.")
+        case .risingFast: return L("Glucose is rising fast.")
         }
     }
 
@@ -107,13 +109,13 @@ enum GlucoseAlert: String, CaseIterable {
 
     var name: String {
         switch self {
-        case .urgentLow: return "Urgent low"
-        case .low: return "Low"
-        case .predictedLow: return "Predicted low"
-        case .high: return "High"
-        case .predictedHigh: return "Predicted high"
-        case .fallingFast: return "Falling fast"
-        case .risingFast: return "Rising fast"
+        case .urgentLow: return L("Urgent low")
+        case .low: return L("Low")
+        case .predictedLow: return L("Predicted low")
+        case .high: return L("High")
+        case .predictedHigh: return L("Predicted high")
+        case .fallingFast: return L("Falling fast")
+        case .risingFast: return L("Rising fast")
         }
     }
 }
@@ -194,8 +196,9 @@ enum MissedInsulin {
     }
 
     static func hint(for meal: LoggedEvent) -> String {
-        let grams = meal.amount.map { "\(Int($0.rounded())) g " } ?? ""
-        return " No insulin logged for the \(grams)meal at \(meal.date.formatted(date: .omitted, time: .shortened))."
+        let time = meal.date.formatted(date: .omitted, time: .shortened)
+        guard let grams = meal.amount else { return L(" No insulin logged for the meal at \(time).") }
+        return L(" No insulin logged for the \(Int(grams.rounded())) g meal at \(time).")
     }
 }
 
@@ -375,11 +378,11 @@ enum AlertManager {
     static func registerCategories() {
         func category(_ id: String, minutes: [Int], treated: Bool = false) -> UNNotificationCategory {
             var actions = minutes.map {
-                UNNotificationAction(identifier: "snooze-\($0)", title: "Snooze \($0 < 60 ? "\($0) min" : "\($0 / 60) h")")
+                UNNotificationAction(identifier: "snooze-\($0)", title: $0 < 60 ? L("Snooze \($0) min") : L("Snooze \($0 / 60) h"))
             }
             if treated {
                 actions.insert(UNNotificationAction(identifier: treatedAction,
-                                                    title: "Treated · \(Int(UserSettings.treatmentCarbs)) g"), at: 0)
+                                                    title: L("Treated · \(Int(UserSettings.treatmentCarbs)) g")), at: 0)
             }
             return UNNotificationCategory(identifier: id, actions: actions, intentIdentifiers: [])
         }
@@ -475,24 +478,24 @@ enum AlertManager {
         let missedMeal = alert == .risingFast || alert == .high || alert == .predictedHigh
             ? MissedInsulin.meal(EventStore.load(), at: snapshot.current.date) : nil
         if let until = snoozedUntil(alert) {
-            Diagnostics.log(.alertSkipped, "\(alert.name) not sent: snoozed until \(until.formatted(date: .omitted, time: .shortened))")
+            Diagnostics.log(.alertSkipped, L("\(alert.name) not sent: snoozed until \(until.formatted(date: .omitted, time: .shortened))"))
             return nil
         }
         if UserSettings.isQuietTime(), !alert.allowedInQuietHours {
-            Diagnostics.log(.alertSkipped, "\(alert.name) not sent: quiet hours")
+            Diagnostics.log(.alertSkipped, L("\(alert.name) not sent: quiet hours"))
             return nil
         }
         if let until = AlertMute.until(), !alert.allowedInQuietHours {
-            Diagnostics.log(.alertSkipped, "\(alert.name) not sent: muted until \(until.formatted(date: .omitted, time: .shortened))")
+            Diagnostics.log(.alertSkipped, L("\(alert.name) not sent: muted until \(until.formatted(date: .omitted, time: .shortened))"))
             return nil
         }
         if FocusHold.isOn(), !alert.allowedInQuietHours {
-            Diagnostics.log(.alertSkipped, "\(alert.name) not sent: held by Focus")
+            Diagnostics.log(.alertSkipped, L("\(alert.name) not sent: held by Focus"))
             return nil
         }
         if let last = defaults.object(forKey: key(alert)) as? Date,
            Date.now.timeIntervalSince(last) < alert.cooldown {
-            Diagnostics.log(.alertSkipped, "\(alert.name) not sent: sent at \(last.formatted(date: .omitted, time: .shortened)), waiting \(Int(alert.cooldown / 60)) min")
+            Diagnostics.log(.alertSkipped, L("\(alert.name) not sent: sent at \(last.formatted(date: .omitted, time: .shortened)), waiting \(Int(alert.cooldown / 60)) min"))
             return nil
         }
         var resumed: String?
@@ -503,16 +506,16 @@ enum AlertManager {
                                lastSent: defaults.object(forKey: key(.high)) as? Date,
                                lastValue: HighHold.lastValue, now: .now) {
                 HighHold.startHolding()
-                Diagnostics.log(.alertSkipped, "\(alert.name) not sent: coming down")
+                Diagnostics.log(.alertSkipped, L("\(alert.name) not sent: coming down"))
                 return nil
             }
             if HighHold.isHolding { resumed = HighHold.resumed(rate: measured) }
             HighHold.sent(snapshot.current.mgdl)
         }
         defaults.set(Date.now, forKey: key(alert))
-        Diagnostics.log(.alert, "\(alert.name) sent · \(reading)" + (exercise && alert == .predictedLow ? " · after exercise" : "")
-                        + (risk.insulin != nil && alert == .predictedLow ? String(format: " · %.1f U active", risk.insulin!) : "")
-                        + (missedMeal != nil ? " · no insulin for meal" : ""))
+        Diagnostics.log(.alert, L("\(alert.name) sent · \(reading)") + (exercise && alert == .predictedLow ? L(" · after exercise") : "")
+                        + (risk.insulin != nil && alert == .predictedLow ? LF(" · %.1f U active", risk.insulin!) : "")
+                        + (missedMeal != nil ? L(" · no insulin for meal") : ""))
 
         let content = UNMutableNotificationContent()
         content.title = alert.title(snapshot, unit: AppGroup.unit, minutes: minutes)
@@ -601,9 +604,9 @@ enum StaleAlert {
     /// quiet while low is the case that matters most.
     static func title(minutes: Int, snapshot: GlucoseSnapshot) -> String {
         let mgdl = snapshot.current.mgdl
-        if mgdl < snapshot.targetLow { return "No data for \(minutes) min · last reading low" }
-        if mgdl > snapshot.targetHigh { return "No data for \(minutes) min · last reading high" }
-        return "No glucose data for \(minutes) min"
+        if mgdl < snapshot.targetLow { return L("No data for \(minutes) min · last reading low") }
+        if mgdl > snapshot.targetHigh { return L("No data for \(minutes) min · last reading high") }
+        return L("No glucose data for \(minutes) min")
     }
 
     /// `alertSent`: a low or high alert just went out for this reading.
@@ -618,14 +621,14 @@ enum StaleAlert {
             defaults.removeObject(forKey: sentKey)
             defaults.removeObject(forKey: repeatedKey)
             center.removeDeliveredNotifications(withIdentifiers: [notificationId])
-            Diagnostics.log(.alert, "Readings back after no-data alert")
+            Diagnostics.log(.alert, L("Readings back after no-data alert"))
             // The low or high alert itself says it better.
             if recovery != .backInRange && alertSent { return }
             let content = UNMutableNotificationContent()
             content.title = switch recovery {
-            case .backInRange: "Readings are back"
-            case .backLow: "Readings are back · still low"
-            case .backHigh: "Readings are back · still high"
+            case .backInRange: L("Readings are back")
+            case .backLow: L("Readings are back · still low")
+            case .backHigh: L("Readings are back · still high")
             }
             content.body = "\(unit.format(snapshot.current.mgdl)) \(unit.label) \(snapshot.current.trend.arrow)"
             if recovery == .backInRange { content.interruptionLevel = .passive } else {
@@ -642,20 +645,20 @@ enum StaleAlert {
                                           repeatedFor: defaults.object(forKey: repeatedKey) as? Double)
         guard first || again else { return }
         defaults.set(snapshot.current.date.timeIntervalSince1970, forKey: again ? repeatedKey : sentKey)
-        Diagnostics.log(.alert, (again ? "No-data alert repeated" : "No-data alert sent") + " · last reading \(snapshot.current.date.formatted(date: .omitted, time: .shortened))" + (watchOffline ? " · watch offline" : ""))
+        Diagnostics.log(.alert, (again ? L("No-data alert repeated") : L("No-data alert sent")) + L(" · last reading \(snapshot.current.date.formatted(date: .omitted, time: .shortened))") + (watchOffline ? L(" · watch offline") : ""))
 
         let minutes = Int(now.timeIntervalSince(snapshot.current.date) / 60)
-        let last = "Last: \(unit.format(snapshot.current.mgdl)) \(unit.label) at \(snapshot.current.date.formatted(date: .omitted, time: .shortened))."
+        let last = L("Last: \(unit.format(snapshot.current.mgdl)) \(unit.label) at \(snapshot.current.date.formatted(date: .omitted, time: .shortened)).")
         let content = UNMutableNotificationContent()
         content.title = title(minutes: minutes, snapshot: snapshot)
         if again {
-            content.body = "Still no readings since a low. Check with a fingerstick if you can. \(last)"
+            content.body = L("Still no readings since a low. Check with a fingerstick if you can. \(last)")
         } else if let problem = ConnectionHealth.problem, problem != .network {
             content.body = "\(problem.title). \(problem.message) \(last)"
         } else {
             content.body = watchOffline
-                ? "The watch can't reach LibreLinkUp. \(last)"
-                : "The sensor or phone stopped sending readings. \(last)"
+                ? L("The watch can't reach LibreLinkUp. \(last)")
+                : L("The sensor or phone stopped sending readings. \(last)")
         }
         content.sound = .default
         // A gap is when a low can go unseen: through a Focus too.

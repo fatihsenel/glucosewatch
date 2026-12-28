@@ -22,7 +22,7 @@ struct PatternsCard: View {
                         .foregroundStyle(.secondary)
                 }
                 if days < Patterns.minimumDays {
-                    Text("Patterns need \(Patterns.minimumDays) days of readings; \(days == 1 ? "there is 1" : "there are \(days)") so far.")
+                    Text("Patterns need \(Patterns.minimumDays) days of readings; there are \(days) so far.")
                         .scaledFont(size: 10)
                         .foregroundStyle(.secondary)
                 } else if findings.isEmpty {
@@ -80,7 +80,7 @@ struct ExerciseInsightView: View {
                 .padding(.horizontal, 4)
             }
         }
-        .pageTitle("Exercise", icon: "figure.run", color: .mint, back: true)
+        .pageTitle(L("Exercise"), icon: "figure.run", color: .mint, back: true)
         .pageBackground(Color.mint.opacity(0.5), for: .navigation)
     }
 }

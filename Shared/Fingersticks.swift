@@ -67,11 +67,11 @@ struct SensorAccuracy: Equatable {
     func verdict(unit: GlucoseUnit) -> String {
         let amount = "\(unit.format(abs(bias))) \(unit.label)"
         switch leaning {
-        case 1: return "Reads about \(amount) high against your meter."
-        case -1: return "Reads about \(amount) low against your meter."
+        case 1: return L("Reads about \(amount) high against your meter.")
+        case -1: return L("Reads about \(amount) low against your meter.")
         default:
-            if used == 1 { return "One check: \(abs(bias) < 1 ? "spot on" : "\(amount) \(bias > 0 ? "high" : "low")")." }
-            return "Close to your meter."
+            if used == 1 { return abs(bias) < 1 ? L("One check: spot on.") : bias > 0 ? L("One check: \(amount) high.") : L("One check: \(amount) low.") }
+            return L("Close to your meter.")
         }
     }
 }

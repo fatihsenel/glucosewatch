@@ -9,18 +9,18 @@ enum RelevantMoment: String, CaseIterable, Sendable {
 
     var title: String {
         switch self {
-        case .workout: return "Workout"
-        case .wakeup: return "Morning check"
-        case .low: return "Low"
-        case .predictedLow: return "Heading low"
-        case .high: return "High"
-        case .fastChange: return "Changing fast"
-        case .treatment: return "Recheck"
-        case .meal: return "After meal"
-        case .backInRange: return "Back in range"
-        case .closeWatch: return "Watching closely"
-        case .sensor: return "Sensor"
-        case .bedtime: return "Bedtime check"
+        case .workout: return L("Workout")
+        case .wakeup: return L("Morning check")
+        case .low: return L("Low")
+        case .predictedLow: return L("Heading low")
+        case .high: return L("High")
+        case .fastChange: return L("Changing fast")
+        case .treatment: return L("Recheck")
+        case .meal: return L("After meal")
+        case .backInRange: return L("Back in range")
+        case .closeWatch: return L("Watching closely")
+        case .sensor: return L("Sensor")
+        case .bedtime: return L("Bedtime check")
         }
     }
 

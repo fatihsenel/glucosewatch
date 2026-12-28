@@ -79,7 +79,7 @@ struct RootView: View {
                 } else if let kind = Self.alertDemo {
                     // ALERT_DEMO=urgentLow|low|high|… (debug builds): the alert long look, for screenshots.
                     ScrollView {
-                        AlertChartView(title: "", message: "Sample alert text for the screenshot.",
+                        AlertChartView(title: "", message: L("Sample alert text for the screenshot."),
                                        snapshot: store.snapshot, history: store.timeline, unit: store.unit,
                                        kind: GlucoseAlert(rawValue: kind))
                     }
@@ -160,7 +160,7 @@ struct SignInView: View {
 
     private var error: String? {
         if RootView.signInDemo == "error" {
-            return "Wrong email or password. Use the follower account you invited in the Libre app."
+            return L("Wrong email or password. Use the follower account you invited in the Libre app.")
         }
         return store.errorMessage
     }
@@ -273,11 +273,11 @@ struct SignInView: View {
                 Text("How to connect")
                     .scaledFont(size: 16, weight: .bold, design: .rounded)
                 step(1, "sensor.tag.radiowaves.forward.fill", .teal,
-                     "Your sensor sends readings to the Libre app on your phone.")
+                     L("Your sensor sends readings to the Libre app on your phone."))
                 step(2, "person.2.fill", .blue,
-                     "In the Libre app, invite a follower by email. Accept the invite in LibreLinkUp.")
+                     L("In the Libre app, invite a follower by email. Accept the invite in LibreLinkUp."))
                 step(3, "applewatch", green,
-                     "Sign in here with that follower account.")
+                     L("Sign in here with that follower account."))
                 Text("After that you don't need the LibreLinkUp app: the watch gets readings from LibreLinkUp itself. Keep the Libre app running on the phone.")
                     .scaledFont(size: 11, weight: .medium, design: .rounded)
                     .foregroundStyle(.secondary)
@@ -370,15 +370,15 @@ struct SettingsView: View {
                 }
                 // Everything else on its own page, so this one stays short.
                 VStack(spacing: 2) {
-                    menuRow("textformat.size", .pink, "Display", value: store.unit.label) { displayPage }
-                    menuRow("bell.badge.fill", .red, "Alerts", value: store.alertsEnabled ? "On" : "Off") { alertsPage }
-                    menuRow("target", .green, "Range & goal",
+                    menuRow("textformat.size", .pink, L("Display"), value: store.unit.label) { displayPage }
+                    menuRow("bell.badge.fill", .red, L("Alerts"), value: store.alertsEnabled ? L("On") : L("Off")) { alertsPage }
+                    menuRow("target", .green, L("Range & goal"),
                             value: "\(store.unit.format(store.snapshot?.targetLow ?? 70))–\(store.unit.format(store.snapshot?.targetHigh ?? 180))") { rangePage }
-                    menuRow("cross.case.fill", .orange, "Treatment & meals", value: "\(Int(store.treatmentCarbs)) g") { treatmentPage }
-                    menuRow("moon.stars.fill", .indigo, "Summaries", value: nil) { summariesPage }
-                    menuRow("sensor.fill", .yellow, "Sensor", value: nil) { sensorPage }
-                    menuRow("heart.fill", .pink, "Health & battery", value: nil) { healthPage }
-                    menuRow("stethoscope", .gray, "Diagnostics", value: nil) { DiagnosticsView() }
+                    menuRow("cross.case.fill", .orange, L("Treatment & meals"), value: "\(Int(store.treatmentCarbs)) g") { treatmentPage }
+                    menuRow("moon.stars.fill", .indigo, L("Summaries"), value: nil) { summariesPage }
+                    menuRow("sensor.fill", .yellow, L("Sensor"), value: nil) { sensorPage }
+                    menuRow("heart.fill", .pink, L("Health & battery"), value: nil) { healthPage }
+                    menuRow("stethoscope", .gray, L("Diagnostics"), value: nil) { DiagnosticsView() }
                 }
                 .padding(6)
                 .cardSurface(cornerRadius: 14, opacity: 0.08)
@@ -405,7 +405,7 @@ struct SettingsView: View {
             }
             .padding(.horizontal, 4)
         }
-        .pageTitle("Settings", icon: "gearshape.fill", color: .white, back: true)
+        .pageTitle(L("Settings"), icon: "gearshape.fill", color: .white, back: true)
         .containerBackground(for: .navigation) { AppBackground() }
         .confirmationDialog("Sign out?", isPresented: $confirmSignOut) {
             Button("Sign Out", role: .destructive) {
@@ -417,9 +417,9 @@ struct SettingsView: View {
 
 
     private var displayPage: some View {
-        SettingsDetail(title: "Display", icon: "textformat.size", color: .pink) {
+        SettingsDetail(title: L("Display"), icon: "textformat.size", color: .pink) {
             SettingsCard(title: "") {
-                SettingsLabel(icon: "drop.fill", color: .pink, title: "Units")
+                SettingsLabel(icon: "drop.fill", color: .pink, title: L("Units"))
                 HStack(spacing: 4) {
                     ForEach(GlucoseUnit.allCases, id: \.self) { u in
                         let on = store.unit == u
@@ -436,7 +436,7 @@ struct SettingsView: View {
                 // Live: follows the colour and dial picked below.
                 ThemePreview(style: store.dialStyle, theme: store.theme, unit: store.unit,
                              low: store.snapshot?.targetLow ?? 70, high: store.snapshot?.targetHigh ?? 180)
-                SettingsLabel(icon: "paintpalette.fill", color: .purple, title: "Colours")
+                SettingsLabel(icon: "paintpalette.fill", color: .purple, title: L("Colours"))
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 4) {
                     ForEach(ColorTheme.allCases, id: \.self) { theme in
                         ThemeChip(theme: theme, selected: store.theme == theme) {
@@ -444,7 +444,7 @@ struct SettingsView: View {
                         }
                     }
                 }
-                SettingsLabel(icon: "gauge.with.dots.needle.67percent", color: .blue, title: "Dial")
+                SettingsLabel(icon: "gauge.with.dots.needle.67percent", color: .blue, title: L("Dial"))
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 4) {
                     ForEach(DialStyle.allCases, id: \.self) { style in
                         let on = store.dialStyle == style
@@ -459,27 +459,27 @@ struct SettingsView: View {
                     }
                 }
                 Toggle(isOn: $patterns) {
-                    SettingsLabel(icon: "circle.grid.cross.fill", color: .gray, title: "Low/high patterns")
+                    SettingsLabel(icon: "circle.grid.cross.fill", color: .gray, title: L("Low/high patterns"))
                 }
-                SettingsNote("Stripes on lows and dots on highs in charts and grids, so you can tell them apart without colour.")
+                SettingsNote(L("Stripes on lows and dots on highs in charts and grids, so you can tell them apart without colour."))
                 Toggle(isOn: $store.nightLook) {
-                    SettingsLabel(icon: "moon.fill", color: .red, title: "Night look")
+                    SettingsLabel(icon: "moon.fill", color: .red, title: L("Night look"))
                 }
-                SettingsNote("Dim red pages from \(String(format: "%02d:00", NightSummary.hours.start)) to \(String(format: "%02d:00", NightSummary.hours.end)), easier on the eyes in the dark.")
+                SettingsNote(L("Dim red pages from \(String(format: "%02d:00", NightSummary.hours.start)) to \(String(format: "%02d:00", NightSummary.hours.end)), easier on the eyes in the dark."))
                 if store.nightLook {
                     Toggle(isOn: $store.nightRed) {
-                        SettingsLabel(icon: "eye.fill", color: .red, title: "Red only")
+                        SettingsLabel(icon: "eye.fill", color: .red, title: L("Red only"))
                     }
-                    SettingsNote("Everything turns dim red at night, so the screen doesn't spoil your night vision. Range colours go too: read LOW or HIGH next to your name.")
+                    SettingsNote(L("Everything turns dim red at night, so the screen doesn't spoil your night vision. Range colours go too: read LOW or HIGH next to your name."))
                 }
             }
         }
     }
 
     private var alertsPage: some View {
-        SettingsDetail(title: "Alerts", icon: "bell.badge.fill", color: .red) {
+        SettingsDetail(title: L("Alerts"), icon: "bell.badge.fill", color: .red) {
             NavigationLink(destination: AlertReviewView()) {
-                SettingsRow(icon: "chart.bar.doc.horizontal.fill", color: .red, title: "Last 7 days") {
+                SettingsRow(icon: "chart.bar.doc.horizontal.fill", color: .red, title: L("Last 7 days")) {
                     Image(systemName: "chevron.right").scaledFont(size: 11, weight: .bold).foregroundStyle(.secondary)
                 }
                 .padding(10)
@@ -488,98 +488,98 @@ struct SettingsView: View {
             .buttonStyle(.plain)
             SettingsCard(title: "") {
                 Toggle(isOn: $store.alertsEnabled.animation(.snappy)) {
-                    SettingsLabel(icon: "bell.badge.fill", color: .red, title: "Low alerts")
+                    SettingsLabel(icon: "bell.badge.fill", color: .red, title: L("Low alerts"))
                 }
                 if store.alertsEnabled {
                     Toggle(isOn: $store.highAlertsEnabled.animation(.snappy)) {
-                        SettingsLabel(icon: "arrow.up.circle.fill", color: .yellow, title: "High alerts")
+                        SettingsLabel(icon: "arrow.up.circle.fill", color: .yellow, title: L("High alerts"))
                     }
                     if store.highAlertsEnabled {
                         Toggle(isOn: $store.holdFallingHighs) {
-                            SettingsLabel(icon: "arrow.down.right.circle.fill", color: .yellow, title: "Quiet while falling")
+                            SettingsLabel(icon: "arrow.down.right.circle.fill", color: .yellow, title: L("Quiet while falling"))
                         }
-                        SettingsNote("After the first high alert, repeats wait while glucose is coming down. They return if it levels off or climbs, and after \(Int(HighHold.maximum / 3600)) h either way. Off: a high repeats every 30 min.")
+                        SettingsNote(L("After the first high alert, repeats wait while glucose is coming down. They return if it levels off or climbs, and after \(Int(HighHold.maximum / 3600)) h either way. Off: a high repeats every 30 min."))
                         Toggle(isOn: $store.predictedHighAlertsEnabled) {
-                            SettingsLabel(icon: "arrow.up.right.circle.fill", color: .yellow, title: "High soon")
+                            SettingsLabel(icon: "arrow.up.right.circle.fill", color: .yellow, title: L("High soon"))
                         }
                     }
                     if store.followed.count > 1 {
                         Toggle(isOn: $store.othersAlertsEnabled) {
-                            SettingsLabel(icon: "person.2.fill", color: .teal, title: "Others' lows")
+                            SettingsLabel(icon: "person.2.fill", color: .teal, title: L("Others' lows"))
                         }
-                        SettingsNote("Lows for the others you follow. Uses each person's own target; tap an alert to show them, and snoozing quiets only that person. Turn one person off in the Following list.")
+                        SettingsNote(L("Lows for the others you follow. Uses each person's own target; tap an alert to show them, and snoozing quiets only that person. Turn one person off in the Following list."))
                     }
                     Toggle(isOn: $store.rateAlertsEnabled.animation(.snappy)) {
-                        SettingsLabel(icon: "bolt.fill", color: .orange, title: "Fast change")
+                        SettingsLabel(icon: "bolt.fill", color: .orange, title: L("Fast change"))
                     }
                     if store.rateAlertsEnabled {
                         Toggle(isOn: $store.risingAlertsEnabled) {
-                            SettingsLabel(icon: "arrow.up.right", color: .orange, title: "Rises too")
+                            SettingsLabel(icon: "arrow.up.right", color: .orange, title: L("Rises too"))
                         }
-                        ValueStepper(label: "Over", value: $store.rateThreshold, range: 1.5...3, step: 0.5,
+                        ValueStepper(label: L("Over"), value: $store.rateThreshold, range: 1.5...3, step: 0.5,
                                      color: .orange) { rate in
                             store.unit == .mgdl
-                                ? String(format: "%.1f/min", rate)
-                                : String(format: "%.2f/min", store.unit.convert(rate))
+                                ? LF("%.1f/min", rate)
+                                : LF("%.2f/min", store.unit.convert(rate))
                         }
                     }
                     Toggle(isOn: $store.predictiveAlertsEnabled.animation(.snappy)) {
-                        SettingsLabel(icon: "arrow.down.right.circle.fill", color: .pink, title: "Low soon")
+                        SettingsLabel(icon: "arrow.down.right.circle.fill", color: .pink, title: L("Low soon"))
                     }
                     if store.predictiveAlertsEnabled {
                         Toggle(isOn: $store.exerciseAware) {
-                            SettingsLabel(icon: "figure.run", color: .mint, title: "After exercise")
+                            SettingsLabel(icon: "figure.run", color: .mint, title: L("After exercise"))
                         }
                         Toggle(isOn: $store.insulinAware) {
-                            SettingsLabel(icon: "syringe.fill", color: .blue, title: "Active insulin")
+                            SettingsLabel(icon: "syringe.fill", color: .blue, title: L("Active insulin"))
                         }
-                        SettingsNote("With \(Int(InsulinEffect.minimumOnBoard)) U or more of logged insulin still active (over \(String(format: "%g", store.insulinHours)) h), Low soon reacts the same way as after exercise.")
+                        SettingsNote(L("With \(Int(InsulinEffect.minimumOnBoard)) U or more of logged insulin still active (over \(String(format: "%g", locale: .current, store.insulinHours)) h), Low soon reacts the same way as after exercise."))
                         SettingsNote(store.healthWorkouts
-                             ? "During exercise and for \(Int(ExerciseEffect.afterHours)) h after, Low soon warns up to 30 min ahead and reacts to gentler falls. Uses exercise you log and workouts from Health."
-                             : "During exercise and for \(Int(ExerciseEffect.afterHours)) h after, Low soon warns up to 30 min ahead and reacts to gentler falls. Uses exercise you log; turn on Import workouts under Apple Health to include watch workouts.")
+                             ? L("During exercise and for \(Int(ExerciseEffect.afterHours)) h after, Low soon warns up to 30 min ahead and reacts to gentler falls. Uses exercise you log and workouts from Health.")
+                             : L("During exercise and for \(Int(ExerciseEffect.afterHours)) h after, Low soon warns up to 30 min ahead and reacts to gentler falls. Uses exercise you log; turn on Import workouts under Apple Health to include watch workouts."))
                     }
                     Toggle(isOn: $store.repeatLowEnabled) {
-                        SettingsLabel(icon: "repeat.circle.fill", color: .pink, title: "Repeat lows")
+                        SettingsLabel(icon: "repeat.circle.fill", color: .pink, title: L("Repeat lows"))
                     }
-                    SettingsNote("A heads-up \(Int(RepeatLow.lead / 60)) min before a time you've gone low on \(RepeatLow.minimumDays) or more of the last \(RepeatLow.days) days. For lows in the night it comes before your night starts. It stops once the lows do.")
+                    SettingsNote(L("A heads-up \(Int(RepeatLow.lead / 60)) min before a time you've gone low on \(RepeatLow.minimumDays) or more of the last \(RepeatLow.days) days. For lows in the night it comes before your night starts. It stops once the lows do."))
                     Toggle(isOn: $store.nightLimitsEnabled.animation(.snappy)) {
-                        SettingsLabel(icon: "moon.fill", color: .indigo, title: "Night limits")
+                        SettingsLabel(icon: "moon.fill", color: .indigo, title: L("Night limits"))
                     }
                     if store.nightLimitsEnabled {
-                        RangeStepper(label: "Low", color: GlucoseRange.low.color,
+                        RangeStepper(label: L("Low"), color: GlucoseRange.low.color,
                                      value: $store.nightLow, bounds: 60...(store.nightHigh - 20), unit: store.unit)
-                        RangeStepper(label: "High", color: GlucoseRange.high.color,
+                        RangeStepper(label: L("High"), color: GlucoseRange.high.color,
                                      value: $store.nightHigh, bounds: (store.nightLow + 20)...350, unit: store.unit)
-                        SettingsNote("From \(String(format: "%02d:00", NightSummary.hours.start)) to \(String(format: "%02d:00", NightSummary.hours.end))\(store.quietHoursEnabled ? " (your quiet hours)" : ""), low and high alerts use these instead of your target range. Urgent low stays at \(store.unit.format(AlertManager.urgentLowMgdl)). Stats still use the target range.")
+                        SettingsNote(L("From \(String(format: "%02d:00", NightSummary.hours.start)) to \(String(format: "%02d:00", NightSummary.hours.end))\(store.quietHoursEnabled ? L(" (your quiet hours)") : ""), low and high alerts use these instead of your target range. Urgent low stays at \(store.unit.format(AlertManager.urgentLowMgdl)). Stats still use the target range."))
                     }
                     Toggle(isOn: $store.staleAlertEnabled) {
-                        SettingsLabel(icon: "antenna.radiowaves.left.and.right.slash", color: .gray, title: "No data")
+                        SettingsLabel(icon: "antenna.radiowaves.left.and.right.slash", color: .gray, title: L("No data"))
                     }
-                    SettingsNote("Urgent low (<\(store.unit.format(AlertManager.urgentLowMgdl))) can only be snoozed 15 min. Low soon warns ~20 min ahead; High soon (off by default) does the same for highs, outside quiet hours. Fast change compares the last 15 min of readings with this rate (\(store.unit.label) per minute); with too few readings it follows the sensor's fast arrows. If you log insulin, rising and high alerts mention a meal from the last 2 h with no insulin logged. No data alerts once after \(Int(StaleAlert.after / 60)) min without a reading.")
+                    SettingsNote(L("Urgent low (<\(store.unit.format(AlertManager.urgentLowMgdl))) can only be snoozed 15 min. Low soon warns ~20 min ahead; High soon (off by default) does the same for highs, outside quiet hours. Fast change compares the last 15 min of readings with this rate (\(store.unit.label) per minute); with too few readings it follows the sensor's fast arrows. If you log insulin, rising and high alerts mention a meal from the last 2 h with no insulin logged. No data alerts once after \(Int(StaleAlert.after / 60)) min without a reading."))
                     Toggle(isOn: $store.distinctHaptics) {
-                        SettingsLabel(icon: "hand.tap.fill", color: .purple, title: "Distinct haptics")
+                        SettingsLabel(icon: "hand.tap.fill", color: .purple, title: L("Distinct haptics"))
                     }
                     if store.distinctHaptics {
                         NavigationLink(destination: HapticPatternsView()) {
-                            SettingsLabel(icon: "waveform.path", color: .purple, title: "Feel the patterns")
+                            SettingsLabel(icon: "waveform.path", color: .purple, title: L("Feel the patterns"))
                         }
                     }
-                    SettingsNote("Each alert taps differently while the app is open, and getting back in range has its own happy tap. Alerts that arrive in the background use the standard watch haptic.")
+                    SettingsNote(L("Each alert taps differently while the app is open, and getting back in range has its own happy tap. Alerts that arrive in the background use the standard watch haptic."))
                 }
             }
 
             if store.alertsEnabled {
-                                SettingsCard(title: "Quiet hours") {
+                                SettingsCard(title: L("Quiet hours")) {
                                     Toggle(isOn: $store.quietHoursEnabled.animation(.snappy)) {
-                                        SettingsLabel(icon: "moon.fill", color: .indigo, title: "Quiet hours")
+                                        SettingsLabel(icon: "moon.fill", color: .indigo, title: L("Quiet hours"))
                                     }
                                     if store.quietHoursEnabled {
-                                        HourStepper(label: "From", hour: $store.quietStart, color: .indigo)
-                                        HourStepper(label: "To", hour: $store.quietEnd, color: .indigo)
+                                        HourStepper(label: L("From"), hour: $store.quietStart, color: .indigo)
+                                        HourStepper(label: L("To"), hour: $store.quietEnd, color: .indigo)
                                     }
-                                    SettingsNote("Only lows, fast falls and no-data alerts sound during quiet hours. Close watch (on the main Settings page) checks every 2 min for up to 1 hour, even with the screen off, and uses more battery.")
+                                    SettingsNote(L("Only lows, fast falls and no-data alerts sound during quiet hours. Close watch (on the main Settings page) checks every 2 min for up to 1 hour, even with the screen off, and uses more battery."))
                                 }
-                                SettingsCard(title: "Focus and mute") {
+                                SettingsCard(title: L("Focus and mute")) {
                                     FocusMuteRows()
                                 }
             }
@@ -587,10 +587,10 @@ struct SettingsView: View {
     }
 
     private var rangePage: some View {
-        SettingsDetail(title: "Range", icon: "target", color: .green) {
-            SettingsCard(title: "Target range") {
+        SettingsDetail(title: L("Range"), icon: "target", color: .green) {
+            SettingsCard(title: L("Target range")) {
                 Toggle(isOn: $store.customRangeEnabled.animation(.snappy)) {
-                    SettingsLabel(icon: "scope", color: .green, title: "Custom range")
+                    SettingsLabel(icon: "scope", color: .green, title: L("Custom range"))
                 }
                 if let snapshot = store.snapshot {
                     RangePreviewCard(history: store.history,
@@ -599,91 +599,91 @@ struct SettingsView: View {
                                      unit: store.unit)
                 }
                 if store.customRangeEnabled {
-                    RangeStepper(label: "Low", color: GlucoseRange.low.color,
+                    RangeStepper(label: L("Low"), color: GlucoseRange.low.color,
                                  value: $store.customLow, bounds: 55...(store.customHigh - 20), unit: store.unit)
-                    RangeStepper(label: "High", color: GlucoseRange.high.color,
+                    RangeStepper(label: L("High"), color: GlucoseRange.high.color,
                                  value: $store.customHigh, bounds: (store.customLow + 20)...350, unit: store.unit)
                 } else if let snapshot = store.snapshot {
-                    SettingsNote("Using account range \(store.unit.format(snapshot.accountTargetLow ?? snapshot.targetLow))–\(store.unit.format(snapshot.accountTargetHigh ?? snapshot.targetHigh)) \(store.unit.label)")
+                    SettingsNote(L("Using account range \(store.unit.format(snapshot.accountTargetLow ?? snapshot.targetLow))–\(store.unit.format(snapshot.accountTargetHigh ?? snapshot.targetHigh)) \(store.unit.label)"))
                 }
             }
 
-            SettingsCard(title: "Goal") {
-                ValueStepper(label: "Daily", value: Binding(get: { Double(store.rangeGoal) },
+            SettingsCard(title: L("Goal")) {
+                ValueStepper(label: L("Daily"), value: Binding(get: { Double(store.rangeGoal) },
                                                              set: { store.rangeGoal = Int($0) }),
-                             range: 50...95, step: 5, color: GlucoseRange.inRange.color) { "\(Int($0))%" }
-                SettingsNote("Time in range to aim for each day. The streak counts days that met it; days with under 12 h of data are skipped.")
+                             range: 50...95, step: 5, color: GlucoseRange.inRange.color) { L("\(Int($0))%") }
+                SettingsNote(L("Time in range to aim for each day. The streak counts days that met it; days with under 12 h of data are skipped."))
             }
         }
     }
 
     private var treatmentPage: some View {
-        SettingsDetail(title: "Treatment", icon: "cross.case.fill", color: .orange) {
-            SettingsCard(title: "Low treatment") {
-                ValueStepper(label: "Fast carbs", value: $store.treatmentCarbs, range: 5...30, step: 5,
+        SettingsDetail(title: L("Treatment"), icon: "cross.case.fill", color: .orange) {
+            SettingsCard(title: L("Low treatment")) {
+                ValueStepper(label: L("Fast carbs"), value: $store.treatmentCarbs, range: 5...30, step: 5,
                              color: GlucoseRange.low.color) { "\(Int($0)) g" }
-                ValueStepper(label: "Recheck", value: Binding(get: { Double(store.recheckMinutes) },
+                ValueStepper(label: L("Recheck"), value: Binding(get: { Double(store.recheckMinutes) },
                                                                 set: { store.recheckMinutes = Int($0) }),
-                             range: 10...20, step: 5, color: GlucoseRange.low.color) { "\(Int($0)) min" }
-                SettingsNote("While low, \"Treated\" on the main page or on a low alert logs the carbs, quiets low alerts until the recheck (never urgent low) and reminds you to recheck. Tap the countdown to undo.")
+                             range: 10...20, step: 5, color: GlucoseRange.low.color) { L("\(Int($0)) min") }
+                SettingsNote(L("While low, \"Treated\" on the main page or on a low alert logs the carbs, quiets low alerts until the recheck (never urgent low) and reminds you to recheck. Tap the countdown to undo."))
                 Label("Apple Watch Ultra: in the Settings app, set Action Button to Shortcut › Treat Low. One press then logs the carbs and starts the recheck.", systemImage: "button.angledtop.vertical.left")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
 
-            SettingsCard(title: "Meals") {
+            SettingsCard(title: L("Meals")) {
                 Toggle(isOn: $store.mealReminders) {
-                    SettingsLabel(icon: "fork.knife", color: .orange, title: "Before-meal reminder")
+                    SettingsLabel(icon: "fork.knife", color: .orange, title: L("Before-meal reminder"))
                 }
                 let times = MealReminder.usualTimes(store.events)
                 SettingsNote(times.isEmpty
-                     ? "Reminds you \(MealReminder.leadMinutes) min before meals you usually log at the same time. Needs a meal logged around the same time on \(MealReminder.minimumDays) different days."
-                     : "Usual meal times from your log: \(times.map { String(format: "%02d:%02d", $0 / 60, $0 % 60) }.joined(separator: ", ")). Reminds you \(MealReminder.leadMinutes) min before, unless you've already logged that meal or it's quiet hours.")
+                     ? L("Reminds you \(MealReminder.leadMinutes) min before meals you usually log at the same time. Needs a meal logged around the same time on \(MealReminder.minimumDays) different days.")
+                     : L("Usual meal times from your log: \(times.map { String(format: "%02d:%02d", $0 / 60, $0 % 60) }.joined(separator: ", ")). Reminds you \(MealReminder.leadMinutes) min before, unless you've already logged that meal or it's quiet hours."))
             }
 
-            SettingsCard(title: "On board") {
+            SettingsCard(title: L("On board")) {
                 Toggle(isOn: $store.onBoardEnabled.animation(.snappy)) {
-                    SettingsLabel(icon: "syringe.fill", color: .cyan, title: "Show on main page")
+                    SettingsLabel(icon: "syringe.fill", color: .cyan, title: L("Show on main page"))
                 }
                 if store.onBoardEnabled {
-                    ValueStepper(label: "Insulin", value: $store.insulinHours, range: 3...6, step: 0.5, color: .cyan) {
-                        String(format: "%gh", $0)
+                    ValueStepper(label: L("Insulin"), value: $store.insulinHours, range: 3...6, step: 0.5, color: .cyan) {
+                        LF("%gh", $0)
                     }
-                    ValueStepper(label: "Carbs", value: $store.carbHours, range: 2...5, step: 0.5, color: .orange) {
-                        String(format: "%gh", $0)
+                    ValueStepper(label: L("Carbs"), value: $store.carbHours, range: 2...5, step: 0.5, color: .orange) {
+                        LF("%gh", $0)
                     }
                 }
-                SettingsNote("A rough estimate from what you log, not a dosing tool. Every insulin entry is treated as rapid-acting, so long-acting doses will show wrongly.")
+                SettingsNote(L("A rough estimate from what you log, not a dosing tool. Every insulin entry is treated as rapid-acting, so long-acting doses will show wrongly."))
             }
         }
     }
 
     private var summariesPage: some View {
-        SettingsDetail(title: "Summaries", icon: "moon.stars.fill", color: .indigo) {
+        SettingsDetail(title: L("Summaries"), icon: "moon.stars.fill", color: .indigo) {
             SettingsCard(title: "") {
                 Toggle(isOn: $store.nightSummaryEnabled) {
-                    SettingsLabel(icon: "moon.stars.fill", color: .indigo, title: "Night summary")
+                    SettingsLabel(icon: "moon.stars.fill", color: .indigo, title: L("Night summary"))
                 }
                 Toggle(isOn: $morningCard) {
-                    SettingsLabel(icon: "sun.horizon.fill", color: .orange, title: "Morning card")
+                    SettingsLabel(icon: "sun.horizon.fill", color: .orange, title: L("Morning card"))
                 }
                 Toggle(isOn: $dayEndCheer) {
-                    SettingsLabel(icon: "party.popper.fill", color: .yellow, title: "Good-day cheer")
+                    SettingsLabel(icon: "party.popper.fill", color: .yellow, title: L("Good-day cheer"))
                 }
                 Toggle(isOn: $awaySummary) {
-                    SettingsLabel(icon: "clock.arrow.circlepath", color: .teal, title: "While away")
+                    SettingsLabel(icon: "clock.arrow.circlepath", color: .teal, title: L("While away"))
                 }
                 Toggle(isOn: $store.summaryEnabled.animation(.snappy)) {
-                    SettingsLabel(icon: "text.badge.checkmark", color: .teal, title: "Evening recap")
+                    SettingsLabel(icon: "text.badge.checkmark", color: .teal, title: L("Evening recap"))
                 }
                 Toggle(isOn: $store.weeklyEnabled.animation(.snappy)) {
-                    SettingsLabel(icon: "calendar", color: .orange, title: "Weekly report")
+                    SettingsLabel(icon: "calendar", color: .orange, title: L("Weekly report"))
                 }
                 if store.weeklyEnabled {
                     DayStepper(day: $store.weeklyDay, color: .orange)
                 }
                 if store.summaryEnabled || store.weeklyEnabled {
-                    HourStepper(label: "At", hour: $store.summaryHour, color: .teal)
+                    HourStepper(label: L("At"), hour: $store.summaryHour, color: .teal)
                 }
                 SettingsNote(nightCaption)
             }
@@ -691,60 +691,60 @@ struct SettingsView: View {
     }
 
     private var sensorPage: some View {
-        SettingsDetail(title: "Sensor", icon: "sensor.fill", color: .yellow) {
+        SettingsDetail(title: L("Sensor"), icon: "sensor.fill", color: .yellow) {
             if let sensor = store.snapshot?.sensor {
                 SensorLifeCard(sensor: sensor, now: .now)
             }
             SettingsCard(title: "") {
                 if let sensor = store.snapshot?.sensor { sensorRows(sensor) }
                 Toggle(isOn: $store.sensorReminders) {
-                    SettingsLabel(icon: "bell.badge.fill", color: .yellow, title: "Change reminders")
+                    SettingsLabel(icon: "bell.badge.fill", color: .yellow, title: L("Change reminders"))
                 }
-                ValueStepper(label: "Lasts", value: Binding(get: { Double(store.sensorDays) },
+                ValueStepper(label: L("Lasts"), value: Binding(get: { Double(store.sensorDays) },
                                                             set: { store.sensorDays = Int($0) }),
-                             range: 14...15, step: 1, color: .yellow) { "\(Int($0)) days" }
-                SettingsNote("Reminds you the day before and 2 h before the sensor ends, and when a new one starts. Libre 3 Plus lasts 15 days; most others 14.")
+                             range: 14...15, step: 1, color: .yellow) { L("\(Int($0)) days") }
+                SettingsNote(L("Reminds you the day before and 2 h before the sensor ends, and when a new one starts. Libre 3 Plus lasts 15 days; most others 14."))
             }
         }
     }
 
     private var healthPage: some View {
-        SettingsDetail(title: "Health", icon: "heart.fill", color: .pink) {
-            SettingsCard(title: "Apple Health") {
+        SettingsDetail(title: L("Health"), icon: "heart.fill", color: .pink) {
+            SettingsCard(title: L("Apple Health")) {
                 Toggle(isOn: $store.healthGlucose) {
-                    SettingsLabel(icon: "heart.fill", color: .red, title: "Save glucose")
+                    SettingsLabel(icon: "heart.fill", color: .red, title: L("Save glucose"))
                 }
                 Toggle(isOn: $store.healthEvents) {
-                    SettingsLabel(icon: "fork.knife", color: .orange, title: "Save carbs & insulin")
+                    SettingsLabel(icon: "fork.knife", color: .orange, title: L("Save carbs & insulin"))
                 }
                 Toggle(isOn: $store.healthWorkouts) {
-                    SettingsLabel(icon: "figure.run", color: .mint, title: "Import workouts")
+                    SettingsLabel(icon: "figure.run", color: .mint, title: L("Import workouts"))
                 }
                 Toggle(isOn: $store.healthSleep) {
-                    SettingsLabel(icon: "bed.double.fill", color: .indigo, title: "Use my sleep")
+                    SettingsLabel(icon: "bed.double.fill", color: .indigo, title: L("Use my sleep"))
                 }
                 Toggle(isOn: $store.healthHeartRate) {
-                    SettingsLabel(icon: "waveform.path.ecg", color: .pink, title: "Heart rate in lows")
+                    SettingsLabel(icon: "waveform.path.ecg", color: .pink, title: L("Heart rate in lows"))
                 }
                 if store.healthGlucose {
                     if let count = store.healthGlucoseToday {
-                        SettingsNote("\(count) glucose readings in Health today")
+                        SettingsNote(L("\(count) glucose readings in Health today"))
                     } else {
                         Text("Waiting for permission. Allow it in the Health prompt, or in Settings › Health › Data Access.")
                             .font(.caption2)
                             .foregroundStyle(.orange)
                     }
                 }
-                SettingsNote("Only save glucose if this account follows you, and the Libre app isn't already writing to Health.")
-                SettingsNote("Use my sleep: last night, the night badges and the morning summary follow when you actually slept, from the watch's sleep tracking or a sleep app. Without a recorded sleep they use the night hours.")
-                SettingsNote("Heart rate in lows: shows your heart rate next to a low reading, and the alert review says whether it tends to rise during lows. Read on the watch only.")
+                SettingsNote(L("Only save glucose if this account follows you, and the Libre app isn't already writing to Health."))
+                SettingsNote(L("Use my sleep: last night, the night badges and the morning summary follow when you actually slept, from the watch's sleep tracking or a sleep app. Without a recorded sleep they use the night hours."))
+                SettingsNote(L("Heart rate in lows: shows your heart rate next to a low reading, and the alert review says whether it tends to rise during lows. Read on the watch only."))
             }
 
-            SettingsCard(title: "Battery") {
+            SettingsCard(title: L("Battery")) {
                 Toggle(isOn: $store.ecoPolling) {
-                    SettingsLabel(icon: "leaf.fill", color: .green, title: "Eco checking")
+                    SettingsLabel(icon: "leaf.fill", color: .green, title: L("Eco checking"))
                 }
-                SettingsNote("While glucose is steady and well inside your range, check every 5 minutes instead of every minute. Goes back to every minute as soon as it moves, nears a limit or a low is being treated. Alerts in the background are not affected.")
+                SettingsNote(L("While glucose is steady and well inside your range, check every 5 minutes instead of every minute. Goes back to every minute as soon as it moves, nears a limit or a low is being treated. Alerts in the background are not affected."))
             }
         }
     }
@@ -784,15 +784,15 @@ struct SettingsView: View {
     private var nightCaption: String {
         let (start, end) = NightSummary.hours
         let window = "\(String(format: "%02d", start)):00–\(String(format: "%02d", end)):00"
-        let source = store.quietHoursEnabled ? "your quiet hours" : "the default night"
-        return "Night summary covers \(window) (\(source)) and arrives on the first check after it ends. While away shows what happened when you open the app after 3 hours or more."
+        let source = store.quietHoursEnabled ? L("your quiet hours") : L("the default night")
+        return L("Night summary covers \(window) (\(source)) and arrives on the first check after it ends. While away shows what happened when you open the app after 3 hours or more.")
     }
 
     @ViewBuilder
     private var closeWatchRow: some View {
         if let endsAt = closeWatch.endsAt, endsAt > .now {
             HStack {
-                SettingsLabel(icon: "eye.fill", color: .cyan, title: "On")
+                SettingsLabel(icon: "eye.fill", color: .cyan, title: L("On"))
                 Spacer()
                 Text(timerInterval: Date.now...endsAt, countsDown: true)
                     .scaledFont(size: 13, weight: .semibold, design: .rounded)
@@ -806,7 +806,7 @@ struct SettingsView: View {
                 closeWatch.start(store: store)
             } label: {
                 HStack {
-                    SettingsLabel(icon: "eye.fill", color: .cyan, title: "Watch for 1 hour")
+                    SettingsLabel(icon: "eye.fill", color: .cyan, title: L("Watch for 1 hour"))
                     Spacer()
                     if closeWatch.isStarting { ProgressView().frame(width: 20) }
                 }
@@ -863,9 +863,9 @@ struct SettingsView: View {
     private func sensorRows(_ sensor: SensorInfo) -> some View {
         let (label, color, value): (String, Color, String) = {
             switch sensor.status() {
-            case .warmingUp(let r): return ("Warming up", .yellow, SensorInfo.format(r))
-            case .active(let r): return ("Ends in", SensorLife.color(.active(remaining: r)), SensorInfo.format(r))
-            case .expired: return ("Status", .red, "Ended")
+            case .warmingUp(let r): return (L("Warming up"), .yellow, SensorInfo.format(r))
+            case .active(let r): return (L("Ends in"), SensorLife.color(.active(remaining: r)), SensorInfo.format(r))
+            case .expired: return (L("Status"), .red, L("Ended"))
             }
         }()
         SettingsRow(icon: "sensor.fill", color: color, title: label) {
@@ -876,12 +876,12 @@ struct SettingsView: View {
             }
         }
         if let serial = sensor.serial, !serial.isEmpty {
-            SettingsRow(icon: "number", color: .gray, title: "Serial") {
+            SettingsRow(icon: "number", color: .gray, title: L("Serial")) {
                 Text(serial).scaledFont(size: 11, design: .monospaced).foregroundStyle(.secondary)
             }
         }
         NavigationLink(destination: SensorHistoryView()) {
-            SettingsRow(icon: "chart.bar.xaxis", color: .teal, title: "Sensor history") {
+            SettingsRow(icon: "chart.bar.xaxis", color: .teal, title: L("Sensor history")) {
                 Image(systemName: "chevron.right").scaledFont(size: 11, weight: .bold).foregroundStyle(.secondary)
             }
         }
@@ -900,8 +900,8 @@ struct FollowingView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        SettingsDetail(title: "Following", icon: "person.2.fill", color: .teal) {
-            SettingsCard(title: "Everyone you follow") {
+        SettingsDetail(title: L("Following"), icon: "person.2.fill", color: .teal) {
+            SettingsCard(title: L("Everyone you follow")) {
                 ForEach(store.followed) { person in
                     let chosen = person.id == store.followedId
                     Button {
@@ -955,7 +955,7 @@ struct FollowingView: View {
                         alertsButton(person)
                     }
                 }
-                SettingsNote("Each person keeps their own data. History, logged meals and insulin, and goals stay on this watch, so switching back picks up where you left off. A low treatment in progress and sensor reminders stop on switching.")
+                SettingsNote(L("Each person keeps their own data. History, logged meals and insulin, and goals stay on this watch, so switching back picks up where you left off. A low treatment in progress and sensor reminders stop on switching."))
             }
         }
     }
@@ -1012,7 +1012,7 @@ struct FollowingView: View {
     /// "Showing · 3m ago" for the person on the watch face, the age for others.
     private func status(_ reading: GlucoseReading, chosen: Bool, full: Bool) -> some View {
         let age = ReadingAge.short(now.timeIntervalSince(reading.date))
-        return Text(chosen ? (full ? "Showing · \(age)" : "Showing") : age)
+        return Text(chosen ? (full ? L("Showing · \(age)") : L("Showing")) : age)
             .scaledFont(size: 10)
             .foregroundStyle(chosen ? AnyShapeStyle(GlucoseRange.inRange.color) : AnyShapeStyle(.secondary))
             .lineLimit(1)
@@ -1075,7 +1075,7 @@ private struct FocusMuteRows: View {
                 if let until = muted, until > context.date {
                     HStack {
                         SettingsLabel(icon: "bell.slash.fill", color: .orange,
-                                      title: "Muted until \(until.formatted(date: .omitted, time: .shortened))")
+                                      title: L("Muted until \(until.formatted(date: .omitted, time: .shortened))"))
                         Spacer(minLength: 0)
                     }
                     Button("Unmute") {
@@ -1086,7 +1086,7 @@ private struct FocusMuteRows: View {
                     .tint(.orange)
                 }
                 if focusHold {
-                    SettingsLabel(icon: "moon.circle.fill", color: .indigo, title: "A Focus is holding highs")
+                    SettingsLabel(icon: "moon.circle.fill", color: .indigo, title: L("A Focus is holding highs"))
                 }
                 if timeSensitiveOff {
                     Label("Time Sensitive is off for Glucose, so a Focus can hold back lows. Turn it on in the Settings app under Notifications.",
@@ -1094,7 +1094,7 @@ private struct FocusMuteRows: View {
                         .scaledFont(size: 11, weight: .semibold)
                         .foregroundStyle(.orange)
                 }
-                SettingsNote("During a Focus, lows and no-data alerts still come through; highs wait. Low soon and fast falls count as lows. If you let Glucose through a Focus (Sleep, say), add the Glucose Alerts filter to it and turn on Hold high alerts: highs then still wait while lows break through. The Mute alerts button in Control Center does the same for an hour.")
+                SettingsNote(L("During a Focus, lows and no-data alerts still come through; highs wait. Low soon and fast falls count as lows. If you let Glucose through a Focus (Sleep, say), add the Glucose Alerts filter to it and turn on Hold high alerts: highs then still wait while lows break through. The Mute alerts button in Control Center does the same for an hour."))
             }
         }
         .task {
@@ -1167,7 +1167,7 @@ private struct SettingsCard<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if !title.isEmpty {
-                Text(title.uppercased())
+                Text(title.uppercased(with: .current))
                     .scaledFont(size: 10, weight: .semibold)
                     .foregroundStyle(.secondary)
                     .padding(.leading, 2)
@@ -1191,7 +1191,7 @@ private struct SettingsLabel: View {
                 .foregroundStyle(.white)
                 .frame(width: 22, height: 22)
                 .background(RoundedRectangle(cornerRadius: 6).fill(color.gradient))
-            Text(title).scaledFont(size: 14)
+            Text(title).scaledFont(size: RingsCard.narrow ? 13 : 14)
         }
     }
 }
@@ -1240,28 +1240,33 @@ private struct ThemeChip: View {
     }
 }
 
-/// − value + for a number with fixed steps.
-private struct ValueStepper: View {
+/// A label with its minus, value and plus. The label moves to its own line when
+/// both don't fit (small watch, larger text, longer languages), so the value is
+/// never the part that gets cut.
+private struct StepperRow<Controls: View>: View {
     let label: String
-    @Binding var value: Double
-    let range: ClosedRange<Double>
-    let step: Double
-    let color: Color
-    let format: (Double) -> String
+    let labelWidth: CGFloat
+    @ViewBuilder let controls: Controls
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        // Larger text: the label gets its own line instead of being cut off.
         if typeSize > .large {
-            VStack(alignment: .leading, spacing: 2) {
-                title
-                HStack(spacing: 6) { controls }
-            }
+            stacked
         } else {
-            HStack(spacing: 6) {
-                title.frame(width: 44, alignment: .leading)
-                controls
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    title.frame(minWidth: labelWidth, alignment: .leading)
+                    controls
+                }
+                stacked
             }
+        }
+    }
+
+    private var stacked: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            title
+            HStack(spacing: 6) { controls }
         }
     }
 
@@ -1272,6 +1277,20 @@ private struct ValueStepper: View {
             .lineLimit(1)
             .minimumScaleFactor(0.7)
     }
+}
+
+/// − value + for a number with fixed steps.
+private struct ValueStepper: View {
+    let label: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let color: Color
+    let format: (Double) -> String
+
+    var body: some View {
+        StepperRow(label: label, labelWidth: 44) { controls }
+    }
 
     @ViewBuilder private var controls: some View {
         Button { value = max(range.lowerBound, value - step) } label: {
@@ -1280,7 +1299,7 @@ private struct ValueStepper: View {
         .buttonStyle(.plain)
         .frame(width: 28, height: 28)
         .background(Circle().fill(.white.opacity(0.12)))
-        .accessibilityLabel("Less \(label.lowercased())")
+        .accessibilityLabel("Less: \(label)")
         Text(format(value))
             .scaledFont(size: 15, weight: .bold, design: .rounded)
             .monospacedDigit()
@@ -1295,7 +1314,7 @@ private struct ValueStepper: View {
         .buttonStyle(.plain)
         .frame(width: 28, height: 28)
         .background(Circle().fill(.white.opacity(0.12)))
-        .accessibilityLabel("More \(label.lowercased())")
+        .accessibilityLabel("More: \(label)")
     }
 }
 
@@ -1329,7 +1348,7 @@ struct HapticPatternsView: View {
             }
             .padding(.horizontal, 4)
         }
-        .pageTitle("Haptics", icon: "hand.tap.fill", color: .purple, back: true)
+        .pageTitle(L("Haptics"), icon: "hand.tap.fill", color: .purple, back: true)
     }
 }
 
@@ -1339,11 +1358,7 @@ private struct DayStepper: View {
     let color: Color
 
     var body: some View {
-        HStack(spacing: 6) {
-            Text("On")
-                .scaledFont(size: 12, weight: .semibold)
-                .foregroundStyle(.secondary)
-                .frame(width: 34, alignment: .leading)
+        StepperRow(label: String(localized: "On (weekday)", defaultValue: "On", bundle: Localized.bundle), labelWidth: 34) {
             Button { day = (day + 5) % 7 + 1 } label: {
                 Image(systemName: "minus").scaledFont(size: 11, weight: .bold)
             }
@@ -1373,11 +1388,7 @@ private struct HourStepper: View {
     let color: Color
 
     var body: some View {
-        HStack(spacing: 6) {
-            Text(label)
-                .scaledFont(size: 12, weight: .semibold)
-                .foregroundStyle(.secondary)
-                .frame(width: 34, alignment: .leading)
+        StepperRow(label: label, labelWidth: 34) {
             Button { hour = (hour + 23) % 24 } label: {
                 Image(systemName: "minus").scaledFont(size: 11, weight: .bold)
             }
@@ -1416,7 +1427,7 @@ private struct RangeStepper: View {
             .background(Circle().fill(.white.opacity(0.12)))
 
             VStack(spacing: 0) {
-                Text(label.uppercased())
+                Text(label.uppercased(with: .current))
                     .scaledFont(size: 9, weight: .semibold)
                     .foregroundStyle(.secondary)
                 Text(unit.format(value))

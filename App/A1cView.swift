@@ -75,7 +75,7 @@ struct A1cView: View {
                 changed()
             }
         }
-        .pageTitle("A1c", icon: "drop.circle.fill", color: GlucoseRange.inRange.color, back: true)
+        .pageTitle(L("A1c"), icon: "drop.circle.fill", color: GlucoseRange.inRange.color, back: true)
         .pageBackground(GlucoseRange.inRange.color.opacity(0.5), for: .navigation)
     }
 
@@ -83,7 +83,7 @@ struct A1cView: View {
 
     private func header(_ s: A1cSummary) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(String(format: "%.1f%%", s.percent))
+            Text(String(format: "%.1f%%", locale: .current, s.percent))
                 .scaledFont(size: 38, weight: .heavy, design: .rounded)
                 .monospacedDigit()
                 .foregroundStyle(A1cStyle.color(s.percent).gradient)
@@ -91,7 +91,7 @@ struct A1cView: View {
                 .scaledFont(size: 11, weight: .semibold)
                 .foregroundStyle(.secondary)
             if let lab = s.calibration, let offset = lab.offset {
-                Text(String(format: "GMI %.1f%%, %@%.1f to match your %@ lab", s.estimate.percent,
+                Text(LF("GMI %.1f%%, %@%.1f to match your %@ lab", s.estimate.percent,
                             offset >= 0 ? "+" : "−", abs(offset), lab.date.formatted(.dateTime.month(.abbreviated).day())))
                     .scaledFont(size: 10)
                     .foregroundStyle(.secondary)
@@ -111,7 +111,7 @@ struct A1cView: View {
                     .scaledFont(size: 12, weight: .bold)
                 if let next = s.nextLab {
                     let weeks = Int((next.timeIntervalSince(now) / (7 * 86_400)).rounded())
-                    Text("\(next.formatted(.dateTime.month(.abbreviated).day())) · \(weeks < 2 ? "in \(max(1, Int((next.timeIntervalSince(now) / 86_400).rounded(.up)))) days" : "in \(weeks) weeks")")
+                    Text("\(next.formatted(.dateTime.month(.abbreviated).day())) · \(weeks < 2 ? L("in \(max(1, Int((next.timeIntervalSince(now) / 86_400).rounded(.up)))) days") : L("in \(weeks) weeks"))")
                         .scaledFont(size: 11)
                         .foregroundStyle(.secondary)
                     if let f = s.forecast, let recent = s.recentMean {
@@ -146,14 +146,14 @@ struct A1cView: View {
         Button { sheet = .goal } label: {
             VStack(alignment: .leading, spacing: 3) {
                 if let goal = s.goal, let needed = s.neededMean {
-                    Label(String(format: "Goal %.1f%%", goal), systemImage: "target")
+                    Label(LF("Goal %.1f%%", goal), systemImage: "target")
                         .scaledFont(size: 12, weight: .bold)
                     if needed < RangeBand.veryLowLimit + 16 {
-                        Text("Out of reach\(s.nextLab != nil ? " by the next lab" : ""). Aim for the one after.")
+                        Text(s.nextLab != nil ? "Out of reach by the next lab. Aim for the one after." : "Out of reach. Aim for the one after.")
                             .scaledFont(size: 11)
                             .foregroundStyle(.orange)
                     } else {
-                        Text("Keep your average under \(store.unit.format(needed)) \(store.unit.label)\(s.nextLab != nil ? " until the lab" : "").")
+                        Text(s.nextLab != nil ? "Keep your average under \(store.unit.format(needed)) \(store.unit.label) until the lab." : "Keep your average under \(store.unit.format(needed)) \(store.unit.label).")
                             .scaledFont(size: 11)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -186,14 +186,14 @@ struct A1cView: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
                 Image(systemName: "clock.fill").foregroundStyle(GlucoseRange.inRange.color)
-                Text(String(format: "In range %.1f h a day", r.hoursNow))
+                Text(LF("In range %.1f h a day", r.hoursNow))
             }
             .scaledFont(size: 10, weight: .semibold)
             if r.extraHours >= 0.1 {
                 Text(r.reachable
-                     ? String(format: "About %.1f h more, with highs brought down to %@, gets there: %.0f h a day in range.",
+                     ? LF("About %.1f h more, with highs brought down to %@, gets there: %.0f h a day in range.",
                               r.extraHours, store.unit.format(store.snapshot?.targetHigh ?? 180), r.hoursNeeded.rounded())
-                     : "Bringing every high into range isn't enough on its own; the in-range average needs to come down too.")
+                     : L("Bringing every high into range isn't enough on its own; the in-range average needs to come down too."))
                     .scaledFont(size: 9)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -208,7 +208,7 @@ struct A1cView: View {
         return VStack(alignment: .leading, spacing: 4) {
             Label("What moved it", systemImage: "arrow.left.arrow.right")
                 .scaledFont(size: 12, weight: .bold)
-            Text(String(format: "%@%.1f vs the month before. %@", d.change >= 0 ? "+" : "−", abs(d.change), d.headline(unit: store.unit)))
+            Text(LF("%@%.1f vs the month before. %@", d.change >= 0 ? "+" : "−", abs(d.change), d.headline(unit: store.unit)))
                 .scaledFont(size: 10)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -223,14 +223,14 @@ struct A1cView: View {
                             .minimumScaleFactor(0.7)
                         DriverBar(fraction: part.effect / biggest)
                             .frame(height: 8)
-                        Text(String(format: "%@%.2f", part.effect >= 0 ? "+" : "−", abs(part.effect)))
+                        Text(String(format: "%@%.2f", locale: .current, part.effect >= 0 ? "+" : "−", abs(part.effect)))
                             .scaledFont(size: 10, weight: .semibold, design: .rounded)
                             .monospacedDigit()
                             .frame(width: 40, alignment: .trailing)
                     }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(String(format: "%@: %@ %.2f points, average %@ from %@", name,
-                                               part.effect >= 0 ? "up" : "down", abs(part.effect),
+                    .accessibilityLabel(LF("%@: %@ %.2f points, average %@ from %@", name,
+                                               part.effect >= 0 ? L("up") : L("down"), abs(part.effect),
                                                store.unit.format(part.mean), store.unit.format(part.previousMean)))
                 }
             }
@@ -257,13 +257,13 @@ struct A1cView: View {
             ForEach(labs.reversed()) { lab in
                 Button { deleting = lab } label: {
                     HStack {
-                        Text(String(format: "%.1f%%", lab.percent))
+                        Text(String(format: "%.1f%%", locale: .current, lab.percent))
                             .scaledFont(size: 13, weight: .bold, design: .rounded)
                         Text(lab.date.formatted(.dateTime.month(.abbreviated).day().year(.twoDigits)))
                             .scaledFont(size: 11)
                             .foregroundStyle(.secondary)
                         Spacer(minLength: 0)
-                        Text(lab.offset.map { String(format: "%@%.1f vs GMI", $0 >= 0 ? "+" : "−", abs($0)) } ?? "no data then")
+                        Text(lab.offset.map { LF("%@%.1f vs GMI", $0 >= 0 ? "+" : "−", abs($0)) } ?? L("no data then"))
                             .scaledFont(size: 9)
                             .foregroundStyle(.secondary)
                     }
@@ -347,11 +347,11 @@ private struct YearChart: View {
                 .chartYAxis {
                     AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { v in
                         AxisGridLine()
-                        AxisValueLabel { if let d = v.as(Double.self) { Text(String(format: "%.1f", d)) } }
+                        AxisValueLabel { if let d = v.as(Double.self) { Text(String(format: "%.1f", locale: .current, d)) } }
                     }
                 }
                 .frame(height: 90)
-                Text("Line: estimate · dots: lab results\(goal != nil ? " · dashes: goal" : "")")
+                Text(goal != nil ? "Line: estimate · dots: lab results · dashes: goal" : "Line: estimate · dots: lab results")
                     .scaledFont(size: 8)
                     .foregroundStyle(.secondary)
             }
@@ -359,8 +359,8 @@ private struct YearChart: View {
         .padding(8)
         .cardSurface()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(points.isEmpty ? "No yearly history yet"
-                            : String(format: "A1c over the year, from %.1f to %.1f percent", points.first!.percent, points.last!.percent))
+        .accessibilityLabel(points.isEmpty ? L("No yearly history yet")
+                            : LF("A1c over the year, from %.1f to %.1f percent", points.first!.percent, points.last!.percent))
     }
 }
 
@@ -378,7 +378,7 @@ struct LabEntryView: View {
                 Text("Lab A1c")
                     .scaledFont(size: 15, weight: .bold)
                 Stepper(value: $percent, in: 4...14, step: 0.1) {
-                    Text(String(format: "%.1f%%", percent))
+                    Text(String(format: "%.1f%%", locale: .current, percent))
                         .scaledFont(size: 22, weight: .heavy, design: .rounded)
                         .monospacedDigit()
                 }
@@ -452,7 +452,7 @@ private struct GoalView: View {
                 Text("A1c goal")
                     .scaledFont(size: 15, weight: .bold)
                 Stepper(value: $goal, in: 5...10, step: 0.1) {
-                    Text(String(format: "%.1f%%", goal))
+                    Text(String(format: "%.1f%%", locale: .current, goal))
                         .scaledFont(size: 22, weight: .heavy, design: .rounded)
                         .monospacedDigit()
                 }

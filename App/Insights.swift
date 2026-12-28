@@ -34,7 +34,7 @@ struct StatsPage: View {
 
     enum Period: Double, CaseIterable {
         case day = 1, week = 7, twoWeeks = 14
-        var label: String { self == .day ? "24h" : "\(Int(rawValue))d" }
+        var label: String { self == .day ? L("\(24)h") : L("\(Int(rawValue))d") }
     }
 
     var body: some View {
@@ -137,10 +137,10 @@ struct StatsPage: View {
                     }
 
                     HStack(spacing: 6) {
-                        StatTile(title: "AVG", value: unit.format(stats.mean),
+                        StatTile(title: L("AVG"), value: unit.format(stats.mean),
                                  tint: RangeBand(stats.mean, low: snapshot.targetLow, high: snapshot.targetHigh).color)
-                        StatTile(title: "GMI", value: String(format: "%.1f%%", stats.gmi), tint: .white)
-                        StatTile(title: "CV", value: "\(Int(stats.cv.rounded()))%",
+                        StatTile(title: L("GMI"), value: String(format: "%.1f%%", locale: .current, stats.gmi), tint: .white)
+                        StatTile(title: L("CV"), value: L("\(Int(stats.cv.rounded()))%"),
                                  tint: stats.cv <= 36 ? GlucoseRange.inRange.color : GlucoseRange.high.color)
                     }
 
@@ -194,7 +194,7 @@ struct StatsPage: View {
         }
         .onChange(of: a1cRevision) { Task { await loadA1c() } }
         .pageBackground(GlucoseRange.inRange.color.opacity(0.6))
-        .pageTitle("Stats", icon: "chart.bar.fill", color: GlucoseRange.inRange.color)
+        .pageTitle(L("Stats"), icon: "chart.bar.fill", color: GlucoseRange.inRange.color)
     }
 
     private func loadA1c() async {
@@ -204,12 +204,12 @@ struct StatsPage: View {
     }
 
     private func footnote(_ stats: GlucoseStats, available: Double) -> String {
-        var text = "\(stats.count) × 15-min slots · target \(unit.format(snapshot.targetLow))–\(unit.format(snapshot.targetHigh)). CV ≤ 36% is stable."
+        var text = L("\(stats.count) × 15-min slots · target \(unit.format(snapshot.targetLow))–\(unit.format(snapshot.targetHigh)). CV ≤ 36% is stable.")
         if available < period.rawValue - 0.5 {
-            text += " Only \(formatDays(available)) collected so far."
+            text += L(" Only \(formatDays(available)) collected so far.")
         }
         if period != .twoWeeks || available < 13 {
-            text += " GMI needs ~14 days to be meaningful."
+            text += L(" GMI needs ~14 days to be meaningful.")
         }
         return text
     }
@@ -264,6 +264,8 @@ struct GoalCard: View {
                         .shadow(color: .orange.opacity(grew ? 0.9 : 0), radius: 6)
                     Text(streak == 1 ? "1 day" : "\(streak) days")
                         .scaledFont(size: 15, weight: .bold, design: .rounded)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                         .contentTransition(.numericText(value: Double(streak)))
                 }
                 .playWhenSeen(pageVisible: visible) { celebrate(streak) }
@@ -302,7 +304,7 @@ struct GoalCard: View {
 }
 
 func formatDays(_ days: Double) -> String {
-    days < 1 ? "\(Int((days * 24).rounded()))h" : String(format: "%.1f days", days)
+    days < 1 ? L("\(Int((days * 24).rounded()))h") : LF("%.1f days", days)
 }
 
 struct BandBar: View {
@@ -335,7 +337,7 @@ struct BandBar: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Time in ranges")
         .accessibilityValue(RangeBand.allCases.filter { stats.share($0) > 0 }
-            .map { "\($0.name) \(Int((stats.share($0) * 100).rounded())) percent" }
+            .map { L("\($0.name) \(Int((stats.share($0) * 100).rounded())) percent") }
             .joined(separator: ", "))
     }
 }
@@ -366,7 +368,7 @@ struct BandLegend: View {
     }
 
     private func percent(_ share: Double) -> String {
-        share > 0 && share < 0.01 ? "<1%" : "\(Int((share * 100).rounded()))%"
+        share > 0 && share < 0.01 ? L("<1%") : L("\(Int((share * 100).rounded()))%")
     }
 }
 
@@ -529,7 +531,7 @@ struct PatternPage: View {
         }
         .padding(.horizontal, 4)
         .pageBackground(tint)
-        .pageTitle("Pattern", icon: "clock.fill", color: tint)
+        .pageTitle(L("Pattern"), icon: "clock.fill", color: tint)
         .modifier(DrawInTrigger(progress: $reveal))
     }
 
@@ -545,23 +547,23 @@ struct PatternPage: View {
     }
 
     private func detail(_ bin: AGPBin) -> String {
-        var text = "\(clock(bin)) · typical \(unit.format(bin.p50)), middle half \(unit.format(bin.p25))–\(unit.format(bin.p75))"
-        if bin.lowShare >= 0.05 { text += " · \(Int((bin.lowShare * 100).rounded()))% low" }
-        else if bin.highShare >= 0.05 { text += " · \(Int((bin.highShare * 100).rounded()))% high" }
+        var text = L("\(clock(bin)) · typical \(unit.format(bin.p50)), middle half \(unit.format(bin.p25))–\(unit.format(bin.p75))")
+        if bin.lowShare >= 0.05 { text += L(" · \(Int((bin.lowShare * 100).rounded()))% low") }
+        else if bin.highShare >= 0.05 { text += L(" · \(Int((bin.highShare * 100).rounded()))% high") }
         return text
     }
 
     private func insight(_ bins: [AGPBin], days: Double) -> String {
         guard days >= 2 else {
-            return "Collecting data: \(formatDays(days)) so far. Patterns get clearer after a few days."
+            return L("Collecting data: \(formatDays(days)) so far. Patterns get clearer after a few days.")
         }
         if let worstLow = bins.max(by: { $0.lowShare < $1.lowShare }), worstLow.lowShare >= 0.1 {
-            return "Lows most often around \(clock(worstLow)) (\(Int((worstLow.lowShare * 100).rounded()))% of the time). Tap to read any time."
+            return L("Lows most often around \(clock(worstLow)) (\(Int((worstLow.lowShare * 100).rounded()))% of the time). Tap to read any time.")
         }
         if let worstHigh = bins.max(by: { $0.highShare < $1.highShare }), worstHigh.highShare >= 0.25 {
-            return "Highs most often around \(clock(worstHigh)) (\(Int((worstHigh.highShare * 100).rounded()))% of the time). Tap to read any time."
+            return L("Highs most often around \(clock(worstHigh)) (\(Int((worstHigh.highShare * 100).rounded()))% of the time). Tap to read any time.")
         }
-        return "No strong low or high pattern over \(formatDays(days)). Tap to read any time."
+        return L("No strong low or high pattern over \(formatDays(days)). Tap to read any time.")
     }
 }
 

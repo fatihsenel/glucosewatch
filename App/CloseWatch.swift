@@ -74,8 +74,8 @@ final class CloseWatch: NSObject, ObservableObject {
 
     private func notifyEnded() {
         let content = UNMutableNotificationContent()
-        content.title = "Close watch ended"
-        content.body = "Back to normal checks (about every 15 min). Open the app to start again."
+        content.title = L("Close watch ended")
+        content.body = L("Back to normal checks (about every 15 min). Open the app to start again.")
         content.threadIdentifier = "close-watch"
         let request = UNNotificationRequest(identifier: "close-watch-ended", content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)

@@ -53,7 +53,7 @@ enum Following {
     /// A name for the list: the account can return people without one.
     static func displayName(_ name: String, index: Int) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
-        return trimmed.isEmpty ? "Person \(index + 1)" : trimmed
+        return trimmed.isEmpty ? L("Person \(index + 1)") : trimmed
     }
 }
 

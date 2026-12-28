@@ -39,12 +39,12 @@ struct SensorCompareCard: View {
                     Text("Last").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
                 }
                 .scaledFont(size: 9, weight: .heavy)
-                row("In range", "\(Int((c.current.inRange * 100).rounded()))%", "\(Int((c.previous.inRange * 100).rounded()))%")
-                row("Average", unit.format(c.current.mean), unit.format(c.previous.mean))
-                row("Lows", "\(c.current.lows)", "\(c.previous.lows)")
+                row(L("In range"), L("\(Int((c.current.inRange * 100).rounded()))%"), L("\(Int((c.previous.inRange * 100).rounded()))%"))
+                row(L("Average"), unit.format(c.current.mean), unit.format(c.previous.mean))
+                row(L("Lows"), "\(c.current.lows)", "\(c.previous.lows)")
             }
             if abs(c.meanDifference) >= SensorComparison.notableMean {
-                Text("Reading \(unit.format(abs(c.meanDifference))) \(unit.label) \(c.meanDifference > 0 ? "higher" : "lower") on average. If it doesn't match how you feel, a fingerstick can check.")
+                Text("Reading \(unit.format(abs(c.meanDifference))) \(unit.label) \(c.meanDifference > 0 ? L("higher") : L("lower")) on average. If it doesn't match how you feel, a fingerstick can check.")
                     .scaledFont(size: 9)
                     .foregroundStyle(.orange.opacity(0.9))
                     .fixedSize(horizontal: false, vertical: true)

@@ -154,7 +154,7 @@ struct MomentView: View {
                             Image(systemName: s.current.trend.symbolName)
                                 .font(.system(size: 12, weight: .black))
                         }
-                        Text(stale ? "Last \(s.current.date.formatted(date: .omitted, time: .shortened))"
+                        Text(stale ? L("Last: \(s.current.date.formatted(date: .omitted, time: .shortened))")
                                    : ReadingAge.short(entry.date.timeIntervalSince(s.current.date)))
                             .font(.system(size: 10, weight: .medium, design: .rounded))
                             .foregroundStyle(.secondary)
@@ -207,16 +207,16 @@ struct MomentView: View {
             // An ended sensor explains the missing data better than "No data".
             sensorLabel(s)
         } else if stale {
-            Label("No data · \(ReadingAge.outage(entry.date.timeIntervalSince(s.current.date)))",
+            Label(L("No data · \(ReadingAge.outage(entry.date.timeIntervalSince(s.current.date)))"),
                   systemImage: "antenna.radiowaves.left.and.right.slash").foregroundStyle(.orange)
         } else if let t = entry.treatment, entry.moment == .treatment || entry.moment == .low {
             HStack(spacing: 3) {
                 Image(systemName: "timer")
                 if t.recheckAt > entry.date {
-                    Text("Recheck in")
+                    Text(L("Recheck in"))
                     Text(timerInterval: entry.date...t.recheckAt, countsDown: true).monospacedDigit()
                 } else {
-                    Text("Recheck now")
+                    Text(L("Recheck now"))
                 }
             }
             .foregroundStyle(theme.low)
@@ -237,8 +237,8 @@ struct MomentView: View {
             switch moment {
             case .meal:
                 let text = entry.meal.map { m in
-                    "After meal" + (m.amount.map { " · \(Int($0.rounded())) g" } ?? "")
-                } ?? "After meal"
+                    L("After meal") + (m.amount.map { " · \(Int($0.rounded())) g" } ?? "")
+                } ?? L("After meal")
                 Label(text, systemImage: moment.symbol).foregroundStyle(.orange)
             case .backInRange where GlucoseRange(s.current.mgdl, low: s.targetLow, high: s.targetHigh) == .inRange:
                 Label(entry.returnedFrom == .high ? "Back from high" : entry.returnedFrom == .low ? "Back from low"
@@ -281,9 +281,9 @@ struct MomentView: View {
     private func rangeLabel(_ s: GlucoseSnapshot) -> some View {
         let theme = ColorTheme.current
         switch GlucoseRange(s.current.mgdl, low: s.targetLow, high: s.targetHigh) {
-        case .low: Label("Low" + duration(s), systemImage: RelevantMoment.low.symbol).foregroundStyle(theme.low)
-        case .high: Label("High" + duration(s), systemImage: RelevantMoment.high.symbol).foregroundStyle(theme.high)
-        case .inRange: Label("In range", systemImage: "checkmark.circle.fill").foregroundStyle(theme.inRange)
+        case .low: Label(L("Low") + duration(s), systemImage: RelevantMoment.low.symbol).foregroundStyle(theme.low)
+        case .high: Label(L("High") + duration(s), systemImage: RelevantMoment.high.symbol).foregroundStyle(theme.high)
+        case .inRange: Label(L("In range"), systemImage: "checkmark.circle.fill").foregroundStyle(theme.inRange)
         }
     }
 

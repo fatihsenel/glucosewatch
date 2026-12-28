@@ -79,8 +79,8 @@ enum LowTreatment {
         AlertLog.respond(.treated, to: nil, now: date)
 
         let content = UNMutableNotificationContent()
-        content.title = "Time to recheck"
-        content.body = "\(minutes) min since you treated a low. Check your glucose; if it's still low, treat again."
+        content.title = L("Time to recheck")
+        content.body = L("\(minutes) min since you treated a low. Check your glucose; if it's still low, treat again.")
         content.sound = .default
         content.interruptionLevel = .timeSensitive
         content.threadIdentifier = "glucose"
@@ -89,7 +89,7 @@ enum LowTreatment {
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: Double(minutes) * 60, repeats: false)
         try? await UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: notificationId, content: content, trigger: trigger))
-        Diagnostics.log(.info, "Low treated with \(Int(carbs)) g · recheck at \(date.addingTimeInterval(Double(minutes) * 60).formatted(date: .omitted, time: .shortened))")
+        Diagnostics.log(.info, L("Low treated with \(Int(carbs)) g · recheck at \(date.addingTimeInterval(Double(minutes) * 60).formatted(date: .omitted, time: .shortened))"))
         return event
     }
 
@@ -103,7 +103,7 @@ enum LowTreatment {
         }
         finish(liftSnooze: true)
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [notificationId])
-        Diagnostics.log(.info, "Low treatment cancelled")
+        Diagnostics.log(.info, L("Low treatment cancelled"))
         return id
     }
 
@@ -122,23 +122,23 @@ enum LowTreatment {
             return
         case .noData:
             finish(liftSnooze: false)
-            Diagnostics.log(.info, "Low recheck: no new reading after treating")
+            Diagnostics.log(.info, L("Low recheck: no new reading after treating"))
             return
         case .stillLow(let mgdl):
-            content.title = "Still low · \(value(mgdl))"
-            content.body = "Sensor readings lag behind. Confirm with a meter and treat again if needed."
+            content.title = L("Still low · \(value(mgdl))")
+            content.body = L("Sensor readings lag behind. Confirm with a meter and treat again if needed.")
             content.sound = .default
             content.interruptionLevel = .timeSensitive
             content.categoryIdentifier = GlucoseAlert.low.categoryId
             content.userInfo = ["alert": GlucoseAlert.low.rawValue]
             // Normal low alerts take over again.
             finish(liftSnooze: true)
-            Diagnostics.log(.alert, "Low recheck: still low · \(unit.format(mgdl))")
+            Diagnostics.log(.alert, L("Low recheck: still low · \(unit.format(mgdl))"))
         case .recovered(let mgdl):
-            content.title = "Back above \(unit.format(snapshot.targetLow)) · \(value(mgdl))"
-            content.body = "Treatment worked. Keep an eye on it if insulin is still active."
+            content.title = L("Back above \(unit.format(snapshot.targetLow)) · \(value(mgdl))")
+            content.body = L("Treatment worked. Keep an eye on it if insulin is still active.")
             finish(liftSnooze: false)
-            Diagnostics.log(.info, "Low recheck: recovered · \(unit.format(mgdl))")
+            Diagnostics.log(.info, L("Low recheck: recovered · \(unit.format(mgdl))"))
         }
         center.removePendingNotificationRequests(withIdentifiers: [notificationId])
         try? await center.add(UNNotificationRequest(identifier: notificationId, content: content, trigger: nil))

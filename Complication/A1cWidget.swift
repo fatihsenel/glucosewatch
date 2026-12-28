@@ -95,7 +95,7 @@ struct A1cWidgetView: View {
     var familyOverride: WidgetFamily? = nil
     private var family: WidgetFamily { familyOverride ?? envFamily }
 
-    private var value: String { entry.percent.map { String(format: "%.1f", $0) } ?? "–" }
+    private var value: String { entry.percent.map { String(format: "%.1f", locale: .current, $0) } ?? "–" }
 
     private func color(_ percent: Double?) -> Color {
         switch percent ?? 0 {
@@ -110,7 +110,7 @@ struct A1cWidgetView: View {
         let forecast = (entry.forecast ?? entry.percent).map { String(format: " ~%.1f%%", $0) } ?? ""
         switch entry.stage {
         case .soon(let days):
-            Text("Lab \(days == 1 ? "tomorrow" : "in \(days) days")\(forecast)")
+            Text(plural(days, "Lab tomorrow", "Lab in \(days) days") + forecast)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(days <= 2 ? .orange : .primary)
         case .today:
@@ -123,7 +123,7 @@ struct A1cWidgetView: View {
                 .foregroundStyle(.orange)
         case .none:
             if let forecast = entry.forecast, let next = entry.nextLab {
-                Text(String(format: "Lab %@ ~%.1f%%", next.formatted(.dateTime.month(.abbreviated).day()), forecast))
+                Text(LF("Lab %@ ~%.1f%%", next.formatted(.dateTime.month(.abbreviated).day()), forecast))
                     .font(.system(size: 13, weight: .semibold))
             }
         }
@@ -153,7 +153,7 @@ struct A1cWidgetView: View {
                 labLine
 
                 if let goal = entry.goal, let onTrack = entry.onTrack {
-                    Text(String(format: "Goal %.1f%% · %@", goal, onTrack ? "on track" : "not yet"))
+                    Text(LF("Goal %.1f%% · %@", goal, onTrack ? L("on track") : L("not yet")))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                 } else if entry.forecast == nil, entry.stage == .none {
@@ -175,7 +175,7 @@ struct A1cWidgetView: View {
                     Text("A1c").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
                 }
             }
-            .accessibilityLabel(entry.percent.map { String(format: "Estimated A1c %.1f percent", $0) } ?? "Estimated A1c not available yet")
+            .accessibilityLabel(entry.percent.map { LF("Estimated A1c %.1f percent", $0) } ?? L("Estimated A1c not available yet"))
         }
     }
 }

@@ -16,13 +16,13 @@ enum AlertMute {
 
     static func mute(now: Date = .now, defaults: UserDefaults = AppGroup.defaults) {
         defaults.set(now.addingTimeInterval(length), forKey: key)
-        Diagnostics.log(.info, "Alerts muted for an hour (lows still alert)")
+        Diagnostics.log(.info, L("Alerts muted for an hour (lows still alert)"))
     }
 
     static func unmute(defaults: UserDefaults = AppGroup.defaults) {
         guard defaults.object(forKey: key) != nil else { return }
         defaults.removeObject(forKey: key)
-        Diagnostics.log(.info, "Alerts unmuted")
+        Diagnostics.log(.info, L("Alerts unmuted"))
     }
 }
 
@@ -42,10 +42,10 @@ enum FocusHold {
     static func set(_ on: Bool, now: Date = .now, defaults: UserDefaults = AppGroup.defaults) {
         if on {
             if !isOn(now: now, defaults: defaults) { defaults.set(now, forKey: key) }
-            Diagnostics.log(.info, "Focus on: high alerts held (lows still alert)")
+            Diagnostics.log(.info, L("Focus on: high alerts held (lows still alert)"))
         } else if defaults.object(forKey: key) != nil {
             defaults.removeObject(forKey: key)
-            Diagnostics.log(.info, "Focus off: high alerts back on")
+            Diagnostics.log(.info, L("Focus off: high alerts back on"))
         }
     }
 }

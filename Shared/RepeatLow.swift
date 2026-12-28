@@ -86,7 +86,7 @@ enum RepeatLow {
 
     /// For the Patterns card.
     static func text(_ finding: Finding, calendar: Calendar = .current) -> String {
-        "Low around \(time(finding.minute, calendar: calendar)) on \(finding.count) of the last \(days) days."
+        L("Low around \(time(finding.minute, calendar: calendar)) on \(finding.count) of the last \(days) days.")
     }
 
     /// Replaces the booked heads-up. Run on every refresh.
@@ -96,9 +96,9 @@ enum RepeatLow {
               let finding = find(readings: HistoryStore.load(), low: snapshot.targetLow, events: EventStore.load(), now: now),
               let reminder = reminder(finding, now: now) else { cancel(); return }
         let content = UNMutableNotificationContent()
-        content.title = "Lows around \(time(finding.minute))"
-        content.body = "On \(finding.count) of the last \(days) days. "
-            + (reminder.beforeNight ? "Worth a look at your glucose before bed." : "Worth a look at your glucose now.")
+        content.title = L("Lows around \(time(finding.minute))")
+        content.body = L("On \(finding.count) of the last \(days) days. ")
+            + (reminder.beforeNight ? L("Worth a look at your glucose before bed.") : L("Worth a look at your glucose now."))
         content.sound = .default
         content.threadIdentifier = "glucose"
         let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: reminder.fire)

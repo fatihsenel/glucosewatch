@@ -195,7 +195,7 @@ struct GlucoseComplicationView: View {
         case .accessoryInline:
             let who = entry.who.map { "\($0) " } ?? ""
             if case .lost(let minutes, _) = signal {
-                Text("\(who)\(value) · no data \(ReadingAge.outage(Double(minutes * 60)))")
+                Text(L("\(who)\(value) · no data \(ReadingAge.outage(Double(minutes * 60)))"))
             } else {
                 Text("\(who)\(value) \(s.current.trend.arrow) · \(s.current.date, style: .time)")
             }
@@ -760,8 +760,8 @@ struct GlucoseStatusView: View {
         } else if stale {
             let age = ReadingAge.outage(entry.date.timeIntervalSince(s.current.date))
             ViewThatFits(in: .horizontal) {
-                Label("No new readings · \(age)", systemImage: "antenna.radiowaves.left.and.right.slash")
-                Label("No data · \(age)", systemImage: "antenna.radiowaves.left.and.right.slash")
+                Label(L("No new readings · \(age)"), systemImage: "antenna.radiowaves.left.and.right.slash")
+                Label(L("No data · \(age)"), systemImage: "antenna.radiowaves.left.and.right.slash")
             }
             .foregroundStyle(.orange)
         } else if let minutes = entry.minutesToLow {
@@ -770,11 +770,11 @@ struct GlucoseStatusView: View {
         } else {
             let range = GlucoseRange(s.current.mgdl, low: s.targetLow, high: s.targetHigh)
             switch range {
-            case .low: Label("Below \(entry.unit.format(s.targetLow))", systemImage: "exclamationmark.triangle.fill")
+            case .low: Label(L("Below \(entry.unit.format(s.targetLow))"), systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(ColorTheme.current.low)
-            case .high: Label("Above \(entry.unit.format(s.targetHigh))", systemImage: "arrow.up.circle.fill")
+            case .high: Label(L("Above \(entry.unit.format(s.targetHigh))"), systemImage: "arrow.up.circle.fill")
                     .foregroundStyle(ColorTheme.current.high)
-            case .inRange: Label("In range", systemImage: "checkmark.circle.fill")
+            case .inRange: Label(L("In range"), systemImage: "checkmark.circle.fill")
                     .foregroundStyle(ColorTheme.current.inRange)
             }
         }
@@ -881,7 +881,7 @@ struct RangeWidgetView: View {
 
     var body: some View {
         let percent = entry.today ?? 0
-        let text = entry.today.map { "\($0)%" } ?? "--"
+        let text = entry.today.map { L("\($0)%") } ?? "--"
         let met = (entry.today ?? 0) >= entry.goal
         let green = ColorTheme.current.inRange
 
@@ -905,7 +905,9 @@ struct RangeWidgetView: View {
                     Text(text)
                         .font(.system(size: 26, weight: .heavy, design: .rounded))
                         .foregroundStyle(green)
-                    Text("in range")
+                    Text(L("in range"))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 0)
@@ -945,7 +947,7 @@ struct RangeWidgetView: View {
                     Rectangle().fill(.white.opacity(0.6)).frame(height: 1)
                         .offset(y: -18 * Double(entry.goal) / 100)
                 }
-                Text("Goal \(entry.goal)% · last 7 days")
+                Text(L("Goal \(entry.goal)% · last 7 days"))
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
             }
@@ -1135,7 +1137,7 @@ struct ForecastRingView: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Glucose \(entry.unit.format(s.current.mgdl))")
                 .accessibilityValue(signal.isOK
-                                    ? end.map { "Heading to about \(entry.unit.format($0.mgdl)) in 30 minutes" } ?? ""
+                                    ? end.map { L("Heading to about \(entry.unit.format($0.mgdl)) in 30 minutes") } ?? ""
                                     : signal.spoken)
             } else {
                 Image(systemName: "drop.fill")

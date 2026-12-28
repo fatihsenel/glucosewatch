@@ -87,9 +87,9 @@ enum PressureLow {
     static func note(_ episodes: [Episode], unit: GlucoseUnit) -> String {
         guard let first = episodes.first else { return "" }
         let what = episodes.count == 1
-            ? "1 likely pressure low (\(unit.format(first.lowest)) at \(first.start.formatted(date: .omitted, time: .shortened)))"
-            : "\(episodes.count) likely pressure lows"
-        return what + " left out: a fast drop and straight back up, often from lying on the sensor."
+            ? L("1 likely pressure low (\(unit.format(first.lowest)) at \(first.start.formatted(date: .omitted, time: .shortened)))")
+            : L("\(episodes.count) likely pressure lows")
+        return what + L(" left out: a fast drop and straight back up, often from lying on the sensor.")
     }
 
     /// The readings with the low ones of each pressure low left out (the

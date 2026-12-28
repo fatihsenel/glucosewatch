@@ -61,7 +61,7 @@ struct DriveCheckView: View {
             .padding(.horizontal, 4)
             .accessibilityElement(children: .combine)
         }
-        .pageTitle("Drive check", icon: "car.fill", color: tint, back: true)
+        .pageTitle(L("Drive check"), icon: "car.fill", color: tint, back: true)
         .onAppear { WKInterfaceDevice.current().play(check.verdict == .ok ? .success : .directionDown) }
     }
 
@@ -109,19 +109,21 @@ struct AwayOverlay: View {
             }
             Text(summary.headline)
                 .scaledFont(size: 20, weight: .heavy, design: .rounded)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .foregroundStyle(summary.lows > 0 ? GlucoseRange.low.color : summary.inRange >= 0.7 ? GlucoseRange.inRange.color : .orange)
-            row("In range", "\(Int((summary.inRange * 100).rounded()))%")
-            row("Average", "\(unit.format(summary.mean)) \(unit.label)")
+            row(L("In range"), L("\(Int((summary.inRange * 100).rounded()))%"))
+            row(L("Average"), "\(unit.format(summary.mean)) \(unit.label)")
             if let lowest = summary.lowest {
-                row("Lowest", "\(unit.format(lowest.mgdl)) at \(lowest.date.formatted(date: .omitted, time: .shortened))",
+                row(L("Lowest"), L("\(unit.format(lowest.mgdl)) at \(lowest.date.formatted(date: .omitted, time: .shortened))"),
                     color: GlucoseRange.low.color)
             }
             if let highest = summary.highest {
-                row("Highest", "\(unit.format(highest.mgdl)) at \(highest.date.formatted(date: .omitted, time: .shortened))",
+                row(L("Highest"), L("\(unit.format(highest.mgdl)) at \(highest.date.formatted(date: .omitted, time: .shortened))"),
                     color: GlucoseRange.high.color)
             }
             if summary.treated > 0 {
-                row("Treated", summary.treated == 1 ? "1 low" : "\(summary.treated) lows")
+                row(L("Treated"), summary.treated == 1 ? L("1 low") : L("\(summary.treated) lows"))
             }
             if !voiceOver {
                 GeometryReader { geo in
@@ -157,7 +159,7 @@ struct AwayOverlay: View {
 
     private var hoursText: String {
         let h = Int(summary.hours.rounded())
-        return h == 1 ? "hour" : "\(h) hours"
+        return h == 1 ? L("hour") : L("\(h) hours")
     }
 
     private func row(_ name: String, _ value: String, color: Color = .primary) -> some View {
@@ -211,7 +213,7 @@ struct AlertReviewView: View {
             }
             .padding(.horizontal, 2)
         }
-        .pageTitle("Alert review", icon: "bell.badge.fill", color: .red, back: true)
+        .pageTitle(L("Alert review"), icon: "bell.badge.fill", color: .red, back: true)
         .task {
             let high = store.snapshot?.targetHigh ?? 180, unit = store.unit, events = store.events
             review = await Task.detached {
@@ -257,14 +259,14 @@ struct AlertReviewView: View {
         let snoozed = r.counts.reduce(0) { $0 + $1.snoozed }
         let peak = max(r.daily.map { $0.lows + $0.others }.max() ?? 1, 1)
         return VStack(alignment: .leading, spacing: 6) {
-            header("Last 7 days", icon: "bell.badge.fill", color: .red,
-                   trailing: snoozed > 0 ? "\(snoozed) snoozed" : nil)
+            header(L("Last 7 days"), icon: "bell.badge.fill", color: .red,
+                   trailing: snoozed > 0 ? L("\(snoozed) snoozed") : nil)
             HStack(alignment: .bottom, spacing: 8) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("\(r.total)")
                         .scaledFont(size: 30, weight: .heavy, design: .rounded)
                         .foregroundStyle(Color.red.gradient)
-                    Text(String(format: "%.1f a day", perDay))
+                    Text(LF("%.1f a day", perDay))
                         .scaledFont(size: 10, weight: .semibold)
                         .foregroundStyle(.secondary)
                     if r.pressureAlerts > 0 {
@@ -311,7 +313,7 @@ struct AlertReviewView: View {
     private func breakdown(_ r: AlertReview) -> some View {
         let most = max(r.counts.first?.sent ?? 1, 1)
         return VStack(alignment: .leading, spacing: 7) {
-            header("What fired", icon: "list.bullet", color: .secondary)
+            header(L("What fired"), icon: "list.bullet", color: .secondary)
             ForEach(r.counts, id: \.alert) { count in
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 5) {
@@ -358,8 +360,8 @@ struct AlertReviewView: View {
         let peak = max(r.blocks.max() ?? 1, 1)
         let top = r.blocks.firstIndex(of: r.blocks.max() ?? 0) ?? 0
         VStack(alignment: .leading, spacing: 6) {
-            header("When", icon: "clock.fill", color: .orange,
-                   trailing: r.busiest.map { "Busiest \($0.start):00–\(($0.start + 3) % 24):00" })
+            header(L("When"), icon: "clock.fill", color: .orange,
+                   trailing: r.busiest.map { L("Busiest \($0.start):00–\(($0.start + 3) % 24):00") })
             HStack(alignment: .bottom, spacing: 4) {
                 ForEach(0..<r.blocks.count, id: \.self) { i in
                     VStack(spacing: 2) {
@@ -408,8 +410,8 @@ struct AlertReviewView: View {
 
     private func heartCard(_ f: LowHeartRate.Finding) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            header("Heart rate in lows", icon: "heart.fill", color: .pink,
-                   trailing: "\(f.rose) of \(f.lows)")
+            header(L("Heart rate in lows"), icon: "heart.fill", color: .pink,
+                   trailing: L("\(f.rose) of \(f.lows)"))
             HStack(spacing: 3) {
                 ForEach(0..<f.lows, id: \.self) { i in
                     Image(systemName: i < f.rose ? "heart.fill" : "heart")
@@ -441,8 +443,8 @@ struct AlertReviewView: View {
             .cardSurface()
         } else {
             VStack(alignment: .leading, spacing: 8) {
-                header("Try this", icon: "lightbulb.fill", color: .yellow,
-                       trailing: r.suggestions.count > 1 ? "\(r.suggestions.count) ideas" : nil)
+                header(L("Try this"), icon: "lightbulb.fill", color: .yellow,
+                       trailing: r.suggestions.count > 1 ? L("\(r.suggestions.count) ideas") : nil)
                 ForEach(Array(r.suggestions.enumerated()), id: \.offset) { i, tip in
                     if i > 0 { Divider().opacity(0.4) }
                     Text(tip)

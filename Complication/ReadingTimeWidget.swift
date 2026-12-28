@@ -79,7 +79,7 @@ struct ReadingTimeView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Reading time")
-        .accessibilityValue(state.isOK ? "Readings arriving" : state.label)
+        .accessibilityValue(state.isOK ? L("Readings arriving") : state.label)
     }
 
     static func color(_ state: SignalCheck.State) -> Color {

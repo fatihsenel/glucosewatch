@@ -74,32 +74,32 @@ struct SensorLifeState {
         case .warmingUp(let left):
             fraction = 1 - left / (Double(sensor.warmupMinutes) * 60)
             color = .yellow
-            value = "\(max(1, Int((left / 60).rounded(.up))))m"
-            caption = "WARM"
+            value = L("\(max(1, Int((left / 60).rounded(.up))))m")
+            caption = L("WARM")
             warming = true
             ended = false
         case .active(let left):
             fraction = left / (Double(sensor.lifetimeDays) * 86_400)
             let lastDay = left < 86_400
             color = lastDay ? ColorTheme.current.low : .green
-            value = lastDay ? "\(max(1, Int(left / 3600)))h" : "\(Int(left / 86_400))d"
-            caption = lastDay ? "LAST DAY" : "LEFT"
+            value = lastDay ? L("\(max(1, Int(left / 3600)))h") : L("\(Int(left / 86_400))d")
+            caption = lastDay ? L("LAST DAY") : L("LEFT")
             warming = false
             ended = false
         case .expired:
             fraction = 0
             color = ColorTheme.current.low
-            value = "End"
-            caption = "REPLACE"
+            value = L("End")
+            caption = L("REPLACE")
             warming = false
             ended = true
         }
     }
 
     var spoken: String {
-        if warming { return "Sensor warming up, \(value.dropLast()) minutes left" }
-        if ended { return "Sensor ended, replace it" }
-        return "Sensor, \(value) left"
+        if warming { return L("Sensor warming up, \(value.dropLast()) minutes left") }
+        if ended { return L("Sensor ended, replace it") }
+        return L("Sensor, \(value) left")
     }
 }
 

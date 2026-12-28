@@ -17,7 +17,7 @@ struct BedtimeCheckView: View {
                 ProgressView().padding(.top, 30)
             }
         }
-        .pageTitle("Bedtime check", icon: "moon.zzz.fill", color: check.map { color($0.level) } ?? .indigo, back: true)
+        .pageTitle(L("Bedtime check"), icon: "moon.zzz.fill", color: check.map { color($0.level) } ?? .indigo, back: true)
         .task(id: store.snapshot?.current.date) { await load() }
     }
 

@@ -166,32 +166,33 @@ struct AlertReview: Equatable {
            Double(highs.snoozed) / Double(highs.sent) >= 0.5 {
             let raised = high + 20
             let fewer = week.filter { $0.kind == .high && $0.mgdl < raised }.count
-            tips.append("You snoozed \(highs.snoozed) of \(highs.sent) high alerts."
-                        + (fewer > 0 ? " A high limit of \(unit.format(raised)) would have skipped "
-                                       + (fewer == highs.sent ? "all of them." : "about \(fewer) of them.") : ""))
+            tips.append(L("You snoozed \(highs.snoozed) of \(highs.sent) high alerts.")
+                        + (fewer > 0 ? (fewer == highs.sent ? L(" A high limit of \(unit.format(raised)) would have skipped all of them.")
+                                       : L(" A high limit of \(unit.format(raised)) would have skipped about \(fewer) of them.")) : ""))
         }
         if predictedLows >= 4, Double(predictedLowsReached) / Double(predictedLows) <= 0.4 {
-            tips.append("\(predictedLows - predictedLowsReached) of \(predictedLows) Low soon alerts didn't reach low. Still worth keeping if they help you act early.")
+            tips.append(L("\(predictedLows - predictedLowsReached) of \(predictedLows) Low soon alerts didn't reach low. Still worth keeping if they help you act early."))
         }
         if let rising = counts.first(where: { $0.alert == .risingFast }), rising.sent >= 5,
            Double(rising.snoozed) / Double(rising.sent) >= 0.5 {
-            tips.append("Rising fast went off \(rising.sent) times, mostly snoozed. You can turn off Rises too.")
+            tips.append(L("Rising fast went off \(rising.sent) times, mostly snoozed. You can turn off Rises too."))
         }
         if let busiest, busiest.share >= 0.5, !quietHours {
             let end = (busiest.start + 3) % 24
-            let lead = busiest.share >= 0.95 ? "All" : busiest.share >= 0.65 ? "Most" : "Half"
-            tips.append("\(lead) of the non-low alerts came between \(busiest.start):00 and \(end):00. Quiet hours there would hold them; lows still come through.")
+            let lead = busiest.share >= 0.95 ? L("All") : busiest.share >= 0.65 ? L("Most") : L("Half")
+            tips.append(L("\(lead) of the non-low alerts came between \(busiest.start):00 and \(end):00. Quiet hours there would hold them; lows still come through."))
         }
         if pressureAlerts > 0 {
-            tips.append("\(pressureAlerts) low alert\(pressureAlerts == 1 ? "" : "s") came during a fast night drop that went straight back up, "
-                        + "likely from lying on the sensor. Left out of the counts above. Sleeping off the sensor's arm can help.")
+            tips.append(plural(pressureAlerts, "1 low alert came during a fast night drop that went straight back up,",
+                               "\(pressureAlerts) low alerts came during a fast night drop that went straight back up,")
+                        + L(" likely from lying on the sensor. Left out of the counts above. Sleeping off the sensor's arm can help."))
         }
         suggestions = tips
     }
 
     /// The weekly notification: a count, and the first suggestion if there is one.
     var text: (title: String, body: String) {
-        let title = "Alerts this week: \(total)"
+        let title = L("Alerts this week: \(total)")
         let mix = counts.prefix(3).map { "\($0.sent) \($0.alert.shortName)" }.joined(separator: " · ")
         return (title, suggestions.first ?? mix)
     }
@@ -224,16 +225,16 @@ extension GlucoseAlert {
     /// Short plural-friendly name for counts: "5 high", "2 low soon".
     var shortName: String {
         switch self {
-        case .urgentLow: return "urgent low"
-        case .low: return "low"
-        case .predictedLow: return "low soon"
-        case .high: return "high"
-        case .predictedHigh: return "high soon"
-        case .fallingFast: return "falling fast"
-        case .risingFast: return "rising fast"
+        case .urgentLow: return L("urgent low")
+        case .low: return L("low")
+        case .predictedLow: return L("low soon")
+        case .high: return L("high")
+        case .predictedHigh: return L("high soon")
+        case .fallingFast: return L("falling fast")
+        case .risingFast: return L("rising fast")
         }
     }
 
     /// Sentence-case label for lists: "Low soon".
-    var listName: String { shortName.prefix(1).uppercased() + shortName.dropFirst() }
+    var listName: String { shortName.prefix(1).uppercased(with: .current) + shortName.dropFirst() }
 }

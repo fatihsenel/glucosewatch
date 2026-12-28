@@ -42,7 +42,7 @@ struct SensorSiteCard: View {
                 }
             }
             if let previous {
-                Text("The one before was on your \(previous.name.lowercased()).")
+                Text(previous == .left ? "The one before was on your left arm." : "The one before was on your right arm.")
                     .scaledFont(size: 10)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -67,7 +67,7 @@ struct SensorSiteSummaryCard: View {
                         HStack {
                             Text(s.site.name).foregroundStyle(s.site.color)
                             Spacer(minLength: 0)
-                            Text(s.averageDays.map { String(format: "%.1f days", $0) } ?? "in use")
+                            Text(s.averageDays.map { LF("%.1f days", $0) } ?? L("in use"))
                                 .monospacedDigit()
                         }
                         .scaledFont(size: 12, weight: .semibold, design: .rounded)
@@ -80,8 +80,8 @@ struct SensorSiteSummaryCard: View {
                         }
                         .frame(height: 5)
                         .accessibilityHidden(true)
-                        Text("\(s.count) sensor\(s.count == 1 ? "" : "s")"
-                             + (s.endedEarly > 0 ? " · \(s.endedEarly) ended early" : ""))
+                        Text(plural(s.count, "1 sensor", "\(s.count) sensors")
+                             + (s.endedEarly > 0 ? L(" · \(s.endedEarly) ended early") : ""))
                             .scaledFont(size: 10)
                             .foregroundStyle(.secondary)
                     }
@@ -104,7 +104,7 @@ struct SensorSiteChip: View {
         Button { asking = true } label: {
             HStack(spacing: 3) {
                 Image(systemName: site == nil ? "plus" : "figure.arms.open")
-                Text(site?.name ?? "Add arm")
+                Text(site?.name ?? L("Add arm"))
             }
             .scaledFont(size: 11, weight: .semibold, design: .rounded)
             .foregroundStyle(site?.color ?? .secondary)

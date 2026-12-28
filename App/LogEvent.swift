@@ -80,7 +80,7 @@ struct LogEventView: View {
                 }
                 .padding(.horizontal, 4)
             }
-            .pageTitle("Log", icon: "plus", color: .white, back: true)
+            .pageTitle(L("Log"), icon: "plus", color: .white, back: true)
             .navigationDestination(for: LoggedEvent.Kind.self) { kind in
                 EventEntryView(kind: kind)
             }
@@ -207,7 +207,7 @@ struct EventEntryView: View {
     }
 
     private var formatted: String {
-        amount.rounded() == amount ? String(Int(amount)) : String(format: "%.1f", amount)
+        amount.rounded() == amount ? String(Int(amount)) : String(format: "%.1f", locale: .current, amount)
     }
 
     private func stepButton(_ icon: String, action: @escaping () -> Void) -> some View {

@@ -25,7 +25,7 @@ struct FingerstickEntryView: View {
                 HStack(spacing: 6) {
                     stepButton("minus") { value = max(range.lowerBound, value - step) }
                     VStack(spacing: 0) {
-                        Text(unit == .mgdl ? String(Int(value.rounded())) : String(format: "%.1f", value))
+                        Text(unit == .mgdl ? String(Int(value.rounded())) : String(format: "%.1f", locale: .current, value))
                             .scaledFont(size: 34, weight: .heavy, design: .rounded)
                             .foregroundStyle(fingerTint)
                             .monospacedDigit()
@@ -73,7 +73,7 @@ struct FingerstickEntryView: View {
             }
             .padding(.horizontal, 4)
         }
-        .pageTitle("Fingerstick", icon: "drop.fill", color: fingerTint, back: true)
+        .pageTitle(L("Fingerstick"), icon: "drop.fill", color: fingerTint, back: true)
         .onAppear {
             // Start at the sensor's reading: usually a few steps away from the meter.
             let start = store.snapshot.map { unit.convert($0.current.mgdl) } ?? unit.convert(120)
@@ -106,8 +106,8 @@ struct FingerstickEntryView: View {
     }
 
     private func differenceText(_ d: Double) -> String {
-        guard unit.format(abs(d)) != unit.format(0) else { return "Same as the meter" }
-        return "Sensor \(unit.format(abs(d))) \(d > 0 ? "higher" : "lower")"
+        guard unit.format(abs(d)) != unit.format(0) else { return L("Same as the meter") }
+        return d > 0 ? L("Sensor \(unit.format(abs(d))) higher") : L("Sensor \(unit.format(abs(d))) lower")
     }
 
     private func stepButton(_ icon: String, action: @escaping () -> Void) -> some View {
@@ -163,7 +163,7 @@ struct FingerstickCard: View {
                     .scaledFont(size: 12, weight: .semibold)
                     .foregroundStyle(accuracy.leaning == 0 ? GlucoseRange.inRange.color : .orange)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("\(accuracy.used) check\(accuracy.used == 1 ? "" : "s") · \(Int((accuracy.agreement * 100).rounded()))% within 15/15 · MARD \(Int((accuracy.mard * 100).rounded()))%")
+                Text(plural(accuracy.used, "1 check", "\(accuracy.used) checks") + L(" · \(Int((accuracy.agreement * 100).rounded()))% within 15/15 · MARD \(Int((accuracy.mard * 100).rounded()))%"))
                     .scaledFont(size: 9)
                     .foregroundStyle(.secondary)
             } else if checks.isEmpty {
@@ -178,7 +178,7 @@ struct FingerstickCard: View {
             }
             if let previous {
                 let bias = previous.accuracy.bias
-                Text("Sensor from \(previous.sensor.activated.formatted(.dateTime.month(.abbreviated).day())): \(previous.accuracy.leaning == 0 ? "close to the meter" : "\(unit.format(abs(bias))) \(bias > 0 ? "high" : "low")") (\(previous.accuracy.used))")
+                Text("Sensor from \(previous.sensor.activated.formatted(.dateTime.month(.abbreviated).day())): \(previous.accuracy.leaning == 0 ? L("close to the meter") : bias > 0 ? L("\(unit.format(abs(bias))) high") : L("\(unit.format(abs(bias))) low")) (\(previous.accuracy.used))")
                     .scaledFont(size: 9)
                     .foregroundStyle(.secondary)
             }

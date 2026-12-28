@@ -121,15 +121,15 @@ enum LowHistory {
             if let recovery = typicalRecovery {
                 let minutes = max(1, Int((recovery / 60).rounded()))
                 if let grams = typicalGrams {
-                    parts.append("\(Int(grams.rounded())) g usually brings you back in about \(minutes) min.")
+                    parts.append(L("\(Int(grams.rounded())) g usually brings you back in about \(minutes) min."))
                 } else {
-                    parts.append("Back in range in about \(minutes) min, typically.")
+                    parts.append(L("Back in range in about \(minutes) min, typically."))
                 }
             }
             if rebounds > 0, let peak = typicalReboundPeak {
-                parts.append("\(rebounds) of \(withPeak) went above \(unit.format(high)) within 3 h after, typically to \(unit.format(peak)).")
+                parts.append(L("\(rebounds) of \(withPeak) went above \(unit.format(high)) within 3 h after, typically to \(unit.format(peak))."))
             } else if withPeak >= 2 {
-                parts.append("None went above \(unit.format(high)) afterwards.")
+                parts.append(L("None went above \(unit.format(high)) afterwards."))
             }
             return parts.isEmpty ? nil : parts.joined(separator: " ")
         }

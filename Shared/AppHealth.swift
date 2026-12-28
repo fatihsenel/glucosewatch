@@ -27,9 +27,9 @@ struct HealthEvent: Codable, Equatable, Identifiable, Sendable {
 
     var title: String {
         switch kind {
-        case .unexpectedExit: detail.map { "Closed while opening, \($0)" } ?? "Closed unexpectedly while open"
-        case .hang: String(format: "Froze for %.1f s", seconds ?? 0)
-        case .safeMode: "Dial reset to Ring" + (detail.map { " (was \($0))" } ?? "")
+        case .unexpectedExit: detail.map { L("Closed while opening, \($0)") } ?? L("Closed unexpectedly while open")
+        case .hang: LF("Froze for %.1f s", seconds ?? 0)
+        case .safeMode: L("Dial reset to Ring") + (detail.map { L(" (was \($0))") } ?? "")
         }
     }
 
@@ -61,8 +61,8 @@ enum LaunchStep: String, Codable, Sendable {
     /// What the app was in the middle of; nil once open.
     var doing: String? {
         switch self {
-        case .building: "building the screen"
-        case .drawn: "showing the first screen"
+        case .building: L("building the screen")
+        case .drawn: L("showing the first screen")
         case .open: nil
         }
     }

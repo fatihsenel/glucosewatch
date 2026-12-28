@@ -47,7 +47,7 @@ struct SpeedDialView: View {
                 }
             }
         }
-        .pageTitle("Speed", icon: "gauge.with.needle.fill", color: .teal, back: true)
+        .pageTitle(L("Speed"), icon: "gauge.with.needle.fill", color: .teal, back: true)
     }
 
     private func content(_ snapshot: GlucoseSnapshot, _ r: SpeedDial.Reading) -> some View {

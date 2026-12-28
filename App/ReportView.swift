@@ -55,7 +55,7 @@ struct ReportView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .pageTitle("Report", icon: "doc.text.fill", color: GlucoseRange.inRange.color, back: true)
+        .pageTitle(L("Report"), icon: "doc.text.fill", color: GlucoseRange.inRange.color, back: true)
         .pageBackground(GlucoseRange.inRange.color.opacity(0.5), for: .navigation)
     }
 
@@ -100,7 +100,7 @@ struct ReportSummary: View {
         let stats = report.stats
         VStack(alignment: .leading, spacing: 8) {
             if showsName {
-                Text("Glucose report\(snapshot.patientName.isEmpty ? "" : " · \(snapshot.patientName)")")
+                Text(L("Glucose report") + (snapshot.patientName.isEmpty ? "" : " · \(snapshot.patientName)"))
                     .scaledFont(size: 15, weight: .bold)
                     .foregroundStyle(.white)
             }
@@ -123,17 +123,17 @@ struct ReportSummary: View {
             BandLegend(stats: stats)
 
             HStack(spacing: 6) {
-                StatTile(title: "AVG", value: unit.format(stats.mean),
+                StatTile(title: L("AVG"), value: unit.format(stats.mean),
                          tint: RangeBand(stats.mean, low: snapshot.targetLow, high: snapshot.targetHigh).color)
-                StatTile(title: "GMI", value: String(format: "%.1f%%", stats.gmi), tint: .white)
-                StatTile(title: "CV", value: "\(Int(stats.cv.rounded()))%",
+                StatTile(title: L("GMI"), value: String(format: "%.1f%%", locale: .current, stats.gmi), tint: .white)
+                StatTile(title: L("CV"), value: L("\(Int(stats.cv.rounded()))%"),
                          tint: stats.cv <= 36 ? GlucoseRange.inRange.color : GlucoseRange.high.color)
             }
 
             VStack(alignment: .leading, spacing: 3) {
-                row("Low episodes", "\(report.lowEpisodes)")
-                if let carbs = report.carbsPerDay { row("Carbs logged", "\(Int(carbs.rounded())) g/day") }
-                if let insulin = report.insulinPerDay { row("Insulin logged", String(format: "%.1f U/day", insulin)) }
+                row(L("Low episodes"), "\(report.lowEpisodes)")
+                if let carbs = report.carbsPerDay { row(L("Carbs logged"), L("\(Int(carbs.rounded())) g/day")) }
+                if let insulin = report.insulinPerDay { row(L("Insulin logged"), LF("%.1f U/day", insulin)) }
             }
 
             Text("15-minute slots from LibreLinkUp follower data. GMI is reliable with 14 days at 70%+ coverage. Not a medical device.")
@@ -205,9 +205,9 @@ struct CompareCard: View {
 
     private func words(_ d: PeriodComparison.Change.Direction) -> String {
         switch d {
-        case .better: return "better"
-        case .worse: return "worse"
-        case .same: return "about the same"
+        case .better: return L("better")
+        case .worse: return L("worse")
+        case .same: return L("about the same")
         }
     }
 }

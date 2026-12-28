@@ -159,16 +159,16 @@ enum LLUError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .notLoggedIn: return "Not signed in."
-        case .badCredentials: return "Wrong email or password."
+        case .notLoggedIn: return L("Not signed in.")
+        case .badCredentials: return L("Wrong email or password.")
         case .actionRequired(let step):
-            return "LibreLinkUp needs you to accept new terms (\(step)). Open the LibreLinkUp phone app, sign in once, then try again."
+            return L("LibreLinkUp needs you to accept new terms (\(step)). Open the LibreLinkUp phone app, sign in once, then try again.")
         case .versionRejected(let minimum):
-            return "LibreLinkUp rejected the app version" + (minimum.map { " (needs \($0))" } ?? "") + "."
-        case .unauthorized: return "Session expired."
-        case .noConnections: return "This account follows nobody yet. Accept the invite in LibreLinkUp first."
-        case .server(let code, let message): return "LibreLinkUp error \(code)" + (message.map { ": \($0)" } ?? "")
-        case .unexpectedResponse(let http, _): return "Unexpected response from LibreLinkUp (HTTP \(http))."
+            return L("LibreLinkUp rejected the app version") + (minimum.map { L(" (needs \($0))") } ?? "") + "."
+        case .unauthorized: return L("Session expired.")
+        case .noConnections: return L("This account follows nobody yet. Accept the invite in LibreLinkUp first.")
+        case .server(let code, let message): return L("LibreLinkUp error \(code)") + (message.map { ": \($0)" } ?? "")
+        case .unexpectedResponse(let http, _): return L("Unexpected response from LibreLinkUp (HTTP \(http)).")
         }
     }
 }

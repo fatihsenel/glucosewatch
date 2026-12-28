@@ -20,7 +20,7 @@ enum Patterns {
         case night, morning, afternoon, evening
         /// 0–6, 6–12, 12–18, 18–24.
         init(hour: Int) { self = DayPart(rawValue: min(3, hour / 6))! }
-        var name: String { ["night", "morning", "afternoon", "evening"][rawValue] }
+        var name: String { [L("in the night"), L("in the morning"), L("in the afternoon"), L("in the evening")][rawValue] }
         var hours: String { ["00–06", "06–12", "12–18", "18–24"][rawValue] }
     }
 
@@ -65,7 +65,7 @@ enum Patterns {
                list.count >= minimumLows, Double(list.count) / Double(lows.count) >= clusterShare {
                 findings.append(PatternFinding(
                     kind: .lowTime,
-                    text: "\(list.count) of \(lows.count) lows were in the \(part.name) (\(part.hours)).",
+                    text: L("\(list.count) of \(lows.count) lows were \(part.name) (\(part.hours))."),
                     symbol: "clock.badge.exclamationmark", concern: true))
             }
             let byDay = Dictionary(grouping: lows) { calendar.component(.weekday, from: $0) }
@@ -73,7 +73,7 @@ enum Patterns {
                list.count >= minimumLows, Double(list.count) / Double(lows.count) >= clusterShare {
                 let name = calendar.weekdaySymbols[weekday - 1]
                 findings.append(PatternFinding(
-                    kind: .lowWeekday, text: "\(list.count) of \(lows.count) lows were on \(name)s.",
+                    kind: .lowWeekday, text: L("\(list.count) of \(lows.count) lows were on \(name)s."),
                     symbol: "calendar.badge.exclamationmark", concern: true))
             }
         }
@@ -89,7 +89,7 @@ enum Patterns {
            share >= highFloor, share >= overallHigh * highFactor {
             findings.append(PatternFinding(
                 kind: .highTime,
-                text: "Highs cluster in the \(part.name): \(Int((share * 100).rounded()))% of \(part.hours) readings are above range, vs \(Int((overallHigh * 100).rounded()))% overall.",
+                text: L("Highs cluster \(part.name): \(Int((share * 100).rounded()))% of \(part.hours) readings are above range, vs \(Int((overallHigh * 100).rounded()))% overall."),
                 symbol: "arrow.up.circle", concern: true))
         }
 
@@ -104,7 +104,7 @@ enum Patterns {
             if lateRise - earlyRise >= lateMealGap {
                 findings.append(PatternFinding(
                     kind: .lateMeals,
-                    text: "Meals after \(lateMealHour):00 rise about \(unit.format(lateRise - earlyRise)) \(unit.label) more than earlier meals (\(late.count) late, \(early.count) earlier).",
+                    text: L("Meals after \(lateMealHour):00 rise about \(unit.format(lateRise - earlyRise)) \(unit.label) more than earlier meals (\(late.count) late, \(early.count) earlier)."),
                     symbol: "moon.stars", concern: true))
             }
         }
@@ -128,7 +128,7 @@ enum Patterns {
             if abs(we - wd) >= weekendGap {
                 findings.append(PatternFinding(
                     kind: .weekend,
-                    text: "Weekends: \(Int(we.rounded()))% in range, weekdays: \(Int(wd.rounded()))%.",
+                    text: L("Weekends: \(Int(we.rounded()))% in range, weekdays: \(Int(wd.rounded()))%."),
                     symbol: "calendar", concern: we < wd))
             }
         }
@@ -201,7 +201,7 @@ enum ExerciseInsight {
     }
 
     static func name(for event: LoggedEvent) -> String {
-        guard let text = event.text?.trimmingCharacters(in: .whitespaces), !text.isEmpty else { return "Exercise" }
+        guard let text = event.text?.trimmingCharacters(in: .whitespaces), !text.isEmpty else { return L("Exercise") }
         return text
     }
 }

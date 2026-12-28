@@ -36,7 +36,7 @@ struct A1cCard: View {
             }
             HStack(alignment: .bottom, spacing: 8) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(String(format: "%.1f%%", s.percent))
+                    Text(String(format: "%.1f%%", locale: .current, s.percent))
                         .scaledFont(size: 30, weight: .heavy, design: .rounded)
                         .monospacedDigit()
                         .foregroundStyle(tint.gradient)
@@ -52,19 +52,19 @@ struct A1cCard: View {
                     .frame(width: 66, height: 48)
             }
             if let change = e.monthChange, abs(change) >= 0.1 {
-                Label(String(format: "%@%.1f vs the month before", change > 0 ? "+" : "−", abs(change)),
+                Label(LF("%@%.1f vs the month before", change > 0 ? "+" : "−", abs(change)),
                       systemImage: change > 0 ? "arrow.up.right" : "arrow.down.right")
                     .scaledFont(size: 10, weight: .semibold)
                     .foregroundStyle(change > 0 ? GlucoseRange.high.color : GlucoseRange.inRange.color)
             }
             if let forecast = s.forecast, let next = s.nextLab {
-                Label(String(format: "Lab %@: ~%.1f%%", next.formatted(.dateTime.month(.abbreviated).day()), forecast),
+                Label(LF("Lab %@: ~%.1f%%", next.formatted(.dateTime.month(.abbreviated).day()), forecast),
                       systemImage: "calendar")
                     .scaledFont(size: 10, weight: .semibold)
                     .foregroundStyle(A1cStyle.color(forecast))
             }
             if let goal = s.goal, let onTrack = s.onTrack {
-                Label(String(format: "Goal %.1f%%: %@", goal, onTrack ? "on track" : "not yet"),
+                Label(LF("Goal %.1f%%: %@", goal, onTrack ? L("on track") : L("not yet")),
                       systemImage: onTrack ? "checkmark.circle.fill" : "target")
                     .scaledFont(size: 10, weight: .semibold)
                     .foregroundStyle(onTrack ? GlucoseRange.inRange.color : .orange)
@@ -93,14 +93,14 @@ enum A1cStyle {
     }
 
     static func spoken(_ s: A1cSummary) -> String {
-        var text = String(format: "Estimated A1c %.1f percent over 90 days", s.percent)
-        if s.calibration != nil { text += ", matched to your lab" }
+        var text = LF("Estimated A1c %.1f percent over 90 days", s.percent)
+        if s.calibration != nil { text += L(", matched to your lab") }
         text += ". "
         if let f = s.forecast, let next = s.nextLab {
-            text += String(format: "About %.1f percent expected on %@. ", f, next.formatted(date: .abbreviated, time: .omitted))
+            text += LF("About %.1f percent expected on %@. ", f, next.formatted(date: .abbreviated, time: .omitted))
         }
         if let goal = s.goal, let onTrack = s.onTrack {
-            text += String(format: "Goal %.1f percent, %@. ", goal, onTrack ? "on track" : "not on track yet")
+            text += LF("Goal %.1f percent, %@. ", goal, onTrack ? L("on track") : L("not on track yet"))
         }
         return text + s.estimate.note
     }

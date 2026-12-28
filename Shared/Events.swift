@@ -7,10 +7,10 @@ struct LoggedEvent: Codable, Identifiable, Hashable, Sendable {
 
         var name: String {
             switch self {
-            case .meal: return "Meal"
-            case .insulin: return "Insulin"
-            case .exercise: return "Exercise"
-            case .note: return "Note"
+            case .meal: return L("Meal")
+            case .insulin: return L("Insulin")
+            case .exercise: return L("Exercise")
+            case .note: return L("Note")
             }
         }
 
@@ -26,9 +26,9 @@ struct LoggedEvent: Codable, Identifiable, Hashable, Sendable {
         /// Unit of `amount`, or nil when the kind has no amount.
         var unitLabel: String? {
             switch self {
-            case .meal: return "g carbs"
-            case .insulin: return "units"
-            case .exercise: return "min"
+            case .meal: return L("g carbs")
+            case .insulin: return L("units")
+            case .exercise: return L("min")
             case .note: return nil
             }
         }
@@ -62,9 +62,9 @@ struct LoggedEvent: Codable, Identifiable, Hashable, Sendable {
 
     /// "45 g carbs", "4.5 units", "30 min", or the note text.
     var detail: String {
-        if kind == .note { return text?.isEmpty == false ? text! : "Note" }
+        if kind == .note { return text?.isEmpty == false ? text! : L("Note") }
         guard let amount, let unit = kind.unitLabel else { return kind.name }
-        let number = amount.rounded() == amount ? String(Int(amount)) : String(format: "%.1f", amount)
+        let number = amount.rounded() == amount ? String(Int(amount)) : String(format: "%.1f", locale: .current, amount)
         return "\(number) \(unit)"
     }
 }

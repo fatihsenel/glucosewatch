@@ -67,7 +67,7 @@ struct AlertChartView: View {
     /// What kind of alert, then the value large, so it reads at a glance.
     private func header(_ kind: GlucoseAlert, _ s: GlucoseSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Label(kind.name.uppercased(), systemImage: kind.symbol)
+            Label(kind.name.uppercased(with: .current), systemImage: kind.symbol)
                 .font(.system(size: 12, weight: .black, design: .rounded))
                 .foregroundStyle(.white)
                 .lineLimit(1)

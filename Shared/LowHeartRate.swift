@@ -64,9 +64,9 @@ enum LowHeartRate {
     /// "Your heart rate rose during 3 of 5 lows, typically by 18 bpm."
     static func note(_ f: Finding) -> String {
         guard f.rose > 0 else {
-            return "Your heart rate stayed about the same during \(f.lows) lows. Some people feel lows less over time; the alerts are there for that."
+            return L("Your heart rate stayed about the same during \(f.lows) lows. Some people feel lows less over time; the alerts are there for that.")
         }
-        return "Your heart rate rose during \(f.rose) of \(f.lows) lows, typically by \(Int(f.typicalRise.rounded())) bpm. A racing heart can be an early sign of a low."
+        return L("Your heart rate rose during \(f.rose) of \(f.lows) lows, typically by \(Int(f.typicalRise.rounded())) bpm. A racing heart can be an early sign of a low.")
     }
 
     /// The latest sample, if recent enough to show next to the reading.

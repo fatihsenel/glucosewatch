@@ -6,10 +6,10 @@ enum ColorTheme: String, CaseIterable, Sendable {
 
     var name: String {
         switch self {
-        case .classic: return "Classic"
-        case .ocean: return "Ocean"
-        case .colorblind: return "Clear"
-        case .minimal: return "Minimal"
+        case .classic: return L("Classic")
+        case .ocean: return L("Ocean")
+        case .colorblind: return String(localized: "Clear (colours)", defaultValue: "Clear", bundle: Localized.bundle)
+        case .minimal: return L("Minimal")
         }
     }
 
@@ -77,12 +77,12 @@ enum DialStyle: String, CaseIterable, Sendable {
 
     var name: String {
         switch self {
-        case .ring: return "Ring"
-        case .bold: return "Bold"
-        case .thin: return "Thin"
-        case .gauge: return "Gauge"
-        case .number: return "Number"
-        case .glance: return "Glance"
+        case .ring: return L("Ring")
+        case .bold: return L("Bold")
+        case .thin: return L("Thin")
+        case .gauge: return L("Gauge")
+        case .number: return L("Number")
+        case .glance: return L("Glance")
         }
     }
 

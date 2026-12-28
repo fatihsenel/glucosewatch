@@ -103,10 +103,10 @@ enum Diagnostics {
 
     /// "Background run · 6 min late" (or early).
     static func startMessage(requested: Date?, now: Date) -> String {
-        guard let requested else { return "Background run" }
+        guard let requested else { return L("Background run") }
         let minutes = Int((now.timeIntervalSince(requested) / 60).rounded())
-        if minutes == 0 { return "Background run · on time" }
-        return "Background run · \(abs(minutes)) min \(minutes > 0 ? "late" : "early")"
+        if minutes == 0 { return L("Background run · on time") }
+        return minutes > 0 ? L("Background run · \(minutes) min late") : L("Background run · \(-minutes) min early")
     }
 
     static func timing(_ entries: [DiagnosticEntry], since: Date) -> BackgroundTiming {
@@ -138,30 +138,30 @@ enum Diagnostics {
     static func describe(_ error: Error) -> String {
         if let url = error as? URLError {
             switch url.code {
-            case .notConnectedToInternet: return "Offline (no internet)"
-            case .timedOut: return "Timed out"
-            case .networkConnectionLost: return "Connection lost"
-            case .cannotFindHost, .dnsLookupFailed: return "Can't find server"
-            default: return "Network error \(url.code.rawValue)"
+            case .notConnectedToInternet: return L("Offline (no internet)")
+            case .timedOut: return L("Timed out")
+            case .networkConnectionLost: return L("Connection lost")
+            case .cannotFindHost, .dnsLookupFailed: return L("Can't find server")
+            default: return L("Network error \(url.code.rawValue)")
             }
         }
         if let llu = error as? LLUError {
             switch llu {
-            case .notLoggedIn: return "Not signed in"
-            case .badCredentials: return "Wrong email or password"
-            case .actionRequired: return "LibreLinkUp needs terms accepted"
-            case .versionRejected: return "App version rejected"
-            case .unauthorized: return "Session expired"
-            case .noConnections: return "No one followed"
-            case .server(let code, _): return "LibreLinkUp error \(code)"
-            case .unexpectedResponse(let http, _): return "Unexpected response (HTTP \(http))"
+            case .notLoggedIn: return L("Not signed in")
+            case .badCredentials: return L("Wrong email or password")
+            case .actionRequired: return L("LibreLinkUp needs terms accepted")
+            case .versionRejected: return L("App version rejected")
+            case .unauthorized: return L("Session expired")
+            case .noConnections: return L("No one followed")
+            case .server(let code, _): return L("LibreLinkUp error \(code)")
+            case .unexpectedResponse(let http, _): return L("Unexpected response (HTTP \(http))")
             }
         }
         if let waiting = error as? ConnectionHealth.Waiting {
-            return "Backing off (\(waiting.problem.rawValue)) until \(waiting.until.formatted(date: .omitted, time: .shortened))"
+            return L("Backing off (\(waiting.problem.title)) until \(waiting.until.formatted(date: .omitted, time: .shortened))")
         }
-        if error is CancellationError { return "Cancelled" }
-        return "Error: \(String(describing: type(of: error)))"
+        if error is CancellationError { return L("Cancelled") }
+        return L("Error: \(String(describing: type(of: error)))")
     }
 
     // MARK: File

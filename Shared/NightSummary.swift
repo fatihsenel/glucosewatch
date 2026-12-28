@@ -23,7 +23,25 @@ struct NightReport: Equatable, Sendable {
     /// stats or the lowest value.
     var pressureLows: [PressureLow.Episode] = []
 
-    enum Stability: String { case steady, moderate, variable }
+    enum Stability: String {
+        case steady, moderate, variable
+        /// "Steady", for the badge.
+        var name: String {
+            switch self {
+            case .steady: return L("Steady")
+            case .moderate: return L("Moderate")
+            case .variable: return L("Variable")
+            }
+        }
+        /// "steady", inside a line of text.
+        var inLine: String {
+            switch self {
+            case .steady: return L("steady")
+            case .moderate: return L("moderate")
+            case .variable: return L("variable")
+            }
+        }
+    }
 
     var stability: Stability { cv <= 20 ? .steady : cv <= 36 ? .moderate : .variable }
 }
@@ -103,22 +121,23 @@ enum NightSummary {
     }
 
     static func text(_ r: NightReport, unit: GlucoseUnit) -> (title: String, body: String) {
-        let title = "\(isSleep(.init(start: r.start, end: r.end)) ? "Your sleep" : "Last night") · \(Int((r.inRange * 100).rounded()))% in range"
+        let title = (isSleep(.init(start: r.start, end: r.end)) ? L("Your sleep") : L("Last night"))
+            + L(" · \(Int((r.inRange * 100).rounded()))% in range")
         let time = { (d: Date) in d.formatted(date: .omitted, time: .shortened) }
-        var parts = ["Avg \(unit.format(r.average)) \(unit.label)"]
+        var parts = [L("Avg \(unit.format(r.average)) \(unit.label)")]
         if r.lowEpisodes.isEmpty {
-            parts.append("no lows")
-            parts.append("lowest \(unit.format(r.lowest.mgdl)) at \(time(r.lowest.date))")
+            parts.append(L("no lows"))
+            parts.append(L("lowest \(unit.format(r.lowest.mgdl)) at \(time(r.lowest.date))"))
         } else {
             let n = r.lowEpisodes.count
-            parts.append("\(n) low\(n == 1 ? "" : "s"), lowest \(unit.format(r.lowest.mgdl)) at \(time(r.lowest.date))")
+            parts.append(plural(n, "1 low", "\(n) lows") + L(", lowest \(unit.format(r.lowest.mgdl)) at \(time(r.lowest.date))"))
         }
         if !r.pressureLows.isEmpty {
             let n = r.pressureLows.count
-            parts.append("\(n) likely pressure low\(n == 1 ? "" : "s")")
+            parts.append(plural(n, "1 likely pressure low", "\(n) likely pressure lows"))
         }
-        if r.highHours >= 0.5 { parts.append(String(format: "%.1f h high", r.highHours)) }
-        parts.append(r.stability.rawValue)
+        if r.highHours >= 0.5 { parts.append(LF("%.1f h high", r.highHours)) }
+        parts.append(r.stability.inLine)
         return (title, parts.joined(separator: " · "))
     }
 
@@ -142,7 +161,7 @@ enum NightSummary {
         do {
             try await UNUserNotificationCenter.current().add(request)
             AppGroup.defaults.set(nightKey, forKey: sentKey)
-            Diagnostics.log(.info, "Night summary sent")
+            Diagnostics.log(.info, L("Night summary sent"))
         } catch {}
     }
 }

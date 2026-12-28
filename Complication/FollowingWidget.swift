@@ -63,6 +63,6 @@ struct FollowingWidgetView: View {
         }
         .widgetAccentable()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(person.name), \(value)" + (stale ? ", no recent reading" : reading.map { ", \($0.trend.spoken)" } ?? ""))
+        .accessibilityLabel("\(person.name), \(value)" + (stale ? L(", no recent reading") : reading.map { ", \($0.trend.spoken)" } ?? ""))
     }
 }

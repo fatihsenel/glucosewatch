@@ -35,8 +35,8 @@ struct BedtimeCheck: Equatable {
         let nights = pastNights.count
         let withLows = pastNights.filter { !$0.lowEpisodes.isEmpty }.count
         guard let current, now.timeIntervalSince(current.date) <= maxAge else {
-            return BedtimeCheck(level: .noData, title: "No recent reading",
-                                detail: "Check with a fingerstick before bed.", reasons: [],
+            return BedtimeCheck(level: .noData, title: L("No recent reading"),
+                                detail: L("Check with a fingerstick before bed."), reasons: [],
                                 mgdl: current?.mgdl, in30: nil, nightsWithLows: withLows, nights: nights)
         }
         let value = current.mgdl
@@ -49,44 +49,45 @@ struct BedtimeCheck: Equatable {
         // Room above the night low, from where it is or where it's heading, whichever is lower.
         let falling = in30.map { $0 < value - 15 } ?? false
         let lowest = falling ? min(value, in30!) : value
-        let heading = falling ? "Falling to about \(fmt(in30!)) in 30 min" : nil
+        let heading = falling ? L("Falling to about \(fmt(in30!)) in 30 min") : nil
         if lowest < nightLow + close {
             score += 2
-            reasons.append((heading.map { $0 + "," } ?? "\(fmt(value)) is") + " close to your night low of \(fmt(nightLow)).")
+            reasons.append(heading.map { $0 + L(", close to your night low of \(fmt(nightLow)).") }
+                ?? L("\(fmt(value)) is close to your night low of \(fmt(nightLow))."))
         } else if lowest < nightLow + roomy {
             score += 1
-            reasons.append(heading.map { $0 + "." } ?? "\(fmt(value)) leaves less room than \(fmt(nightLow + roomy)) would.")
+            reasons.append(heading.map { $0 + "." } ?? L("\(fmt(value)) leaves less room than \(fmt(nightLow + roomy)) would."))
         } else if let heading {
             score += 1
             reasons.append(heading + ".")
         }
         if let units = risk.insulin {
             score += 1
-            reasons.append(String(format: "%.1f u of insulin still working.", units))
+            reasons.append(LF("%.1f u of insulin still working.", units))
         }
         if exercisedToday {
             score += 1
-            reasons.append("Exercise today: lows can come hours later.")
+            reasons.append(L("Exercise today: lows can come hours later."))
         }
         if nights >= minimumNights, Double(withLows) / Double(nights) >= nightShare {
             score += 1
-            reasons.append("Lows on \(withLows) of your last \(nights) nights.")
+            reasons.append(L("Lows on \(withLows) of your last \(nights) nights."))
         }
 
         let level: Level = score >= 4 ? .higher : score >= 2 ? .some : .calm
-        let watching = alertsOn ? " Low alerts stay on overnight." : ""
+        let watching = alertsOn ? L(" Low alerts stay on overnight.") : ""
         switch level {
         case .calm:
-            return BedtimeCheck(level: .calm, title: "Looks calm tonight",
-                                detail: "Nothing here points to a low." + watching, reasons: reasons,
+            return BedtimeCheck(level: .calm, title: L("Looks calm tonight"),
+                                detail: L("Nothing here points to a low.") + watching, reasons: reasons,
                                 mgdl: value, in30: in30, nightsWithLows: withLows, nights: nights)
         case .some:
-            return BedtimeCheck(level: .some, title: "Some low risk tonight",
-                                detail: "A small snack or a check later can help." + watching, reasons: reasons,
+            return BedtimeCheck(level: .some, title: L("Some low risk tonight"),
+                                detail: L("A small snack or a check later can help.") + watching, reasons: reasons,
                                 mgdl: value, in30: in30, nightsWithLows: withLows, nights: nights)
         default:
-            return BedtimeCheck(level: .higher, title: "Higher low risk tonight",
-                                detail: "Worth a snack before sleep, or a check in the night." + watching, reasons: reasons,
+            return BedtimeCheck(level: .higher, title: L("Higher low risk tonight"),
+                                detail: L("Worth a snack before sleep, or a check in the night.") + watching, reasons: reasons,
                                 mgdl: value, in30: in30, nightsWithLows: withLows, nights: nights)
         }
     }

@@ -28,7 +28,7 @@ struct A1cDrivers {
 
     var change: Double { parts.map(\.effect).reduce(0, +) }
 
-    static let partNames = [(0..<6, "Night"), (6..<12, "Morning"), (12..<18, "Afternoon"), (18..<24, "Evening")]
+    static var partNames: [(Range<Int>, String)] { [(0..<6, L("Night")), (6..<12, L("Morning")), (12..<18, L("Afternoon")), (18..<24, L("Evening"))] }
 
     init?(slots: [GlucoseReading], now: Date, low: Double, high: Double, calendar: Calendar = .current) {
         let month = Self.monthDays * 86_400
@@ -58,9 +58,16 @@ struct A1cDrivers {
 
     /// One sentence, e.g. "Mostly nights: 24 mg/dL lower on average."
     func headline(unit: GlucoseUnit) -> String {
-        guard let main else { return "Steady: no part of the day moved it by more than 0.05." }
-        let direction = main.mean < main.previousMean ? "lower" : "higher"
-        return "Mostly \(main.name.lowercased())s: \(unit.format(abs(main.mean - main.previousMean))) \(unit.label) \(direction) on average."
+        guard let main else { return L("Steady: no part of the day moved it by more than 0.05.") }
+        let amount = "\(unit.format(abs(main.mean - main.previousMean))) \(unit.label)"
+        let when: String
+        switch main.hours.lowerBound {
+        case 0: when = L("Mostly nights: ")
+        case 6: when = L("Mostly mornings: ")
+        case 12: when = L("Mostly afternoons: ")
+        default: when = L("Mostly evenings: ")
+        }
+        return when + (main.mean < main.previousMean ? L("\(amount) lower on average.") : L("\(amount) higher on average."))
     }
 }
 

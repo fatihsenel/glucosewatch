@@ -1712,4 +1712,48 @@ final class Logic20Tests: XCTestCase {
         XCTAssertFalse(WeeklyReport.text(report, previous: nil, unit: .mgdl, streak: 1).body.contains("streak"))
         XCTAssertEqual(DeepLink.action(from: DeepLink.week), .week)
     }
+
+    /// Every language has every text, with the same values in it. A wrong
+    /// placeholder would crash or print nonsense only in that language.
+    func testTranslationsAreComplete() throws {
+        func table(_ language: String) throws -> [String: String] {
+            let path = try XCTUnwrap(Localized.bundle.path(forResource: "Localizable", ofType: "strings", inDirectory: nil, forLocalization: language), language)
+            return try XCTUnwrap(NSDictionary(contentsOfFile: path) as? [String: String], language)
+        }
+        /// Placeholders in argument order, plus the number of literal percent signs.
+        func values(_ text: String) -> [String] {
+            let regex = try! NSRegularExpression(pattern: #"%(?:(\d+)\$)?(lld|0?\d*d|@|g|\.\d+f|%)"#)
+            let source = text as NSString
+            var next = 0, found: [(Int, String)] = [], percents = 0
+            for match in regex.matches(in: text, range: NSRange(location: 0, length: source.length)) {
+                let kind = source.substring(with: match.range(at: 2))
+                if kind == "%" { percents += 1; continue }
+                next += 1
+                let place = match.range(at: 1)
+                found.append((place.location == NSNotFound ? next : Int(source.substring(with: place))!, kind))
+            }
+            return found.sorted { $0.0 < $1.0 }.map { "\($0.0)\($0.1)" } + ["\(percents)%"]
+        }
+        let german = try table("de")
+        XCTAssertGreaterThan(german.count, 1_400)
+        for language in ["fr", "es", "it", "tr"] {
+            XCTAssertEqual(Set(try table(language).keys), Set(german.keys), language)
+        }
+        for language in ["de", "fr", "es", "it", "tr"] {
+            for (key, text) in try table(language) {
+                XCTAssertFalse(text.isEmpty, "\(language): \(key)")
+                // Text without values is never formatted, so its % is plain.
+                guard values(key).count > 1 else { continue }
+                XCTAssertEqual(values(text), values(key), "\(language): \(key)")
+            }
+        }
+    }
+
+    func testPercentSignsSurviveLookup() {
+        XCTAssertEqual(L("Week at 80%"), "Week at 80%")
+        XCTAssertEqual(L("target ≤ 36%"), "target ≤ 36%")
+        XCTAssertEqual(L("In range \(82)%"), "In range 82%")
+        XCTAssertEqual(LF("GMI %.1f%%", 6.4), "GMI 6.4%")
+        XCTAssertEqual(L("Clear (colours)"), "Clear", "the key only tells it apart")
+    }
 }

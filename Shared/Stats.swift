@@ -20,11 +20,11 @@ enum RangeBand: CaseIterable {
 
     var name: String {
         switch self {
-        case .veryLow: return "Very low"
-        case .low: return "Low"
-        case .inRange: return "In range"
-        case .high: return "High"
-        case .veryHigh: return "Very high"
+        case .veryLow: return L("Very low")
+        case .low: return L("Low")
+        case .inRange: return L("In range")
+        case .high: return L("High")
+        case .veryHigh: return L("Very high")
         }
     }
 }

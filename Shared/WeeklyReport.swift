@@ -44,23 +44,23 @@ struct PeriodReport {
 
     /// Plain-text version for sharing (Messages, Mail).
     func shareText(unit: GlucoseUnit, name: String) -> String {
-        func pct(_ band: RangeBand) -> String { "\(Int((stats.share(band) * 100).rounded()))%" }
+        func pct(_ band: RangeBand) -> String { L("\(Int((stats.share(band) * 100).rounded()))%") }
         let range = "\(start.formatted(date: .abbreviated, time: .omitted)) – \(end.formatted(date: .abbreviated, time: .omitted))"
         var lines = [
-            "Glucose report\(name.isEmpty ? "" : " · \(name)")",
-            "\(range) (\(days) days, data on \(daysWithData), \(Int((coverage * 100).rounded()))% coverage)",
+            L("Glucose report") + (name.isEmpty ? "" : " · \(name)"),
+            L("\(range) (\(days) days, data on \(daysWithData), \(Int((coverage * 100).rounded()))% coverage)"),
             "",
-            "Time in range: \(pct(.inRange))",
-            "Very high \(pct(.veryHigh)) · High \(pct(.high)) · Low \(pct(.low)) · Very low \(pct(.veryLow))",
-            "Average: \(unit.format(stats.mean)) \(unit.label)",
-            String(format: "GMI: %.1f%%", stats.gmi),
-            String(format: "Variability (CV): %.0f%%", stats.cv),
-            "Low episodes: \(lowEpisodes)",
+            L("Time in range: \(pct(.inRange))"),
+            L("Very high \(pct(.veryHigh)) · High \(pct(.high)) · Low \(pct(.low)) · Very low \(pct(.veryLow))"),
+            L("Average: \(unit.format(stats.mean)) \(unit.label)"),
+            LF("GMI: %.1f%%", stats.gmi),
+            LF("Variability (CV): %.0f%%", stats.cv),
+            L("Low episodes: \(lowEpisodes)"),
         ]
-        if let carbsPerDay { lines.append("Carbs logged: \(Int(carbsPerDay.rounded())) g/day") }
-        if let insulinPerDay { lines.append(String(format: "Insulin logged: %.1f U/day", insulinPerDay)) }
+        if let carbsPerDay { lines.append(L("Carbs logged: \(Int(carbsPerDay.rounded())) g/day")) }
+        if let insulinPerDay { lines.append(LF("Insulin logged: %.1f U/day", insulinPerDay)) }
         lines.append("")
-        lines.append("From LibreLinkUp follower data (15-min slots). Not a medical device.")
+        lines.append(L("From LibreLinkUp follower data (15-min slots). Not a medical device."))
         return lines.joined(separator: "\n")
     }
 }
@@ -73,19 +73,19 @@ enum WeeklyReport {
 
     static func text(_ r: PeriodReport, previous: PeriodReport?, unit: GlucoseUnit, a1c: Double? = nil,
                      best: WeekRecap.Day? = nil, streak: Int = 0) -> (title: String, body: String) {
-        var title = "This week · \(r.inRangePercent)% in range"
+        var title = L("This week · \(r.inRangePercent)% in range")
         if let previous {
             let change = r.inRangePercent - previous.inRangePercent
             if change != 0 { title += " (\(change > 0 ? "+" : "−")\(abs(change)))" }
         }
         var parts = [
-            "Avg \(unit.format(r.stats.mean)) \(unit.label)",
-            a1c.map { String(format: "A1c ~%.1f%%", $0) } ?? String(format: "GMI %.1f%%", r.stats.gmi),
-            r.lowEpisodes == 0 ? "no lows" : "\(r.lowEpisodes) low\(r.lowEpisodes == 1 ? "" : "s")",
+            L("Avg \(unit.format(r.stats.mean)) \(unit.label)"),
+            a1c.map { String(format: "A1c ~%.1f%%", $0) } ?? LF("GMI %.1f%%", r.stats.gmi),
+            r.lowEpisodes == 0 ? L("no lows") : plural(r.lowEpisodes, "1 low", "\(r.lowEpisodes) lows"),
         ]
-        if let best { parts.append("best \(best.date.formatted(.dateTime.weekday(.wide))) \(best.percent)%") }
-        if streak >= 2 { parts.append("\(streak)-day streak") }
-        if r.daysWithData < r.days { parts.append("data on \(r.daysWithData) of \(r.days) days") }
+        if let best { parts.append(L("best \(best.date.formatted(.dateTime.weekday(.wide))) \(best.percent)%")) }
+        if streak >= 2 { parts.append(L("\(streak)-day streak")) }
+        if r.daysWithData < r.days { parts.append(L("data on \(r.daysWithData) of \(r.days) days")) }
         return (title, parts.joined(separator: " · "))
     }
 
@@ -160,16 +160,16 @@ struct PeriodComparison {
         // Lows per week, so a short previous period compares fairly.
         let lowRate = { (r: PeriodReport) in Double(r.lowEpisodes) / Double(max(r.daysWithData, 1)) * 7 }
         return [
-            Change(title: "In range", now: "\(Int(inRange(a).rounded()))%", before: "\(Int(inRange(b).rounded()))%",
+            Change(title: L("In range"), now: L("\(Int(inRange(a).rounded()))%"), before: L("\(Int(inRange(b).rounded()))%"),
                    direction: direction(inRange(a), inRange(b), higherIsBetter: true, margin: 3)),
-            Change(title: "Below range", now: "\(Int(below(a).rounded()))%", before: "\(Int(below(b).rounded()))%",
+            Change(title: L("Below range"), now: L("\(Int(below(a).rounded()))%"), before: L("\(Int(below(b).rounded()))%"),
                    direction: direction(below(a), below(b), higherIsBetter: false, margin: 1)),
-            Change(title: "Average", now: unit.format(a.mean), before: unit.format(b.mean),
+            Change(title: L("Average"), now: unit.format(a.mean), before: unit.format(b.mean),
                    direction: direction(a.mean, b.mean, higherIsBetter: false, margin: 5)),
-            Change(title: "Variability (CV)", now: "\(Int(a.cv.rounded()))%", before: "\(Int(b.cv.rounded()))%",
+            Change(title: L("Variability (CV)"), now: L("\(Int(a.cv.rounded()))%"), before: L("\(Int(b.cv.rounded()))%"),
                    direction: direction(a.cv, b.cv, higherIsBetter: false, margin: 2)),
-            Change(title: "Lows per week", now: String(format: "%.1f", lowRate(current)),
-                   before: String(format: "%.1f", lowRate(previous)),
+            Change(title: L("Lows per week"), now: String(format: "%.1f", locale: .current, lowRate(current)),
+                   before: String(format: "%.1f", locale: .current, lowRate(previous)),
                    direction: direction(lowRate(current), lowRate(previous), higherIsBetter: false, margin: 0.5)),
         ]
     }
@@ -177,14 +177,14 @@ struct PeriodComparison {
     /// One line for notifications and the PDF.
     func summary(unit: GlucoseUnit) -> String {
         let c = changes(unit: unit)
-        let better = c.filter { $0.direction == .better }.map { $0.title.lowercased() }
-        let worse = c.filter { $0.direction == .worse }.map { $0.title.lowercased() }
+        let better = c.filter { $0.direction == .better }.map { $0.title.lowercasedStart }
+        let worse = c.filter { $0.direction == .worse }.map { $0.title.lowercasedStart }
         switch (better.isEmpty, worse.isEmpty) {
-        case (true, true): return "About the same as the previous \(current.days) days."
-        case (false, true): return "Better than the previous \(current.days) days: \(better.joined(separator: ", "))."
-        case (true, false): return "Worse than the previous \(current.days) days: \(worse.joined(separator: ", "))."
+        case (true, true): return L("About the same as the previous \(current.days) days.")
+        case (false, true): return L("Better than the previous \(current.days) days: \(better.joined(separator: ", ")).")
+        case (true, false): return L("Worse than the previous \(current.days) days: \(worse.joined(separator: ", ")).")
         case (false, false):
-            return "Better: \(better.joined(separator: ", ")). Worse: \(worse.joined(separator: ", "))."
+            return L("Better: \(better.joined(separator: ", ")). Worse: \(worse.joined(separator: ", ")).")
         }
     }
 }

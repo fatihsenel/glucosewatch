@@ -48,7 +48,7 @@ struct NightCard: View {
                     .scaledFont(size: 11, weight: .semibold)
                     .foregroundStyle(.secondary)
                     Spacer(minLength: 0)
-                    Text(report.stability.rawValue.capitalized)
+                    Text(report.stability.name)
                         .scaledFont(size: 10, weight: .bold)
                         .lineLimit(1)
                         .fixedSize()
@@ -122,10 +122,10 @@ struct NightCard: View {
                 .accessibilityHidden(true) // The numbers below say the same.
 
                 HStack(spacing: 6) {
-                    metric("AVG", unit.format(report.average))
-                    metric("LOWEST", unit.format(report.lowest.mgdl),
+                    metric(L("AVG"), unit.format(report.average))
+                    metric(L("LOWEST"), unit.format(report.lowest.mgdl),
                            tint: GlucoseRange(report.lowest.mgdl, low: low, high: high).color)
-                    metric("LOWS", "\(report.lowEpisodes.count)",
+                    metric(L("LOWS"), "\(report.lowEpisodes.count)",
                            tint: report.lowEpisodes.isEmpty ? GlucoseRange.inRange.color : GlucoseRange.low.color)
                 }
                 Text(caption(report, unit: unit, time: time))
@@ -170,9 +170,9 @@ struct NightCard: View {
     }
 
     private func caption(_ r: NightReport, unit: GlucoseUnit, time: (Date) -> String) -> String {
-        var parts = ["Lowest at \(time(r.lowest.date))", "highest \(unit.format(r.highest.mgdl))"]
-        if r.highHours >= 0.5 { parts.append(String(format: "%.1f h high", r.highHours)) }
-        if r.coverage < 0.9 { parts.append("\(Int((r.coverage * 100).rounded()))% of night covered") }
+        var parts = [L("Lowest at \(time(r.lowest.date))"), L("highest \(unit.format(r.highest.mgdl))")]
+        if r.highHours >= 0.5 { parts.append(LF("%.1f h high", r.highHours)) }
+        if r.coverage < 0.9 { parts.append(L("\(Int((r.coverage * 100).rounded()))% of night covered")) }
         return parts.joined(separator: " · ")
     }
 

@@ -110,6 +110,9 @@ schemes:
       config: Debug
     test:
       config: Debug
+      # The checks compare English text with a decimal point.
+      language: en
+      region: US
       targets: [GlucoseWatchTests]
     archive:
       config: Release

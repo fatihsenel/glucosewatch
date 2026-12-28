@@ -35,8 +35,8 @@ struct DriveCheck: Equatable {
                       unit: GlucoseUnit, now: Date = .now) -> DriveCheck {
         let floorText = "\(unit.format(floor)) \(unit.label)"
         guard let current, now.timeIntervalSince(current.date) <= maxAge else {
-            return DriveCheck(verdict: .noData, title: "No recent reading",
-                              detail: "Check with a fingerstick before driving.", mgdl: current?.mgdl, in30: nil)
+            return DriveCheck(verdict: .noData, title: L("No recent reading"),
+                              detail: L("Check with a fingerstick before driving."), mgdl: current?.mgdl, in30: nil)
         }
         let value = current.mgdl
         let slope = LowPrediction.slope(current: current, recent: recent)
@@ -44,31 +44,31 @@ struct DriveCheck: Equatable {
         let now = unit.format(value)
 
         if value < floor {
-            return DriveCheck(verdict: .wait, title: "Don't drive yet",
-                              detail: "\(now) is under \(floorText). Treat it, and wait \(waitMinutes) min after you're back above it.",
+            return DriveCheck(verdict: .wait, title: L("Don't drive yet"),
+                              detail: L("\(now) is under \(floorText). Treat it, and wait \(waitMinutes) min after you're back above it."),
                               mgdl: value, in30: in30)
         }
         if let in30, in30 < floor {
-            return DriveCheck(verdict: .checkFirst, title: "Check first",
-                              detail: "Falling: about \(unit.format(in30)) in 30 min. Have some carbs and recheck before you set off.",
+            return DriveCheck(verdict: .checkFirst, title: L("Check first"),
+                              detail: L("Falling: about \(unit.format(in30)) in 30 min. Have some carbs and recheck before you set off."),
                               mgdl: value, in30: in30)
         }
         if risk.sensitive, let in30, in30 < cautiousFloor, (slope ?? 0) < 0 {
-            let why = risk.exercise ? "after exercise" : "with insulin active"
-            return DriveCheck(verdict: .checkFirst, title: "Check first",
-                              detail: "Heading to about \(unit.format(in30)) \(why), when it can keep dropping. A snack before you go helps.",
+            let why = risk.exercise ? L("after exercise") : L("with insulin active")
+            return DriveCheck(verdict: .checkFirst, title: L("Check first"),
+                              detail: L("Heading to about \(unit.format(in30)) \(why), when it can keep dropping. A snack before you go helps."),
                               mgdl: value, in30: in30)
         }
         let trend: String
         switch slope ?? 0 {
-        case ..<(-1): trend = "falling"
-        case ..<(-0.3): trend = "drifting down"
-        case 1...: trend = "rising"
-        case 0.3...: trend = "rising slowly"
-        default: trend = "steady"
+        case ..<(-1): trend = L("falling")
+        case ..<(-0.3): trend = L("drifting down")
+        case 1...: trend = L("rising")
+        case 0.3...: trend = L("rising slowly")
+        default: trend = L("steady")
         }
-        return DriveCheck(verdict: .ok, title: "OK to drive",
-                          detail: "\(now) and \(trend). On long drives, check again every 2 hours.",
+        return DriveCheck(verdict: .ok, title: L("OK to drive"),
+                          detail: L("\(now) and \(trend). On long drives, check again every 2 hours."),
                           mgdl: value, in30: in30)
     }
 

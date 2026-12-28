@@ -70,7 +70,7 @@ enum GlucoseUnit: String, CaseIterable, Codable, Sendable {
     func format(_ mgdl: Double) -> String {
         switch self {
         case .mgdl: return String(Int(mgdl.rounded()))
-        case .mmol: return String(format: "%.1f", mgdl / 18.0182)
+        case .mmol: return String(format: "%.1f", locale: .current, mgdl / 18.0182)
         }
     }
 
@@ -112,9 +112,9 @@ struct SensorInfo: Codable, Hashable, Sendable {
     static func format(_ interval: TimeInterval) -> String {
         let minutes = Int(interval / 60)
         let days = minutes / 1440, hours = (minutes % 1440) / 60, mins = minutes % 60
-        if days > 0 { return "\(days)d \(hours)h" }
-        if hours > 0 { return "\(hours)h \(mins)m" }
-        return "\(max(mins, 1))m"
+        if days > 0 { return L("\(days)d \(hours)h") }
+        if hours > 0 { return L("\(hours)h \(mins)m") }
+        return L("\(max(mins, 1))m")
     }
 }
 
@@ -122,12 +122,12 @@ struct SensorInfo: Codable, Hashable, Sendable {
 extension Trend {
     var spoken: String {
         switch self {
-        case .fallingFast: return "falling fast"
-        case .falling: return "falling"
-        case .stable: return "steady"
-        case .rising: return "rising"
-        case .risingFast: return "rising fast"
-        case .unknown: return "trend unknown"
+        case .fallingFast: return L("falling fast")
+        case .falling: return L("falling")
+        case .stable: return L("steady")
+        case .rising: return L("rising")
+        case .risingFast: return L("rising fast")
+        case .unknown: return L("trend unknown")
         }
     }
 }
@@ -137,15 +137,15 @@ enum SpokenReading {
     /// `name`: whose reading, said first when given.
     static func sentence(name: String?, reading: GlucoseReading, low: Double, high: Double,
                          unit: GlucoseUnit = AppGroup.unit, now: Date = .now) -> String {
-        let value = "\(unit.format(reading.mgdl)) \(unit == .mgdl ? "milligrams per deciliter" : "millimoles")"
+        let value = "\(unit.format(reading.mgdl)) \(unit == .mgdl ? L("milligrams per deciliter") : L("millimoles"))"
         let minutes = Int(now.timeIntervalSince(reading.date) / 60)
-        let age = minutes < 1 ? "just now" : minutes == 1 ? "1 minute ago" : "\(minutes) minutes ago"
+        let age = minutes < 1 ? L("just now") : minutes == 1 ? L("1 minute ago") : L("\(minutes) minutes ago")
         let who = name.map { "\($0): " } ?? ""
         if now.timeIntervalSince(reading.date) > GlucoseSnapshot.staleAfter {
-            return "\(who)No recent reading. The last one was \(value), \(age)."
+            return L("\(who)No recent reading. The last one was \(value), \(age).")
         }
         let range = GlucoseRange(reading.mgdl, low: low, high: high)
-        let state = range == .inRange ? "" : range == .high ? " That's high." : " That's low."
+        let state = range == .inRange ? "" : range == .high ? L(" That's high.") : L(" That's low.")
         return "\(who)\(value), \(reading.trend.spoken), \(age).\(state)"
     }
 }
@@ -156,18 +156,18 @@ enum SpokenSummary {
     static let minimumDayHours = 1.0
 
     static func night(_ report: NightReport?, sleep: Bool, unit: GlucoseUnit = AppGroup.unit) -> String {
-        guard let r = report else { return "There aren't enough readings from last night." }
+        guard let r = report else { return L("There aren't enough readings from last night.") }
         let time = { (d: Date) in d.formatted(date: .omitted, time: .shortened) }
-        let opening = sleep ? "While you slept" : "Last night"
-        var parts = ["\(opening), you were in range \(Int((r.inRange * 100).rounded())) percent of the time."]
+        let opening = sleep ? L("While you slept") : L("Last night")
+        var parts = [L("\(opening), you were in range \(Int((r.inRange * 100).rounded())) percent of the time.")]
         if r.lowEpisodes.isEmpty {
-            parts.append("No lows. Lowest \(unit.format(r.lowest.mgdl)) at \(time(r.lowest.date)).")
+            parts.append(L("No lows. Lowest \(unit.format(r.lowest.mgdl)) at \(time(r.lowest.date))."))
         } else {
             let n = r.lowEpisodes.count
-            parts.append("\(n == 1 ? "One low" : "\(n) lows"), lowest \(unit.format(r.lowest.mgdl)) at \(time(r.lowest.date)).")
+            parts.append(plural(n, "One low", "\(n) lows") + L(", lowest \(unit.format(r.lowest.mgdl)) at \(time(r.lowest.date))."))
         }
-        if r.highHours >= 0.5 { parts.append(String(format: "%.1f hours high.", r.highHours)) }
-        parts.append("Average \(unit.format(r.average)).")
+        if r.highHours >= 0.5 { parts.append(LF("%.1f hours high.", r.highHours)) }
+        parts.append(L("Average \(unit.format(r.average))."))
         return parts.joined(separator: " ")
     }
 
@@ -180,15 +180,15 @@ enum SpokenSummary {
         guard hours >= minimumDayHours, let stats = GlucoseStats(slots, low: low, high: high),
               let lowest = today.min(by: { $0.mgdl < $1.mgdl }),
               let highest = today.max(by: { $0.mgdl < $1.mgdl }) else {
-            return "There aren't enough readings today yet."
+            return L("There aren't enough readings today yet.")
         }
         let time = { (d: Date) in d.formatted(date: .omitted, time: .shortened) }
-        let span = hours < 1.5 ? "the last hour" : "\(Int(hours.rounded())) hours"
-        var parts = ["So far today, you've been in range \(Int((stats.share(.inRange) * 100).rounded())) percent of \(span)."]
+        let span = hours < 1.5 ? L("the last hour") : L("\(Int(hours.rounded())) hours")
+        var parts = [L("So far today, you've been in range \(Int((stats.share(.inRange) * 100).rounded())) percent of \(span).")]
         let lows = GlucoseStats.lowEpisodes(today, low: low).count
-        parts.append(lows == 0 ? "No lows." : "\(lows == 1 ? "One low" : "\(lows) lows"), lowest \(unit.format(lowest.mgdl)) at \(time(lowest.date)).")
-        if highest.mgdl > high { parts.append("Highest \(unit.format(highest.mgdl)) at \(time(highest.date)).") }
-        parts.append("Average \(unit.format(stats.mean)).")
+        parts.append(lows == 0 ? L("No lows.") : plural(lows, "One low", "\(lows) lows") + L(", lowest \(unit.format(lowest.mgdl)) at \(time(lowest.date))."))
+        if highest.mgdl > high { parts.append(L("Highest \(unit.format(highest.mgdl)) at \(time(highest.date)).")) }
+        parts.append(L("Average \(unit.format(stats.mean))."))
         return parts.joined(separator: " ")
     }
 }

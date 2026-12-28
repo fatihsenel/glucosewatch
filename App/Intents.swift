@@ -32,10 +32,10 @@ struct GlucoseNowIntent: AppIntent {
         }
         if let person, person.id != Following.chosenId {
             guard let followed = Following.people.first(where: { $0.id == person.id }) else {
-                return .result(value: 0, dialog: IntentDialog(stringLiteral: "\(person.name) isn't followed on this account anymore."))
+                return .result(value: 0, dialog: IntentDialog(stringLiteral: L("\(person.name) isn't followed on this account anymore.")))
             }
             guard let reading = followed.reading else {
-                return .result(value: 0, dialog: IntentDialog(stringLiteral: "No reading for \(followed.name) yet."))
+                return .result(value: 0, dialog: IntentDialog(stringLiteral: L("No reading for \(followed.name) yet.")))
             }
             return .result(value: reading.mgdl, dialog: IntentDialog(stringLiteral: SpokenReading.sentence(
                 name: followed.name, reading: reading, low: followed.low ?? 70, high: followed.high ?? 180)))
@@ -84,7 +84,7 @@ struct TreatLowIntent: AppIntent {
         }
         if let active = LowTreatment.active {
             let left = max(1, Int(active.recheckAt.timeIntervalSinceNow / 60))
-            return .result(dialog: IntentDialog(stringLiteral: "You're already treating a low. Recheck in \(left) minutes."))
+            return .result(dialog: IntentDialog(stringLiteral: L("You're already treating a low. Recheck in \(left) minutes.")))
         }
         let event = await LowTreatment.start(carbs: UserSettings.treatmentCarbs)
         // The open app shows the countdown and saves to Health; otherwise save here.
@@ -97,7 +97,7 @@ struct TreatLowIntent: AppIntent {
         // Felt on the wrist: run from the Action button there's often no screen to read.
         await MainActor.run { WKInterfaceDevice.current().play(.success) }
         return .result(dialog: IntentDialog(stringLiteral:
-            "Logged \(Int(UserSettings.treatmentCarbs)) grams. I'll remind you to recheck in \(UserSettings.recheckMinutes) minutes."))
+            L("Logged \(Int(UserSettings.treatmentCarbs)) grams. I'll remind you to recheck in \(UserSettings.recheckMinutes) minutes.")))
     }
 }
 
@@ -125,7 +125,7 @@ struct LogCarbsIntent: AppIntent {
             await HealthSync.save(event)
         }
         WidgetCenter.shared.reloadAllTimelines()
-        return .result(dialog: IntentDialog(stringLiteral: "Logged \(grams) grams of carbs."))
+        return .result(dialog: IntentDialog(stringLiteral: L("Logged \(grams) grams of carbs.")))
     }
 }
 
@@ -225,13 +225,13 @@ struct LogA1cIntent: AppIntent {
     }
 
     static func reply(_ lab: A1cLab) -> String {
-        let logged = String(format: "Logged A1c %.1f%%.", lab.percent)
+        let logged = LF("Logged A1c %.1f%%.", lab.percent)
         guard let offset = lab.offset else {
-            return logged + " There isn't enough glucose data before it to match the estimate yet."
+            return logged + L(" There isn't enough glucose data before it to match the estimate yet.")
         }
-        if abs(offset) < 0.05 { return logged + " It matches the estimate from your glucose." }
-        return logged + String(format: " It's %.1f points %@ than your glucose suggests, so the estimate now allows for that.",
-                               abs(offset), offset > 0 ? "higher" : "lower")
+        if abs(offset) < 0.05 { return logged + L(" It matches the estimate from your glucose.") }
+        return logged + LF(" It's %.1f points %@ than your glucose suggests, so the estimate now allows for that.",
+                               abs(offset), offset > 0 ? L("higher") : L("lower"))
     }
 }
 

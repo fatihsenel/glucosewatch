@@ -5,8 +5,9 @@ import UserNotifications
 enum SensorSite: String, Codable, CaseIterable, Sendable {
     case left, right
 
-    var name: String { self == .left ? "Left arm" : "Right arm" }
-    var short: String { self == .left ? "L" : "R" }
+    var name: String { self == .left ? L("Left arm") : L("Right arm") }
+    var short: String { self == .left ? String(localized: "L (left arm)", defaultValue: "L", bundle: Localized.bundle)
+        : String(localized: "R (right arm)", defaultValue: "R", bundle: Localized.bundle) }
     var other: SensorSite { self == .left ? .right : .left }
 
     // MARK: Per arm

@@ -37,14 +37,14 @@ enum CrashWatch {
         defaults.removeObject(forKey: stepKey)
         if let event = AppHealth.previousRun(wasOpen: wasOpen, step: step, at: .now, build: build) {
             AppHealth.record(event)
-            Diagnostics.log(.info, "Previous run: \(event.title.lowercased())")
+            Diagnostics.log(.info, L("Previous run: \(event.title)"))
         }
         var streak = AppHealth.exitStreak(previous: defaults.integer(forKey: streakKey), wasOpen: wasOpen)
         let style = UserSettings.dialStyle
         if AppHealth.needsSafeMode(streak: streak, style: style) {
             UserSettings.dialStyle = .ring
             AppHealth.record(HealthEvent(date: .now, kind: .safeMode, build: build, detail: style.name))
-            Diagnostics.log(.info, "Closed unexpectedly \(streak) times in a row: dial set back to Ring (was \(style.name))")
+            Diagnostics.log(.info, L("Closed unexpectedly \(streak) times in a row: dial set back to Ring (was \(style.name))"))
             defaults.set(true, forKey: safeModeNoticeKey)
             streak = 0
         }

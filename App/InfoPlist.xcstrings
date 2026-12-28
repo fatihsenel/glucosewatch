@@ -1,0 +1,88 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSHealthShareUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reads your workouts to add them to the glucose chart, your sleep to find your nights, and your heart rate to show it during lows."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liest deine Trainings für das Glukosediagramm, deinen Schlaf, um deine Nächte zu erkennen, und deine Herzfrequenz, um sie bei Unterzuckerungen zu zeigen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lit vos entraînements pour les ajouter au graphique de glucose, votre sommeil pour repérer vos nuits et votre fréquence cardiaque pour l'afficher pendant les hypos."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lee tus entrenamientos para añadirlos al gráfico de glucosa, tu sueño para reconocer tus noches y tu frecuencia cardiaca para mostrarla durante las bajadas."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Legge i tuoi allenamenti per aggiungerli al grafico del glucosio, il sonno per riconoscere le tue notti e la frequenza cardiaca per mostrarla durante le ipoglicemie."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antrenmanlarını glikoz grafiğine eklemek, uykunu gecelerini bulmak ve nabzını düşükler sırasında göstermek için okur."
+          }
+        }
+      }
+    },
+    "NSHealthUpdateUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saves glucose readings, carbs and insulin you log to Apple Health."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sichert Glukosewerte sowie eingetragene Kohlenhydrate und Insulin in Apple Health."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistre dans Apple Santé les mesures de glucose, ainsi que les glucides et l'insuline que vous notez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guarda en Apple Salud las lecturas de glucosa y los carbohidratos y la insulina que registras."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salva in Apple Salute le letture del glucosio e i carboidrati e l'insulina che registri."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Glikoz ölçümlerini ve kaydettiğin karbonhidrat ile insülini Apple Sağlık'a kaydeder."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}
