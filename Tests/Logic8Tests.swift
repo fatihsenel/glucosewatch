@@ -150,7 +150,7 @@ final class Logic8Tests: XCTestCase {
 // MARK: First sign-in
 
 /// Answers LibreLinkUp requests from a table, so nothing reaches the server.
-private final class StubServer: URLProtocol {
+private enum StubServer {
     enum Answer {
         case json(String, http: Int = 200)
         case fails(URLError.Code)
@@ -158,20 +158,15 @@ private final class StubServer: URLProtocol {
     /// By the end of the path: "login", "connections" or "graph".
     static var answers: [String: Answer] = [:]
 
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() {}
-    override func startLoading() {
-        switch Self.answers[request.url!.lastPathComponent] {
+    static func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        let url = request.url!
+        switch answers[url.lastPathComponent] {
         case .json(let body, let http):
-            let response = HTTPURLResponse(url: request.url!, statusCode: http, httpVersion: nil, headerFields: nil)!
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: Data(body.utf8))
-            client?.urlProtocolDidFinishLoading(self)
+            return (Data(body.utf8), HTTPURLResponse(url: url, statusCode: http, httpVersion: nil, headerFields: nil)!)
         case .fails(let code):
-            client?.urlProtocol(self, didFailWithError: URLError(code))
+            throw URLError(code)
         case nil:
-            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            throw URLError(.badURL)
         }
     }
 }
@@ -200,7 +195,7 @@ final class FirstSignInTests: XCTestCase {
 
     private func fetch() async throws -> GlucoseSnapshot {
         try await LiveGlucoseService(credentials: Credentials(email: "follower@example.com", password: "x"),
-                                     client: LibreLinkUpClient(protocolClasses: [StubServer.self])).fetchSnapshot()
+                                     client: LibreLinkUpClient(transport: StubServer.send)).fetchSnapshot()
     }
 
     /// The error a sign-in ends with, or nil with a test failure when it works.
@@ -249,6 +244,11 @@ final class FirstSignInTests: XCTestCase {
         error = await failure()
         XCTAssertEqual(error.map(LLUError.message),
                        "Too many tries. Wait a few minutes, then try again.", "too many tries")
+
+        StubServer.answers["login"] = .json("locked", http: 430)
+        error = await failure()
+        XCTAssertEqual(error.map(LLUError.message),
+                       "Too many tries. Wait a few minutes, then try again.", "locked, no JSON")
 
         StubServer.answers["login"] = .fails(.notConnectedToInternet)
         error = await failure()

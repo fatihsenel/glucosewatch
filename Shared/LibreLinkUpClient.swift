@@ -16,17 +16,22 @@ final class LibreLinkUpClient {
     /// Optional hook for diagnostics (used by Tools/llu-check): request, HTTP status, body.
     static var debugLog: ((URLRequest, Int, Data) -> Void)?
 
-    private let urlSession: URLSession
+    /// Sends a request and returns the answer.
+    typealias Transport = (URLRequest) async throws -> (Data, URLResponse)
+    private let send: Transport
     private let decoder = JSONDecoder()
 
-    /// `protocolClasses`: canned answers instead of the real server, for tests.
-    init(timeout: TimeInterval = 20, protocolClasses: [AnyClass]? = nil) {
+    /// Canned answers instead of the real server, for tests. (watchOS ignores
+    /// a session's custom URLProtocol classes and goes to the network.)
+    init(transport: @escaping Transport) { send = transport }
+
+    init(timeout: TimeInterval = 20) {
         let config = URLSessionConfiguration.ephemeral
-        if let protocolClasses { config.protocolClasses = protocolClasses }
         config.timeoutIntervalForRequest = timeout
         config.timeoutIntervalForResource = timeout
         config.waitsForConnectivity = false
-        urlSession = URLSession(configuration: config)
+        let session = URLSession(configuration: config)
+        send = { try await session.data(for: $0) }
     }
 
     // MARK: - Session
@@ -45,7 +50,7 @@ final class LibreLinkUpClient {
         request.httpMethod = "POST"
         request.httpBody = try JSONEncoder().encode(["email": email, "password": password])
 
-        let (data, response) = try await urlSession.data(for: request)
+        let (data, response) = try await send(request)
         Self.debugLog?(request, httpStatus(response), data)
         let envelope: Envelope<LoginData>
         do {
@@ -112,7 +117,7 @@ final class LibreLinkUpClient {
         request.setValue("Bearer \(session.token)", forHTTPHeaderField: "Authorization")
         request.setValue(session.accountId, forHTTPHeaderField: "Account-Id")
 
-        let (data, response) = try await urlSession.data(for: request)
+        let (data, response) = try await send(request)
         Self.debugLog?(request, httpStatus(response), data)
         if httpStatus(response) == 401 { throw LLUError.unauthorized }
 
@@ -173,8 +178,8 @@ enum LLUError: LocalizedError {
         case .unauthorized: return L("Session expired.")
         case .noConnections: return L("This account follows nobody yet. In the Libre app, invite this email as a follower. Accept the invite in the LibreLinkUp phone app, then try again.")
         case .noReadings: return L("Signed in, but the sensor has no reading yet. A new sensor takes about an hour to start; an ended one needs replacing. Readings will show here on their own.")
-        // Locked for a few minutes after repeated wrong passwords, or asked too often.
-        case .server(429, _), .unexpectedResponse(429, _): return L("Too many tries. Wait a few minutes, then try again.")
+        // Asked too often, or locked after repeated wrong passwords (LibreLinkUp answers 430 to those).
+        case .server(429, _), .server(430, _), .unexpectedResponse(429, _), .unexpectedResponse(430, _): return L("Too many tries. Wait a few minutes, then try again.")
         case .server(let code, let message): return L("LibreLinkUp error \(code)") + (message.map { ": \($0)" } ?? "")
         case .unexpectedResponse(let http, _): return L("Unexpected response from LibreLinkUp (HTTP \(http)).")
         }
