@@ -282,19 +282,13 @@ struct DashboardView: View {
                         UserDefaults.standard.set(Date.now, forKey: AwaySummary.lastSeenKey)
                     }
                 }
-            } else if store.isLoading || Self.loadingDemo {
+            } else if (store.isLoading && store.errorMessage == nil) || Self.loadingDemo {
                 LoadingHero()
             } else {
-                VStack(spacing: 8) {
-                    Image(systemName: "drop.degreesign").font(.largeTitle).foregroundStyle(.secondary)
-                    Text(store.errorMessage ?? L("No data yet"))
-                        .font(.footnote)
-                        .multilineTextAlignment(.center)
-                    if let problem = store.connectionProblem, problem.needsUser {
-                        NavigationLink(problem.shortText) { ConnectionProblemView(problem: problem) }
-                    } else {
-                        Button("Retry") { Task { await store.refresh(force: true) } }
-                    }
+                // Scrolls when the message is too long for a small watch or large text.
+                ViewThatFits(in: .vertical) {
+                    noData
+                    ScrollView { noData }
                 }
             }
         }
@@ -312,6 +306,28 @@ struct DashboardView: View {
 }
 
 extension DashboardView {
+    /// No reading to show: why, and what to do. Stays up during the check each
+    /// minute, so the message can be read.
+    private var noData: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "drop.degreesign").font(.largeTitle).foregroundStyle(.secondary)
+            Text(store.errorMessage ?? L("No data yet"))
+                .font(.footnote)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            if let problem = store.connectionProblem, problem.needsUser {
+                NavigationLink(problem.shortText) { ConnectionProblemView(problem: problem) }
+            } else {
+                Button {
+                    Task { await store.refresh(force: true) }
+                } label: {
+                    if store.isLoading { ProgressView() } else { Text("Retry") }
+                }
+                .disabled(store.isLoading)
+            }
+        }
+    }
+
     private func checkMorning(_ snapshot: GlucoseSnapshot) {
         defer {
             if morning != nil { awayFrom = nil } else { checkAway(snapshot) }

@@ -24,7 +24,7 @@ enum ConnectionHealth {
                 case .versionRejected: self = .appVersion
                 case .unexpectedResponse: self = .serverChanged
                 case .server, .unauthorized: self = .server
-                case .notLoggedIn, .noConnections: return nil
+                case .notLoggedIn, .noConnections, .noReadings: return nil
                 }
             default: return nil
             }

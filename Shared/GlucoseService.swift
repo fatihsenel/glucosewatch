@@ -21,9 +21,18 @@ enum GlucoseService {
     static func refreshCache(timeout: TimeInterval = 20, force: Bool = false, track: Bool = true) async throws -> GlucoseSnapshot {
         // Blocked or backing off: nothing is sent, so nothing new to record.
         if track { try ConnectionHealth.checkAllowed(force: force) }
+        let person = Following.chosenId
         let snapshot: GlucoseSnapshot
         do {
             snapshot = try await make(timeout: timeout).fetchSnapshot().applyingUserTargets()
+        } catch LLUError.noReadings where track {
+            // The server works, the sensor has nothing: not a connection problem.
+            ConnectionHealth.state = nil
+            // Known person whose sensor ended: keep the last reading, checked just now.
+            guard person == Following.chosenId, var last = ReadingCache.load() else { throw LLUError.noReadings }
+            last.fetchedAt = .now
+            ReadingCache.save(last)
+            return last
         } catch {
             if track { await ConnectionHealth.record(error) }
             throw error
@@ -69,9 +78,11 @@ struct LiveGlucoseService: GlucoseProviding {
         }
 
         let graph = try await client.graph(patientId: connection.patientId, session: session)
-        let latest = graph.connection.glucoseMeasurement ?? connection.glucoseMeasurement
-        guard let current = latest?.reading else {
-            throw LLUError.unexpectedResponse(200, "No current measurement")
+        guard let latest = graph.connection.glucoseMeasurement ?? connection.glucoseMeasurement else {
+            throw LLUError.noReadings
+        }
+        guard let current = latest.reading else {
+            throw LLUError.unexpectedResponse(200, "Unreadable measurement")
         }
 
         let history = graph.graphData.compactMap(\.reading).sorted { $0.date < $1.date }

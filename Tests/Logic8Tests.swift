@@ -183,6 +183,8 @@ final class FirstSignInTests: XCTestCase {
     private static let person = #""patientId":"p1","firstName":"Sam","lastName":"Taylor","targetLow":70,"targetHigh":180"#
     private static let reading = #"{"ValueInMgPerDl":112,"TrendArrow":3,"FactoryTimestamp":"12/8/2026 3:14:15 PM"}"#
 
+    private static let noReading = "Signed in, but the sensor has no reading yet. A new sensor takes about an hour to start; an ended one needs replacing. Readings will show here on their own."
+
     override func setUp() {
         StubServer.answers = ["login": .json(Self.login)]
         reset()
@@ -228,30 +230,47 @@ final class FirstSignInTests: XCTestCase {
         for graph in [",\"graphData\":[]", ",\"graphData\":[\(Self.reading)]", ",\"graphData\":null", ""] {
             follow(measurement: "null", graph: graph)
             let error = await failure()
-            XCTAssertEqual(error?.localizedDescription, "to be written", "graph: \(graph)")
+            XCTAssertEqual(error.map(LLUError.message), Self.noReading, "graph: \(graph)")
         }
     }
 
     func testOtherCases() async {
         StubServer.answers["login"] = .json(#"{"status":2,"error":{"message":"notAuthenticated"}}"#)
         var error = await failure()
-        XCTAssertEqual(error?.localizedDescription, "to be written", "wrong password")
+        XCTAssertEqual(error.map(LLUError.message),
+                       "Wrong email or password. Use the follower account you invited in the Libre app.", "wrong password")
 
         StubServer.answers["login"] = .json(#"{"status":4,"data":{"step":{"type":"tou"}}}"#)
         error = await failure()
-        XCTAssertEqual(error?.localizedDescription, "to be written", "terms")
+        XCTAssertEqual(error.map(LLUError.message),
+                       "LibreLinkUp needs you to accept new terms. Open the LibreLinkUp phone app, sign in with this account, then try again.", "terms")
 
         StubServer.answers["login"] = .json(#"{"status":429,"data":{"code":60,"message":"locked"}}"#, http: 429)
         error = await failure()
-        XCTAssertEqual(error?.localizedDescription, "to be written", "too many tries")
+        XCTAssertEqual(error.map(LLUError.message),
+                       "Too many tries. Wait a few minutes, then try again.", "too many tries")
 
         StubServer.answers["login"] = .fails(.notConnectedToInternet)
         error = await failure()
-        XCTAssertEqual(error?.localizedDescription, "to be written", "offline")
+        XCTAssertEqual(error.map(LLUError.message),
+                       "Can't reach LibreLinkUp. Check that the watch has Wi-Fi or your iPhone is nearby, then try again.", "offline")
 
         StubServer.answers["login"] = .json(Self.login)
         StubServer.answers["connections"] = .json(#"{"status":0,"data":[]}"#)
         error = await failure()
-        XCTAssertEqual(error?.localizedDescription, "to be written", "nobody followed")
+        XCTAssertEqual(error.map(LLUError.message),
+                       "This account follows nobody yet. In the Libre app, invite this email as a follower. Accept the invite in the LibreLinkUp phone app, then try again.", "nobody followed")
+    }
+
+    /// A reading in a form the app can't read is LibreLinkUp changing, not a sensor without one.
+    func testUnreadableReadingIsNotAMissingOne() async {
+        follow(measurement: #"{"ValueInMgPerDl":112,"FactoryTimestamp":"2026-12-08"}"#, graph: ",\"graphData\":[]")
+        let error = await failure()
+        XCTAssertEqual(error.flatMap { ConnectionHealth.Problem($0) }, .serverChanged)
+    }
+
+    func testNoReadingIsNotAConnectionProblem() {
+        XCTAssertNil(ConnectionHealth.Problem(LLUError.noReadings))
+        XCTAssertEqual(Diagnostics.describe(LLUError.noReadings), "No reading yet")
     }
 }

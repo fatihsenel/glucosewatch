@@ -153,6 +153,7 @@ enum Diagnostics {
             case .versionRejected: return L("App version rejected")
             case .unauthorized: return L("Session expired")
             case .noConnections: return L("No one followed")
+            case .noReadings: return L("No reading yet")
             case .server(let code, _): return L("LibreLinkUp error \(code)")
             case .unexpectedResponse(let http, _): return L("Unexpected response (HTTP \(http))")
             }

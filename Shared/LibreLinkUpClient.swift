@@ -156,22 +156,36 @@ enum LLUError: LocalizedError {
     case versionRejected(String?)
     case unauthorized
     case noConnections
+    /// Signed in and following someone, but their sensor has no current reading
+    /// (new, warming up or ended).
+    case noReadings
     case server(Int, String?)
     case unexpectedResponse(Int, String?)
 
     var errorDescription: String? {
         switch self {
         case .notLoggedIn: return L("Not signed in.")
-        case .badCredentials: return L("Wrong email or password.")
-        case .actionRequired(let step):
-            return L("LibreLinkUp needs you to accept new terms (\(step)). Open the LibreLinkUp phone app, sign in once, then try again.")
+        case .badCredentials: return L("Wrong email or password. Use the follower account you invited in the Libre app.")
+        case .actionRequired:
+            return L("LibreLinkUp needs you to accept new terms. Open the LibreLinkUp phone app, sign in with this account, then try again.")
         case .versionRejected(let minimum):
             return L("LibreLinkUp rejected the app version") + (minimum.map { L(" (needs \($0))") } ?? "") + "."
         case .unauthorized: return L("Session expired.")
-        case .noConnections: return L("This account follows nobody yet. Accept the invite in LibreLinkUp first.")
+        case .noConnections: return L("This account follows nobody yet. In the Libre app, invite this email as a follower. Accept the invite in the LibreLinkUp phone app, then try again.")
+        case .noReadings: return L("Signed in, but the sensor has no reading yet. A new sensor takes about an hour to start; an ended one needs replacing. Readings will show here on their own.")
+        // Locked for a few minutes after repeated wrong passwords, or asked too often.
+        case .server(429, _), .unexpectedResponse(429, _): return L("Too many tries. Wait a few minutes, then try again.")
         case .server(let code, let message): return L("LibreLinkUp error \(code)") + (message.map { ": \($0)" } ?? "")
         case .unexpectedResponse(let http, _): return L("Unexpected response from LibreLinkUp (HTTP \(http)).")
         }
+    }
+
+    /// What to tell the user about a failed sign-in or fetch. The system's own
+    /// network texts don't say what to do about it.
+    static func message(for error: Error) -> String {
+        error is URLError
+            ? L("Can't reach LibreLinkUp. Check that the watch has Wi-Fi or your iPhone is nearby, then try again.")
+            : error.localizedDescription
     }
 }
 
@@ -265,4 +279,13 @@ struct LLUSensor: Decodable {
 struct Graph: Decodable {
     let connection: Connection
     let graphData: [LLUMeasurement]
+
+    enum CodingKeys: String, CodingKey { case connection, graphData }
+
+    /// Someone without readings may come without a history.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        connection = try values.decode(Connection.self, forKey: .connection)
+        graphData = try values.decodeIfPresent([LLUMeasurement].self, forKey: .graphData) ?? []
+    }
 }
