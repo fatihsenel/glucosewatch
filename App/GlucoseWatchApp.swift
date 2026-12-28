@@ -143,11 +143,21 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
         [.banner, .list]
     }
 
-    /// Snooze and "Treated" buttons on alert notifications.
+    /// Taps and buttons on notifications. Not the async variant: that one
+    /// reports back off the main thread, where UIKit asserts and the app crashes.
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse
-    ) async {
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        Task { @MainActor in
+            await handle(response)
+            completionHandler()
+        }
+    }
+
+    /// Snooze and "Treated" buttons on alert notifications, and the others' taps.
+    @MainActor private func handle(_ response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
         if info[A1cReminder.userInfoKey] != nil {
             // Picked up by the dashboard, which may not exist yet on a cold launch.
@@ -169,7 +179,7 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
             // Someone else followed: show them, unless it was a snooze.
             if let id = FollowAlert.handle(action: response.actionIdentifier, userInfo: info) {
                 AppGroup.defaults.set(id, forKey: Self.pendingKey)
-                await followPending()
+                followPending()
             }
             return
         }
@@ -178,10 +188,8 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
             userInfo: response.notification.request.content.userInfo
         )
         if let event {
-            await MainActor.run {
-                if let store { store.treatmentLoggedElsewhere(event) }
-                else { Task { await HealthSync.save(event) } }
-            }
+            if let store { store.treatmentLoggedElsewhere(event) }
+            else { await HealthSync.save(event) }
         }
     }
 
