@@ -665,6 +665,7 @@ final class GlucoseStore: ObservableObject {
         LowTreatment.clear()
         treatment = nil
         SensorReminder.clear()
+        SensorLog.clear()
         RepeatLow.cancel()
         HighHold.clear()
         Task { await MealReminder.sync() }

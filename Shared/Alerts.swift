@@ -388,6 +388,7 @@ enum AlertManager {
             category("glucose-low", minutes: [30, 60], treated: true),
             category("glucose-urgent", minutes: [15], treated: true),
             FollowAlert.category(),
+            SensorSite.category(),
         ])
     }
 

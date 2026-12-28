@@ -17,7 +17,7 @@ enum SensorReminder {
     private static let activatedKey = "sensor.lastActivated"
 
     /// The reminders still ahead of `now` for this sensor.
-    static func reminders(for sensor: SensorInfo, now: Date) -> [Reminder] {
+    static func reminders(for sensor: SensorInfo, now: Date, site: SensorSite? = nil) -> [Reminder] {
         let end = sensor.expires
         let time = end.formatted(date: .omitted, time: .shortened)
         let all = [
@@ -29,7 +29,8 @@ enum SensorReminder {
                      body: "Plan the change: a new sensor needs about an hour to warm up."),
             Reminder(id: "sensor-ended", date: end,
                      title: "Sensor ended",
-                     body: "Apply a new sensor. No-data alerts stay quiet until readings return."),
+                     body: "Apply a new sensor." + (site.map { " This one was on your \($0.name.lowercased())." } ?? "")
+                        + " No-data alerts stay quiet until readings return."),
         ]
         return all.filter { $0.date > now }
     }
@@ -70,7 +71,8 @@ enum SensorReminder {
         center.removePendingNotificationRequests(withIdentifiers: ids)
         guard UserSettings.sensorReminders else { return }
 
-        for r in reminders(for: sensor, now: now) {
+        let site = SensorLog.load().last { abs($0.activated.timeIntervalSince(sensor.activated)) < 60 }?.site
+        for r in reminders(for: sensor, now: now, site: site) {
             let content = UNMutableNotificationContent()
             content.title = r.title
             content.body = r.body
@@ -91,9 +93,18 @@ enum SensorReminder {
                 content.body = "Ends \(sensor.expires.formatted(.dateTime.weekday(.wide).hour().minute()))."
             }
             content.threadIdentifier = "sensor"
+            // Buttons to note which arm it's on.
+            content.categoryIdentifier = SensorSite.categoryId
+            content.userInfo = [SensorSite.userInfoKey: sensor.activated.timeIntervalSince1970]
             try? await center.add(UNNotificationRequest(identifier: "sensor-new", content: content, trigger: nil))
             Diagnostics.log(.info, "New sensor detected · reminders booked")
         }
+    }
+
+    /// The arm changed: book the reminders again with it.
+    static func siteChanged(_ snapshot: GlucoseSnapshot?) async {
+        AppGroup.defaults.removeObject(forKey: bookedKey)
+        await sync(snapshot)
     }
 
     /// Reminders off, or signed out: drop what's booked.

@@ -67,8 +67,12 @@ struct PeriodReport {
 
 enum WeeklyReport {
     private static let sentKey = "weekly.lastWeek"
+    static let userInfoKey = "weeklyReport"
+    /// The notification was tapped; the dashboard opens the recap.
+    static let pendingKey = "weekly.openPending"
 
-    static func text(_ r: PeriodReport, previous: PeriodReport?, unit: GlucoseUnit, a1c: Double? = nil) -> (title: String, body: String) {
+    static func text(_ r: PeriodReport, previous: PeriodReport?, unit: GlucoseUnit, a1c: Double? = nil,
+                     best: WeekRecap.Day? = nil, streak: Int = 0) -> (title: String, body: String) {
         var title = "This week · \(r.inRangePercent)% in range"
         if let previous {
             let change = r.inRangePercent - previous.inRangePercent
@@ -79,6 +83,8 @@ enum WeeklyReport {
             a1c.map { String(format: "A1c ~%.1f%%", $0) } ?? String(format: "GMI %.1f%%", r.stats.gmi),
             r.lowEpisodes == 0 ? "no lows" : "\(r.lowEpisodes) low\(r.lowEpisodes == 1 ? "" : "s")",
         ]
+        if let best { parts.append("best \(best.date.formatted(.dateTime.weekday(.wide))) \(best.percent)%") }
+        if streak >= 2 { parts.append("\(streak)-day streak") }
         if r.daysWithData < r.days { parts.append("data on \(r.daysWithData) of \(r.days) days") }
         return (title, parts.joined(separator: " · "))
     }
@@ -101,11 +107,14 @@ enum WeeklyReport {
         let previous = PeriodReport(days: 7, end: now.addingTimeInterval(-7 * 86_400), readings: readings,
                                     low: snapshot.targetLow, high: snapshot.targetHigh, events: events)
 
-        let (title, body) = text(report, previous: previous, unit: AppGroup.unit, a1c: A1cSummary.current(now: now)?.percent)
+        let (title, body) = text(report, previous: previous, unit: AppGroup.unit, a1c: A1cSummary.current(now: now)?.percent,
+                                 best: WeekRecap(readings, low: snapshot.targetLow, high: snapshot.targetHigh, now: now)?.best,
+                                 streak: RangeGoal.streak(RangeGoal.load(), goal: UserSettings.rangeGoal, today: now))
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.threadIdentifier = "summary"
+        content.userInfo = [userInfoKey: true]
         let request = UNNotificationRequest(identifier: "weekly-report", content: content, trigger: nil)
         do {
             try await UNUserNotificationCenter.current().add(request)

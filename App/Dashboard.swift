@@ -78,6 +78,10 @@ struct DashboardView: View {
     @State private var bedtimeCheck = false
     @State private var signalHelp = false
     @State private var speedDial = false
+    /// "Your week", from the weekly notification.
+    @AppStorage(WeeklyReport.pendingKey, store: AppGroup.defaults) private var weekPending = false
+    @State private var weekRecap = false
+    @State private var sensorHistory = false
     /// What happened while the app wasn't looked at, on coming back after a few hours.
     @State private var away: AwaySummary?
     @State private var awayFrom: Date?
@@ -142,6 +146,10 @@ struct DashboardView: View {
         case .speed:
             withAnimation { page = 0 }
             speedDial = true
+        case .week:
+            weekRecap = true
+        case .sensors:
+            sensorHistory = true
         case .addA1cLab:
             withAnimation { page = 2 }
             labSlots = A1cSource.slots(HistoryStore.slots(days: A1cEstimate.days)) ?? []
@@ -209,6 +217,17 @@ struct DashboardView: View {
                 }
                 .sheet(isPresented: $speedDial) {
                     NavigationStack { SpeedDialView() }
+                }
+                .sheet(isPresented: $weekRecap) {
+                    NavigationStack { WeekRecapView() }
+                }
+                .sheet(isPresented: $sensorHistory) {
+                    NavigationStack { SensorHistoryView() }
+                }
+                .task(id: weekPending) {
+                    guard weekPending else { return }
+                    weekPending = false
+                    open(DeepLink.week)
                 }
                 .sheet(isPresented: $loggingMeal) {
                     NavigationStack { EventEntryView(kind: .meal) }

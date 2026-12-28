@@ -673,6 +673,9 @@ struct WeekRecapView: View {
         Group {
             if let recap {
                 TabView {
+                    if recap.days.count >= 2 {
+                        WeekDaysCard(days: recap.days, goal: store.rangeGoal)
+                    }
                     RecapCard(icon: "target", color: GlucoseRange.inRange.color, title: "In range this week",
                               value: Double(recap.inRange), format: { "\(Int($0))%" },
                               detail: change(recap.inRange, recap.previousInRange, unit: "points", higherIsBetter: true))
@@ -689,6 +692,11 @@ struct WeekRecapView: View {
                               value: Double(recap.lows), format: { "\(Int($0))" },
                               detail: change(recap.lows, recap.previousLows, unit: recap.lows == 1 ? "low" : "lows",
                                              higherIsBetter: false))
+                    if streak > 0 {
+                        RecapCard(icon: "flame.fill", color: .orange, title: "Goal streak",
+                                  value: Double(streak), format: { "\(Int($0))" },
+                                  detail: "\(streak == 1 ? "day" : "days in a row") at \(store.rangeGoal)% or more in range")
+                    }
                 }
                 .tabViewStyle(.verticalPage)
             } else if loaded {
@@ -708,11 +716,59 @@ struct WeekRecapView: View {
         }
     }
 
+    private var streak: Int { RangeGoal.streak(store.goalDays, goal: store.rangeGoal, today: .now) }
+
     private func change(_ now: Int, _ before: Int?, unit: String, higherIsBetter: Bool) -> String {
         guard let before else { return "No week before to compare" }
         let d = now - before
         if d == 0 { return "Same as the week before" }
         return "\(d > 0 ? "+" : "−")\(abs(d)) \(unit) vs the week before"
+    }
+}
+
+/// The week at a glance: time in range per day against the goal.
+private struct WeekDaysCard: View {
+    let days: [WeekRecap.Day]
+    let goal: Int
+
+    var body: some View {
+        let met = days.filter { $0.percent >= goal }.count
+        let best = days.map(\.percent).max()
+        VStack(alignment: .leading, spacing: 6) {
+            Text("\(met) of \(days.count) days met \(goal)%")
+                .scaledFont(size: 15, weight: .bold, design: .rounded)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            HStack(alignment: .bottom, spacing: 4) {
+                ForEach(days, id: \.date) { day in
+                    let color = day.percent >= goal ? GlucoseRange.inRange.color : .gray
+                    VStack(spacing: 2) {
+                        Text("\(day.percent)")
+                            .scaledFont(size: 10, weight: .semibold, design: .rounded)
+                            .monospacedDigit()
+                            .foregroundStyle(day.percent == best ? .yellow : .white)
+                        GeometryReader { geo in
+                            VStack(spacing: 0) {
+                                Spacer(minLength: 0)
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(color.gradient)
+                                    .frame(height: max(4, geo.size.height * Double(day.percent) / 100))
+                            }
+                        }
+                        Text(day.date, format: .dateTime.weekday(.narrow))
+                            .scaledFont(size: 10, weight: .semibold)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(met) of \(days.count) days met \(goal) percent")
+        .accessibilityValue(days.map { "\($0.date.formatted(.dateTime.weekday(.wide))) \($0.percent) percent" }.joined(separator: ", "))
+        .pageBackground(GlucoseRange.inRange.color.opacity(0.5))
     }
 }
 
@@ -1176,10 +1232,11 @@ private struct Stars: View {
 /// life, with gaps in readings cut out of the bar.
 struct SensorHistoryView: View {
     @EnvironmentObject private var store: GlucoseStore
+    @State private var log = SensorLog.load()
 
     var body: some View {
         TimelineView(.everyMinute) { context in
-            let bars = SensorLog.bars(SensorLog.load(), readings: store.timeline, now: context.date)
+            let bars = SensorLog.bars(log, readings: store.timeline, now: context.date)
             let slots = HistoryStore.slots(days: 90, now: context.date)
             let ranges = SensorRange.shares(bars, slots: slots,
                                             low: store.snapshot?.targetLow ?? 70,
@@ -1194,11 +1251,17 @@ struct SensorHistoryView: View {
                         SensorStrip(bars: bars)
                             .frame(height: 12)
                         summary(bars)
+                        if let current = bars.last, current.isCurrent {
+                            SensorSiteCard(current: current, previous: bars.dropLast().last?.site) {
+                                setSite($0, current)
+                            }
+                        }
+                        SensorSiteSummaryCard(summaries: SensorSite.summaries(bars))
                         best(bars, ranges)
                         SensorCompareCard(slots: slots, always: true)
                         FingerstickCard(always: true)
                         ForEach(bars.reversed()) { bar in
-                            SensorBarRow(bar: bar, shares: ranges[bar.start])
+                            SensorBarRow(bar: bar, shares: ranges[bar.start]) { setSite($0, bar) }
                         }
                         Text("Only sensors seen since this was added. Gaps show where no readings came in for an hour or more.")
                             .scaledFont(size: 9)
@@ -1208,6 +1271,18 @@ struct SensorHistoryView: View {
             }
         }
         .navigationTitle("Sensors")
+        .onAppear {
+            #if DEBUG
+            SensorSite.seedDemo()
+            #endif
+            log = SensorLog.load()
+        }
+    }
+
+    private func setSite(_ site: SensorSite?, _ bar: SensorLog.Bar) {
+        SensorLog.setSite(site, activated: bar.start)
+        log = SensorLog.load()
+        if bar.isCurrent { Task { await SensorReminder.siteChanged(store.snapshot) } }
     }
 
     /// Which sensor kept you in range best and worst, once two can be compared.
@@ -1276,14 +1351,25 @@ private struct SensorBarRow: View {
     let bar: SensorLog.Bar
     /// Low / in range / high over the sensor's life; nil with under a day of data.
     var shares: [GlucoseRange: Double]? = nil
+    let setSite: (SensorSite?) -> Void
 
     static func color(_ bar: SensorLog.Bar) -> Color {
         bar.isCurrent ? GlucoseRange.inRange.color : bar.endedEarly ? .orange : .teal
     }
 
     var body: some View {
-        let color = Self.color(bar)
         VStack(alignment: .leading, spacing: 3) {
+            facts
+            // The sensor in use has its own card above.
+            if !bar.isCurrent { SensorSiteChip(site: bar.site, choose: setSite) }
+        }
+        .padding(8)
+        .cardSurface(cornerRadius: 12, opacity: 0.07)
+    }
+
+    private var facts: some View {
+        let color = Self.color(bar)
+        return VStack(alignment: .leading, spacing: 3) {
             HStack {
                 Text(bar.start, format: .dateTime.month(.abbreviated).day())
                     .scaledFont(size: 12, weight: .bold, design: .rounded)
@@ -1343,8 +1429,6 @@ private struct SensorBarRow: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(8)
-        .cardSurface(cornerRadius: 12, opacity: 0.07)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Sensor started \(bar.start.formatted(date: .abbreviated, time: .omitted))")
         .accessibilityValue(spokenValue)

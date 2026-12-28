@@ -1659,4 +1659,57 @@ final class Logic20Tests: XCTestCase {
         XCTAssertEqual(remind(7 * 60 + 10, now)?.fire, at(10, 22, 30))
         XCTAssertEqual(remind(3 * 60, at(10, 22, 45))?.fire, at(11, 22, 30))
     }
+
+    func testSensorSite() throws {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        // A log saved before arms existed still loads.
+        let old = Data(#"[{"serial":"A","activated":0,"lifetimeDays":14,"lastSeen":100}]"#.utf8)
+        let loaded = try JSONDecoder().decode([SensorRecord].self, from: old)
+        XCTAssertEqual(loaded.count, 1)
+        XCTAssertNil(loaded[0].site)
+
+        func rec(_ day: Double, _ site: SensorSite?, _ serial: String) -> SensorRecord {
+            SensorRecord(serial: serial, activated: t0 + day * 86_400, lifetimeDays: 14, lastSeen: t0 + day * 86_400, site: site)
+        }
+        let log = [rec(0, .left, "A"), rec(14, .right, "B"), rec(24, .left, "C"), rec(38, nil, "D")]
+        let set = SensorLog.withSite(.right, activated: t0 + 38 * 86_400, in: log)
+        XCTAssertEqual(set.map(\.site), [.left, .right, .left, .right])
+        XCTAssertEqual(SensorLog.withSite(.right, activated: t0 + 99 * 86_400, in: log), log, "unknown sensor: nothing changes")
+        // A refresh keeps the arm.
+        let info = SensorInfo(serial: "D", activated: t0 + 38 * 86_400, lifetimeDays: 14)
+        XCTAssertEqual(SensorLog.merge(set, info, now: t0 + 40 * 86_400).last?.site, .right)
+
+        let bars = SensorLog.bars(set, readings: [], now: t0 + 40 * 86_400)
+        XCTAssertEqual(SensorSite.summaries(bars), [
+            SensorSite.Summary(site: .left, count: 2, averageDays: 14, endedEarly: 0),
+            SensorSite.Summary(site: .right, count: 2, averageDays: 10, endedEarly: 1),
+        ])
+        XCTAssertTrue(PersonData.keys.contains(SensorLog.key), "each person keeps their own sensors")
+
+        let info2: [AnyHashable: Any] = [SensorSite.userInfoKey: t0.timeIntervalSince1970]
+        XCTAssertEqual(SensorSite.choice(action: "site-left", userInfo: info2)?.site, .left)
+        XCTAssertNil(SensorSite.choice(action: "snooze-30", userInfo: info2))
+        XCTAssertTrue(SensorReminder.reminders(for: info, now: t0 + 40 * 86_400, site: .right).last!.body.contains("right arm"))
+        XCTAssertEqual(DeepLink.action(from: DeepLink.sensors), .sensors)
+    }
+
+    func testWeekRecapDaysAndText() {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 18))!
+        let best = cal.date(from: DateComponents(year: 2026, month: 12, day: 10))!
+        let week = (0..<(7 * 96)).map { i -> GlucoseReading in
+            let date = now - Double(i) * 900
+            let high = i % 4 == 0 && !cal.isDate(date, inSameDayAs: best)
+            return GlucoseReading(mgdl: high ? 220 : 120, trend: .stable, date: date)
+        }
+        let recap = WeekRecap(week, low: 70, high: 180, now: now, calendar: cal)!
+        XCTAssertEqual(recap.days.count, 7, "the first evening is under 12 h")
+        XCTAssertEqual(recap.days.map(\.date), recap.days.map(\.date).sorted())
+        XCTAssertEqual(recap.best, WeekRecap.Day(date: best, percent: 100))
+        let report = PeriodReport(days: 7, end: now, readings: week, low: 70, high: 180, events: [])!
+        let body = WeeklyReport.text(report, previous: nil, unit: .mgdl, best: recap.best, streak: 4).body
+        XCTAssertTrue(body.contains("100%") && body.contains("4-day streak"), body)
+        XCTAssertFalse(WeeklyReport.text(report, previous: nil, unit: .mgdl, streak: 1).body.contains("streak"))
+        XCTAssertEqual(DeepLink.action(from: DeepLink.week), .week)
+    }
 }

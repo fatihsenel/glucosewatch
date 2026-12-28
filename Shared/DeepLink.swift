@@ -31,7 +31,12 @@ enum DeepLink {
     /// Opens the app on the speed dial (Speed complication).
     static let speed = URL(string: "\(scheme)://speed")!
 
-    enum Action: Equatable { case closeWatch, logMeal, treatLow, addA1cLab, driveCheck, bedtimeCheck, signal, speed }
+    /// Opens the app on "Your week" (from the weekly notification).
+    static let week = URL(string: "\(scheme)://week")!
+    /// Opens the app on the sensor history.
+    static let sensors = URL(string: "\(scheme)://sensors")!
+
+    enum Action: Equatable { case closeWatch, logMeal, treatLow, addA1cLab, driveCheck, bedtimeCheck, signal, speed, week, sensors }
 
     /// The action a link asks for, or nil for page links and anything that isn't ours.
     static func action(from url: URL) -> Action? {
@@ -42,6 +47,8 @@ enum DeepLink {
         case "bedtime": return .bedtimeCheck
         case "signal": return .signal
         case "speed": return .speed
+        case "week": return .week
+        case "sensors": return .sensors
         case "log" where url.lastPathComponent.lowercased() == "meal": return .logMeal
         case "treat" where url.lastPathComponent.lowercased() == "low": return .treatLow
         case "a1c" where url.lastPathComponent.lowercased() == "lab": return .addA1cLab

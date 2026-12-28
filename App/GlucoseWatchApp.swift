@@ -154,6 +154,17 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
             AppGroup.defaults.set(true, forKey: A1cReminder.pendingKey)
             return
         }
+        if info[WeeklyReport.userInfoKey] != nil {
+            if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+                AppGroup.defaults.set(true, forKey: WeeklyReport.pendingKey)
+            }
+            return
+        }
+        if let choice = SensorSite.choice(action: response.actionIdentifier, userInfo: info) {
+            SensorLog.setSite(choice.site, activated: choice.activated)
+            await SensorReminder.siteChanged(ReadingCache.load())
+            return
+        }
         if info[FollowAlert.userInfoKey] != nil {
             // Someone else followed: show them, unless it was a snooze.
             if let id = FollowAlert.handle(action: response.actionIdentifier, userInfo: info) {

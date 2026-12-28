@@ -8,6 +8,8 @@ struct SensorRecord: Codable, Equatable, Sendable {
     var lifetimeDays: Int
     /// Last time a refresh still reported this sensor.
     var lastSeen: Date
+    /// Which arm, when the user said. Missing in logs from before 1.1.
+    var site: SensorSite? = nil
 
     var expires: Date { activated.addingTimeInterval(Double(lifetimeDays) * 86_400) }
 }
@@ -29,6 +31,25 @@ enum SensorLog {
         guard merged != log else { return }
         if let data = try? JSONEncoder().encode(merged) { defaults.set(data, forKey: key) }
     }
+
+    /// Notes (or clears) the arm for the sensor that started at `activated`.
+    static func setSite(_ site: SensorSite?, activated: Date, defaults: UserDefaults = AppGroup.defaults) {
+        let log = load(defaults)
+        let changed = withSite(site, activated: activated, in: log)
+        guard changed != log, let data = try? JSONEncoder().encode(changed) else { return }
+        defaults.set(data, forKey: key)
+    }
+
+    static func withSite(_ site: SensorSite?, activated: Date, in log: [SensorRecord]) -> [SensorRecord] {
+        log.map { r in
+            guard abs(r.activated.timeIntervalSince(activated)) < 60 else { return r }
+            var r = r
+            r.site = site
+            return r
+        }
+    }
+
+    static func clear(_ defaults: UserDefaults = AppGroup.defaults) { defaults.removeObject(forKey: key) }
 
     static func merge(_ log: [SensorRecord], _ sensor: SensorInfo, now: Date) -> [SensorRecord] {
         var log = log
@@ -61,6 +82,7 @@ enum SensorLog {
         let isCurrent: Bool
         /// Stretches of an hour or more with no readings.
         let gaps: [DateInterval]
+        var site: SensorSite? = nil
 
         var endedEarly: Bool { !isCurrent && end < plannedEnd.addingTimeInterval(-3600) }
         var days: Double { end.timeIntervalSince(start) / 86_400 }
@@ -81,7 +103,8 @@ enum SensorLog {
             if let next { end = min(next, r.expires) }
             else { end = isCurrent ? now : min(r.expires, max(r.lastSeen, r.activated)) }
             return Bar(serial: r.serial, start: r.activated, end: max(end, r.activated), plannedEnd: r.expires,
-                       isCurrent: isCurrent, gaps: gaps(times, from: r.activated, to: end))
+                       isCurrent: isCurrent, gaps: gaps(times, from: r.activated, to: end),
+                       site: r.site)
         }
     }
 

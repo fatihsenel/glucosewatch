@@ -377,6 +377,8 @@ struct WeekRecap: Equatable {
     let inRange: Int
     let previousInRange: Int?
     let best: Day?
+    /// Each calendar day of the week with 12 hours of data, oldest first.
+    let days: [Day]
     /// Longest stretch without a reading below the low (gaps up to 30 min don't break it).
     let longestLowFree: TimeInterval
     let lows: Int
@@ -402,9 +404,10 @@ struct WeekRecap: Equatable {
 
         // Best full-enough day.
         let byDay = Dictionary(grouping: slots) { calendar.startOfDay(for: $0.date) }
-        best = byDay.filter { $0.value.count >= RangeGoal.minimumSlots }
+        days = byDay.filter { $0.value.count >= RangeGoal.minimumSlots }
             .map { Day(date: $0.key, percent: percent($0.value)) }
-            .max { ($0.percent, $0.date) < ($1.percent, $1.date) }
+            .sorted { $0.date < $1.date }
+        best = days.max { ($0.percent, $0.date) < ($1.percent, $1.date) }
 
         var longest: TimeInterval = 0
         var runStart: Date?
