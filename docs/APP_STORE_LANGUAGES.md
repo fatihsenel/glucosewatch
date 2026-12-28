@@ -16,6 +16,7 @@ before they go live.
 > • High alerts stay quiet while your glucose is coming down, and return if it stalls or climbs
 > • A heads-up before a time you've gone low on several recent days
 > • Note which arm each sensor is on and see how long they last per arm
+> • Fixed: the app could close when you tapped a notification or its buttons
 
 ## German (de-DE)
 
@@ -33,6 +34,7 @@ before they go live.
 > • Hoch-Alarme bleiben still, solange der Wert sinkt, und kommen zurück, wenn er stehen bleibt oder steigt
 > • Ein Hinweis vor Uhrzeiten, zu denen du an mehreren der letzten Tage niedrig warst
 > • Notiere, an welchem Arm jeder Sensor sitzt, und sieh, wie lange sie je Arm halten
+> • Behoben: Die App konnte sich beim Tippen auf eine Mitteilung oder deren Tasten schließen
 
 **Description:**
 > GlucoseWatch zeigt die Glukosewerte, die mit deinem LibreLinkUp-Follower-Konto geteilt werden, direkt auf deiner Uhr. Eine App auf dem Telefon ist dafür nicht nötig.
@@ -80,6 +82,7 @@ before they go live.
 > • Les alertes hautes restent silencieuses tant que la glycémie descend, et reviennent si elle stagne ou remonte
 > • Un rappel avant une heure où vous avez été en hypo plusieurs jours récents
 > • Notez le bras de chaque capteur et voyez combien de temps ils durent par bras
+> • Corrigé : l'app pouvait se fermer quand vous touchiez une notification ou ses boutons
 
 **Description:**
 > GlucoseWatch affiche sur votre montre les valeurs de glucose partagées avec votre compte abonné LibreLinkUp, sans app à installer sur le téléphone.
@@ -127,6 +130,7 @@ before they go live.
 > • Las alertas de nivel alto callan mientras la glucosa baja y vuelven si se estanca o sube
 > • Un aviso antes de una hora en la que has tenido niveles bajos varios días recientes
 > • Anota en qué brazo va cada sensor y mira cuánto duran en cada uno
+> • Corregido: la app podía cerrarse al tocar una notificación o sus botones
 
 **Description:**
 > GlucoseWatch muestra en tu reloj las lecturas de glucosa compartidas con tu cuenta de seguidor de LibreLinkUp, sin instalar ninguna app en el teléfono.
@@ -174,6 +178,7 @@ before they go live.
 > • Gli avvisi di valore alto tacciono mentre il glucosio scende e tornano se si ferma o risale
 > • Un promemoria prima di un orario in cui hai avuto valori bassi in più giorni recenti
 > • Annota su quale braccio è ogni sensore e guarda quanto durano per braccio
+> • Risolto: l'app poteva chiudersi toccando una notifica o i suoi pulsanti
 
 **Description:**
 > GlucoseWatch mostra sul tuo orologio le letture del glucosio condivise con il tuo account follower LibreLinkUp, senza installare alcuna app sul telefono.
