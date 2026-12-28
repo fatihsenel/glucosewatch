@@ -146,3 +146,112 @@ final class Logic8Tests: XCTestCase {
 
     }
 }
+
+// MARK: First sign-in
+
+/// Answers LibreLinkUp requests from a table, so nothing reaches the server.
+private final class StubServer: URLProtocol {
+    enum Answer {
+        case json(String, http: Int = 200)
+        case fails(URLError.Code)
+    }
+    /// By the end of the path: "login", "connections" or "graph".
+    static var answers: [String: Answer] = [:]
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        switch Self.answers[request.url!.lastPathComponent] {
+        case .json(let body, let http):
+            let response = HTTPURLResponse(url: request.url!, statusCode: http, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(body.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        case .fails(let code):
+            client?.urlProtocol(self, didFailWithError: URLError(code))
+        case nil:
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+        }
+    }
+}
+
+/// What a new user is told for each way a first sign-in can go. The account
+/// and every answer are made up.
+final class FirstSignInTests: XCTestCase {
+    private static let login = #"{"status":0,"data":{"user":{"id":"u1"},"authTicket":{"token":"t","expires":4102444800}}}"#
+    private static let person = #""patientId":"p1","firstName":"Sam","lastName":"Taylor","targetLow":70,"targetHigh":180"#
+    private static let reading = #"{"ValueInMgPerDl":112,"TrendArrow":3,"FactoryTimestamp":"12/8/2026 3:14:15 PM"}"#
+
+    override func setUp() {
+        StubServer.answers = ["login": .json(Self.login)]
+        reset()
+    }
+
+    override func tearDown() { reset() }
+
+    private func reset() {
+        CredentialStore.session = nil
+        Following.people = []
+        Following.chosenId = nil
+    }
+
+    private func fetch() async throws -> GlucoseSnapshot {
+        try await LiveGlucoseService(credentials: Credentials(email: "follower@example.com", password: "x"),
+                                     client: LibreLinkUpClient(protocolClasses: [StubServer.self])).fetchSnapshot()
+    }
+
+    /// The error a sign-in ends with, or nil with a test failure when it works.
+    private func failure(file: StaticString = #filePath, line: UInt = #line) async -> Error? {
+        do {
+            _ = try await fetch()
+            XCTFail("expected an error", file: file, line: line)
+            return nil
+        } catch { return error }
+    }
+
+    /// Someone followed, with `measurement` as the current reading and `graph` as the history.
+    private func follow(measurement: String, graph: String) {
+        let connection = "{\(Self.person),\"glucoseMeasurement\":\(measurement)}"
+        StubServer.answers["connections"] = .json("{\"status\":0,\"data\":[\(connection)]}")
+        StubServer.answers["graph"] = .json("{\"status\":0,\"data\":{\"connection\":\(connection)\(graph)}}")
+    }
+
+    func testCurrentReadingSignsIn() async throws {
+        follow(measurement: Self.reading, graph: ",\"graphData\":[\(Self.reading)]")
+        let snapshot = try await fetch()
+        XCTAssertEqual(snapshot.current.mgdl, 112)
+        XCTAssertEqual(snapshot.patientName, "Sam Taylor")
+    }
+
+    func testNoCurrentReading() async {
+        for graph in [",\"graphData\":[]", ",\"graphData\":[\(Self.reading)]", ",\"graphData\":null", ""] {
+            follow(measurement: "null", graph: graph)
+            let error = await failure()
+            XCTAssertEqual(error?.localizedDescription, "to be written", "graph: \(graph)")
+        }
+    }
+
+    func testOtherCases() async {
+        StubServer.answers["login"] = .json(#"{"status":2,"error":{"message":"notAuthenticated"}}"#)
+        var error = await failure()
+        XCTAssertEqual(error?.localizedDescription, "to be written", "wrong password")
+
+        StubServer.answers["login"] = .json(#"{"status":4,"data":{"step":{"type":"tou"}}}"#)
+        error = await failure()
+        XCTAssertEqual(error?.localizedDescription, "to be written", "terms")
+
+        StubServer.answers["login"] = .json(#"{"status":429,"data":{"code":60,"message":"locked"}}"#, http: 429)
+        error = await failure()
+        XCTAssertEqual(error?.localizedDescription, "to be written", "too many tries")
+
+        StubServer.answers["login"] = .fails(.notConnectedToInternet)
+        error = await failure()
+        XCTAssertEqual(error?.localizedDescription, "to be written", "offline")
+
+        StubServer.answers["login"] = .json(Self.login)
+        StubServer.answers["connections"] = .json(#"{"status":0,"data":[]}"#)
+        error = await failure()
+        XCTAssertEqual(error?.localizedDescription, "to be written", "nobody followed")
+    }
+}

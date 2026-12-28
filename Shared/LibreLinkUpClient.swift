@@ -19,8 +19,10 @@ final class LibreLinkUpClient {
     private let urlSession: URLSession
     private let decoder = JSONDecoder()
 
-    init(timeout: TimeInterval = 20) {
+    /// `protocolClasses`: canned answers instead of the real server, for tests.
+    init(timeout: TimeInterval = 20, protocolClasses: [AnyClass]? = nil) {
         let config = URLSessionConfiguration.ephemeral
+        if let protocolClasses { config.protocolClasses = protocolClasses }
         config.timeoutIntervalForRequest = timeout
         config.timeoutIntervalForResource = timeout
         config.waitsForConnectivity = false
